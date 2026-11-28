@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CatanGameUI } from "../../components/catan/game-ui";
 import { RESOURCES, applyCatanAction, catanView, createCatanGame, legalRoads, legalSettlements, type CatanAction } from "../../lib/catan";
+import { CATAN_MAP_THEME_LABELS, DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "../../lib/catan-map-theme";
 
 const seats = ["Anna", "Benjamin Alexander", "Clara", "Dominik Maximilian"].map((name, i) => ({ id: `qa-${i}`, name }));
 // Exercise the expanded layout without native fullscreen changing the QA viewport.
@@ -93,6 +94,10 @@ function Preview() {
   const [local, setLocal] = useState(false);
   const [offline, setOffline] = useState(false);
   const [hideCount, setHideCount] = useState(0);
+  const [defaultMapTheme, setDefaultMapTheme] = useState<CatanMapTheme | undefined>(() => {
+    const theme = new URLSearchParams(window.location.search).get("defaultMapTheme");
+    return isCatanMapTheme(theme) ? theme : undefined;
+  });
   const view = catanView(state.game, state.viewer);
   // Deliberately mix single and double digits without changing game-engine state.
   if (scenario === "overview-stats") view.players.forEach((player, index) => {
@@ -108,6 +113,10 @@ function Preview() {
   return <><style>{`html { font-size:${largeText ? 32 : 16}px; } .qa-controls { max-height:calc(100dvh - 8px); overflow-y:auto; }`}</style><details className="qa-controls"><summary>QA</summary>
     <label>Prüfsituation<select value={scenario} onChange={(e) => { setScenario(e.target.value); setState(fixture(e.target.value)); setError(""); }}>{["map-vote", "map-waiting", "map-tie", "map-tie-guest", "rich", "overview-stats", "scoreboard", "poor", "build-settlement", "setup", "setup-road", "roll", "discard", "robber", "robber-after-seven", "robber-after-knight", "steal", "steal-single", "free-roads", "cards", "empty-bank", "incoming", "outgoing", "waiting", "finished", "history"].map((name) => <option key={name}>{name}</option>)}</select></label>
     <label>Perspektive<select value={state.viewer} onChange={(e) => { setState({ ...state, viewer: e.target.value }); setError(""); }}>{state.game.players.map((player) => <option key={player.id} value={player.id}>{player.name}</option>)}</select></label>
+    <label>Kartendesign der Lobby<select aria-label="Kartendesign der Lobby" value={defaultMapTheme ?? DEFAULT_CATAN_MAP_THEME} onChange={(event) => {
+      const theme = event.target.value;
+      if (isCatanMapTheme(theme)) setDefaultMapTheme(theme);
+    }}>{Object.entries(CATAN_MAP_THEME_LABELS).map(([theme, label]) => <option key={theme} value={theme}>{label}</option>)}</select></label>
     <label><input type="checkbox" checked={largeText} onChange={(e) => setLargeText(e.target.checked)} />Text 200%</label>
     <label><input type="checkbox" checked={rejectAction} onChange={(e) => setRejectAction(e.target.checked)} />Aktion ablehnen</label>
     <label><input type="checkbox" checked={busy} onChange={(e) => setBusy(e.target.checked)} />Aktion blockieren</label>
@@ -125,7 +134,7 @@ function Preview() {
       setState({ ...state, game: applyCatanAction({ ...state.game, phase: "roll" }, state.game.players[state.game.currentPlayer].id, { type: "roll" }, () => face++) });
     }}>7 auslösen</button>
     </details>
-    <div className="catan-theme"><main className="catan-shell catan-shell-wide catan-shell-play">{error && <div className="catan-notice" role="alert">{error}</div>}<CatanGameUI key={`${scenario}:${state.game.id}:${state.viewer}`} game={view} send={send} busy={busy} local={local} offline={offline} onHide={() => setHideCount((count) => count + 1)} afterNotificationSequence={0} onRematch={() => setState(fixture("setup"))} /></main></div>
+    <div className="catan-theme"><main className="catan-shell catan-shell-wide catan-shell-play">{error && <div className="catan-notice" role="alert">{error}</div>}<CatanGameUI key={`${scenario}:${state.game.id}:${state.viewer}`} game={view} send={send} busy={busy} local={local} offline={offline} defaultMapTheme={defaultMapTheme} onHide={() => setHideCount((count) => count + 1)} afterNotificationSequence={0} onRematch={() => setState(fixture("setup"))} /></main></div>
   </>;
 }
 createRoot(document.getElementById("root")!).render(<Preview />);

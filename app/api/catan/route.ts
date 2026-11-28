@@ -1,7 +1,8 @@
 import { ensureSchema, getD1 } from "../../../db";
 import { applyCatanAction, createCatanGame, DEFAULT_TARGET_POINTS, isCatanPlayerColor, randomIndex, validateTargetPoints, type CatanAction } from "../../../lib/catan";
-import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyIslandSize, catanLobbyIslandTier, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyView as view, catanTokenDigest as digest, readCatanLobby, type CatanLobby as Lobby, type CatanLobbyMember } from "../../../lib/catan-lobby-server";
+import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyIslandSize, catanLobbyIslandTier, catanLobbyMapTheme, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyView as view, catanTokenDigest as digest, readCatanLobby, type CatanLobby as Lobby, type CatanLobbyMember } from "../../../lib/catan-lobby-server";
 import { publishCatanLobby } from "../../../lib/catan-live-server";
+import { DEFAULT_CATAN_MAP_THEME, isCatanMapTheme } from "../../../lib/catan-map-theme";
 import { CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS, catanLobbyPlayerLimits, isCatanPlayerMode } from "../../../lib/catan-player-count";
 
 export const runtime = "edge";
@@ -21,8 +22,8 @@ async function networkHash(request: Request, offset = 0) {
   return digest(`catan-nearby-v1|${networkPrefix(request)}|${Math.floor(Date.now() / DISCOVERY_WINDOW) + offset}`);
 }
 async function save(lobby: Lobby, previousRevision: number) {
-  const result = await getD1().prepare("UPDATE catan_lobbies SET host_player_id = ?, target_points = ?, members = ?, game = ?, discoverable = ?, player_mode = ?, island_size = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?")
-    .bind(lobby.host_player_id, lobby.target_points, lobby.members, lobby.game, lobby.discoverable, modeOf(lobby), catanLobbyIslandSize(lobby), Date.now(), lobby.id, previousRevision).run();
+  const result = await getD1().prepare("UPDATE catan_lobbies SET host_player_id = ?, target_points = ?, members = ?, game = ?, discoverable = ?, player_mode = ?, island_size = ?, map_theme = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?")
+    .bind(lobby.host_player_id, lobby.target_points, lobby.members, lobby.game, lobby.discoverable, modeOf(lobby), catanLobbyIslandSize(lobby), catanLobbyMapTheme(lobby), Date.now(), lobby.id, previousRevision).run();
   return result.meta.changes === 1;
 }
 async function saveColorPreference(lobby: Lobby, me: CatanLobbyMember, preferredColor: number | undefined) {
@@ -114,8 +115,8 @@ export async function POST(request: Request) {
         const existing = await getD1().prepare("SELECT id FROM catan_lobbies WHERE normalized_name = ?").bind(normalize(lobbyName)).first();
         if (existing) return fail("Dieser Gruppenname ist schon vergeben.", 409);
         try {
-          await getD1().prepare("INSERT INTO catan_lobbies (id, name, normalized_name, host_player_id, target_points, members, discoverable, network_hash, revision, created_at, updated_at, player_mode) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 1, ?, ?, 'auto')")
-            .bind(id, lobbyName, normalize(lobbyName), member.id, points, JSON.stringify([member]), await networkHash(request), Date.now(), Date.now()).run();
+          await getD1().prepare("INSERT INTO catan_lobbies (id, name, normalized_name, host_player_id, target_points, members, discoverable, network_hash, revision, created_at, updated_at, player_mode, map_theme) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 1, ?, ?, 'auto', ?)")
+            .bind(id, lobbyName, normalize(lobbyName), member.id, points, JSON.stringify([member]), await networkHash(request), Date.now(), Date.now(), DEFAULT_CATAN_MAP_THEME).run();
         } catch (e) {
           if (String(e).includes("UNIQUE")) return fail("Dieser Gruppenname ist inzwischen vergeben. Bitte wähle einen anderen.", 409);
           throw e;
@@ -173,7 +174,11 @@ export async function POST(request: Request) {
         if (!isCatanPlayerMode(body.islandSize)) return fail("Wähle eine gültige Inselgröße.");
         lobby.island_size = body.islandSize;
       }
-      if (body.targetPoints === undefined && body.playerMode === undefined && body.islandSize === undefined && typeof body.discoverable !== "boolean") return fail("Keine Einstellung übergeben.");
+      if (body.mapTheme !== undefined) {
+        if (!isCatanMapTheme(body.mapTheme)) return fail("Wähle ein gültiges Kartendesign.");
+        lobby.map_theme = body.mapTheme;
+      }
+      if (body.targetPoints === undefined && body.playerMode === undefined && body.islandSize === undefined && body.mapTheme === undefined && typeof body.discoverable !== "boolean") return fail("Keine Einstellung übergeben.");
     } else if (action === "start") {
       if (game) return fail("Diese Partie wurde schon gestartet.");
       const seats = members(lobby);

@@ -5,7 +5,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 import { auditLayout, fixture } from "./catan-layout-browser.mjs";
 
-const baseURL = process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002";
+const baseURL = new URL(process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002");
+baseURL.searchParams.set("defaultMapTheme", "classic");
 const output = process.env.CATAN_GLASS_OUTPUT ?? new URL("../.wrangler/catan-glass/", import.meta.url).pathname;
 const baseline = process.env.CATAN_GLASS_BASELINE ? JSON.parse(await readFile(process.env.CATAN_GLASS_BASELINE, "utf8")) : null;
 const browser = await chromium.launch({ headless:true });
@@ -92,7 +93,7 @@ async function assertPersistentWorld(page, camera, canvasBox) {
 async function preparePage(width, height, reducedMotion = "reduce") {
   const page = await browser.newPage({viewport:{width,height},reducedMotion});
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(baseURL); await expect(page.locator(".catan-board")).toBeVisible(); await page.evaluate(() => document.fonts.ready);
+  await page.goto(baseURL.href); await expect(page.locator(".catan-board")).toBeVisible(); await page.evaluate(() => document.fonts.ready);
   await expect(page.locator(".catan-nav .sr-only").first()).toHaveCSS("position","absolute");
   return page;
 }

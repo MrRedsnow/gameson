@@ -21,6 +21,7 @@ db.prepare("INSERT INTO catan_lobbies (id, name, normalized_name, host_player_id
   .run(legacySession.lobbyId, "Alte Lobby", "alte lobby", legacyHost.id, 12, JSON.stringify([legacyHost]), 1, Date.now(), Date.now());
 db.exec(await readFile(resolve(root, "drizzle/0012_catan_player_mode.sql"), "utf8"));
 db.exec(await readFile(resolve(root, "drizzle/0013_catan_island_size.sql"), "utf8"));
+db.exec(await readFile(resolve(root, "drizzle/0014_catan_map_theme.sql"), "utf8"));
 db.exec("CREATE TABLE rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
 // Use actual SQLite and the real HTTP handlers. Only the Workers binding is
 // replaced, so CAS, constraints, projection and request validation are exercised.
@@ -114,6 +115,30 @@ test("Catan-Lobby: Standard 12, einstellbar, Beitritt per Name/Code, maximal vie
   assert.equal((await command(a.session, "settings", { targetPoints: 12 })).status, 400);
   assert.equal((await join(a.session.lobbyId, "Fred")).status, 409);
   assert.equal((await command(a.session, "reset")).status, 400);
+});
+
+test("a new lobby uses winter and the host can set a shared map theme", async () => {
+  const host = await create("Gemeinsames Kartendesign");
+  assert.equal(host.state.lobby.mapTheme, "winter");
+  const guest = confirmed(await join(host.session.lobbyId, "Ben"));
+  const third = confirmed(await join(host.session.lobbyId, "Clara"));
+  assert.equal(guest.state.lobby.mapTheme, "winter");
+
+  assert.equal((await command(guest.session, "settings", { mapTheme: "classic" })).status, 403);
+  for (const invalid of [null, true, "summer"]) {
+    assert.equal((await command(host.session, "settings", { mapTheme: invalid })).status, 400);
+  }
+  const classic = confirmed(await command(host.session, "settings", { mapTheme: "classic" })).state;
+  assert.equal(classic.lobby.revision, third.state.lobby.revision + 1);
+  assert.equal(classic.lobby.mapTheme, "classic");
+  assert.equal(publications.at(-1).lobby.map_theme, "classic");
+  assert.equal(confirmed(await get(guest.session)).lobby.mapTheme, "classic");
+
+  const started = confirmed(await command(host.session, "start")).state;
+  assert.equal(started.lobby.mapTheme, "classic");
+  const winter = confirmed(await command(host.session, "settings", { mapTheme: "winter" })).state;
+  assert.equal(winter.lobby.mapTheme, "winter");
+  assert.deepEqual(winter.game, started.game);
 });
 
 test("public color wishes survive concurrent lobby writes and are drawn once at launch", async () => {
@@ -297,12 +322,13 @@ test("eight players can complete setup on a small island without blocking the la
   assert.ok(game.players.every((player) => player.pieces.road === 2 && player.pieces.settlement === 2));
 });
 
-test("legacy waiting lobbies inherit the four-seat limit and automatic island size", async () => {
+test("legacy waiting lobbies inherit the four-seat limit, automatic island size and winter theme", async () => {
   const reopened = confirmed(await get(legacySession));
   assert.equal(reopened.lobby.playerMode, "3-4");
   assert.equal(reopened.lobby.capacity, 4);
   assert.equal(reopened.lobby.islandSize, "auto");
   assert.equal(reopened.lobby.islandTier, "3-4");
+  assert.equal(reopened.lobby.mapTheme, "winter");
   assert.equal(confirmed(await command(legacySession, "settings", { playerMode: "auto" })).state.lobby.capacity, 8);
 });
 
@@ -330,7 +356,7 @@ test("eight players on one network can join, vote simultaneously, play and retur
   const wlan = "203.0.113.58";
   const host = await create("Achterrunde", 8, wlan);
   const code = host.session.lobbyId;
-  confirmed(await command(host.session, "settings", { playerMode: "7-8" }, wlan));
+  confirmed(await command(host.session, "settings", { playerMode: "7-8", mapTheme: "classic" }, wlan));
   const joined = await Promise.all(["Ben", "Clara", "David", "Eva", "Finn", "Greta", "Hugo"].map((name) => join(code, name, wlan)));
   const participants = [host, ...joined.map(confirmed)];
   const sessions = new Map(participants.map((person) => [person.state.me.id, person.session]));
@@ -430,6 +456,7 @@ test("eight players on one network can join, vote simultaneously, play and retur
   const waiting = confirmed(await command(host.session, "reset", {}, wlan)).state;
   assert.equal(waiting.game, null);
   assert.equal(waiting.lobby.playerMode, "7-8");
+  assert.equal(waiting.lobby.mapTheme, "classic");
   assert.deepEqual(waiting.members, afterJoin.members);
 });
 

@@ -8,10 +8,10 @@ import { build } from "esbuild";
 const root = resolve(import.meta.dirname, "..");
 const output = resolve(root, `.wrangler/test-artifacts/catan-animation-preferences-${process.pid}.cjs`);
 await mkdir(resolve(root, ".wrangler/test-artifacts"), { recursive: true });
-await build({ stdin: { contents: 'export { useAmbientPreference } from "./components/catan/use-ambient-preference"; export { useWaterPreference } from "./components/catan/use-water-preference"; export { useWinterPreference } from "./components/catan/use-winter-preference";', resolveDir: root, loader: "ts" }, absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", outfile: output, logLevel: "silent" });
+await build({ stdin: { contents: 'export { useAmbientPreference } from "./components/catan/use-ambient-preference"; export { useWaterPreference } from "./components/catan/use-water-preference"; export { useMapThemePreference } from "./components/catan/use-map-theme-preference";', resolveDir: root, loader: "ts" }, absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", outfile: output, logLevel: "silent" });
 after(() => rm(output, { force: true }));
 const require = createRequire(import.meta.url); const React = require("react");
-const { useAmbientPreference, useWaterPreference, useWinterPreference } = require(output);
+const { useAmbientPreference, useWaterPreference, useMapThemePreference } = require(output);
 
 function PreferenceEnvironment(t) {
   const stored = new Map(); const listeners = new Map(); const stores = [];
@@ -20,6 +20,7 @@ function PreferenceEnvironment(t) {
     localStorage: {
       getItem(key) { if (blocked) throw new Error("Storage blocked"); return stored.get(key) ?? null; },
       setItem(key, value) { if (blocked) throw new Error("Storage blocked"); stored.set(key, value); },
+      removeItem(key) { if (blocked) throw new Error("Storage blocked"); stored.delete(key); },
     },
     addEventListener(type, listener) { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(listener); },
     removeEventListener(type, listener) { listeners.get(type)?.delete(listener); },
@@ -31,12 +32,12 @@ function PreferenceEnvironment(t) {
   t.mock.method(React, "useSyncExternalStore", (subscribe, snapshot, serverSnapshot) => { stores.push({ subscribe, snapshot, serverSnapshot }); return snapshot(); });
   const ambient = useAmbientPreference(); const ambientStore = stores[0];
   const water = useWaterPreference(); const waterStore = stores[1];
-  const winter = useWinterPreference(); const winterStore = stores[2];
+  const mapTheme = useMapThemePreference(); const mapThemeStore = stores[2];
   t.after(() => {
-    blocked = false; ambient.setEnabled(true); water.setEnabled(true); winter.setEnabled(false);
+    blocked = false; ambient.setEnabled(true); water.setEnabled(true); mapTheme.setOverride(null);
     if (previous) Object.defineProperty(globalThis, "window", previous); else delete globalThis.window;
   });
-  return { stored, window, ambient, water, winter, ambientStore, waterStore, winterStore, blockStorage(value) { blocked = value; } };
+  return { stored, window, ambient, water, mapTheme, ambientStore, waterStore, mapThemeStore, blockStorage(value) { blocked = value; } };
 }
 
 test("island life and moving water preferences persist independently and default to enabled", (t) => {
@@ -83,34 +84,43 @@ test("disabled storage retains water preference in memory and recovers when stor
   env.stored.set("catan-water-enabled", "true"); assert.equal(env.waterStore.snapshot(), true);
 });
 
-test("winter defaults off and synchronizes independently of animation preferences", (t) => {
+test("map theme follows the lobby by default and synchronizes independently of animation preferences", (t) => {
   const env = PreferenceEnvironment(t);
   const key = "catan-winter-enabled";
   const snapshots = [];
-  const dispose = env.winterStore.subscribe(() => snapshots.push(env.winterStore.snapshot()));
-  assert.equal(env.winter.enabled, false);
-  assert.equal(env.winterStore.serverSnapshot(), false);
+  const dispose = env.mapThemeStore.subscribe(() => snapshots.push(env.mapThemeStore.snapshot()));
+  assert.equal(env.mapTheme.override, null);
+  assert.equal(env.mapThemeStore.serverSnapshot(), null);
   env.ambient.setEnabled(false);
   env.water.setEnabled(false);
   assert.deepEqual(snapshots, []);
-  env.winter.setEnabled(true);
+  env.mapTheme.setOverride("winter");
   assert.equal(env.stored.get(key), "true");
-  assert.equal(useWinterPreference().enabled, true);
+  assert.equal(useMapThemePreference().override, "winter");
   assert.equal(env.ambientStore.snapshot(), false);
   assert.equal(env.waterStore.snapshot(), false);
-  env.stored.delete(key);
+  env.stored.set(key, "false");
   env.window.dispatchEvent({ type: "storage", key });
-  assert.deepEqual(snapshots, [true, false]);
+  assert.equal(useMapThemePreference().override, "classic");
+  env.mapTheme.setOverride(null);
+  assert.equal(env.stored.has(key), false);
+  env.stored.set(key, "true");
+  env.window.dispatchEvent({ type: "storage", key });
+  env.stored.clear();
+  env.window.dispatchEvent({ type: "storage", key: null });
+  assert.deepEqual(snapshots, ["winter", "classic", null, "winter", null]);
   dispose();
 });
 
-test("winter stays enabled for the current page when preference storage is blocked", (t) => {
+test("map theme choices and the return to the lobby default work with blocked storage", (t) => {
   const env = PreferenceEnvironment(t);
   env.blockStorage(true);
-  env.winter.setEnabled(true);
-  assert.equal(useWinterPreference().enabled, true);
+  env.mapTheme.setOverride("winter");
+  assert.equal(useMapThemePreference().override, "winter");
+  env.mapTheme.setOverride(null);
+  assert.equal(useMapThemePreference().override, null);
   env.blockStorage(false);
-  env.winter.setEnabled(false);
+  env.mapTheme.setOverride("classic");
   assert.equal(env.stored.get("catan-winter-enabled"), "false");
-  assert.equal(useWinterPreference().enabled, false);
+  assert.equal(useMapThemePreference().override, "classic");
 });

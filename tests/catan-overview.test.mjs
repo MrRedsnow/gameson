@@ -12,11 +12,11 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const output = resolve(root, `.wrangler/test-artifacts/catan-overview-${process.pid}.cjs`);
 await mkdir(dirname(output), { recursive: true });
 await build({
-  stdin: { contents: 'export { OverviewPanel } from "./components/catan/overview-panel"; export { createCatanGame, catanView } from "./lib/catan";', resolveDir: root, loader: "tsx" },
+  stdin: { contents: 'export { OverviewPanel } from "./components/catan/overview-panel"; export { CatanGameUI } from "./components/catan/game-ui"; export { createCatanGame, catanView } from "./lib/catan";', resolveDir: root, loader: "tsx" },
   absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", jsx: "automatic", outfile: output, logLevel: "silent",
 });
 after(() => rm(output, { force: true }));
-const { OverviewPanel, createCatanGame, catanView } = createRequire(import.meta.url)(output);
+const { CatanGameUI, OverviewPanel, createCatanGame, catanView } = createRequire(import.meta.url)(output);
 const seats = ["Anna", "Benjamin Alexander", "Clara", "Dominik Maximilian"].map((name, i) => ({ id: `overview-${i}`, name }));
 const game = catanView(createCatanGame(seats, 12, () => 0), seats[0].id);
 game.players.forEach((player, i) => {
@@ -26,7 +26,7 @@ game.players.forEach((player, i) => {
 });
 const render = (extra = {}) => renderToStaticMarkup(createElement(OverviewPanel, {
   game, page: "menu", setPage() {}, activity: [], unreadActivity: [], unread: 2, onRead() {}, local: true, onHide() {}, busy: false,
-  onAmbientChange() {}, onWaterChange() {}, onWinterChange() {}, ...extra,
+  onAmbientChange() {}, onWaterChange() {}, onMapThemeChange() {}, ...extra,
 }));
 
 test("overview groups the visible player list above history and settings", () => {
@@ -36,7 +36,7 @@ test("overview groups the visible player list above history and settings", () =>
   assert.match(sections[0], /<h3\b[^>]*>Spieler<\/h3>/);
   assert.equal((sections[0].match(/class="catan-player-card"/g) ?? []).length, 4);
   assert.match(sections[1], /<h3\b[^>]*>Verlauf und Einstellungen<\/h3>/);
-  for (const text of ["Spielverlauf", "Deine Meldungen", "Spielregeln &amp; Baukosten", "Wintermodus", "Lebendige Insel", "Bewegtes Wasser", "Zur Spielauswahl"]) assert.ok(sections[1].includes(text), `${text} belongs to the lower section.`);
+  for (const text of ["Spielverlauf", "Deine Meldungen", "Spielregeln &amp; Baukosten", "Kartendesign", "Lebendige Insel", "Bewegtes Wasser", "Zur Spielauswahl"]) assert.ok(sections[1].includes(text), `${text} belongs to the lower section.`);
   assert.match(sections[1], /<a class="game-back-link" href="\/catan\?menu=1">/);
   assert.equal((sections[1].match(/class="catan-overview-link"/g) ?? []).length, 3);
   assert.doesNotMatch(sections[0], /<details\b[^>]*class="catan-overview-section"/, "Player scores remain visible immediately.");
@@ -71,8 +71,22 @@ test("island life and moving water have independent checked states", () => {
   }
 });
 
-test("the winter checkbox defaults off and reflects its own preference", () => {
-  const checkbox = (html) => html.match(/<input\b[^>]*type="checkbox"[^>]*aria-label="Wintermodus"[^>]*>/)?.[0];
-  assert.doesNotMatch(checkbox(render()), /\bchecked=/);
-  assert.match(checkbox(render({ winterEnabled: true, ambientEnabled: false, waterEnabled: false })), /\bchecked=/);
+test("the map design picker shows the lobby theme and offers both personal choices", () => {
+  const html = render();
+  assert.match(html, /Vorgabe ist Winter/);
+  const picker = html.match(/<select\b[^>]*>[\s\S]*?<\/select>/)?.[0];
+  assert.match(picker, /<option value="" selected="">Vorgabe übernehmen<\/option>/);
+  assert.match(picker, /<option value="classic">Klassisch<\/option>/);
+  assert.match(picker, /<option value="winter">Winter<\/option>/);
+  const personal = render({ defaultMapTheme: "classic", mapThemeOverride: "winter", ambientEnabled: false, waterEnabled: false });
+  assert.match(personal, /Vorgabe ist Klassisch/);
+  assert.match(personal, /<option value="winter" selected="">Winter<\/option>/);
+});
+
+test("the game renders with winter by default and accepts the lobby's classic theme", () => {
+  const gameUI = (extra = {}) => renderToStaticMarkup(createElement(CatanGameUI, { game, send: async () => true, busy: false, local: true, ...extra }));
+  assert.match(gameUI(), /data-catan-theme="winter"/);
+  const classic = gameUI({ defaultMapTheme: "classic" });
+  assert.doesNotMatch(classic, /data-catan-theme="winter"/);
+  assert.match(classic, /Vorgabe ist Klassisch/);
 });

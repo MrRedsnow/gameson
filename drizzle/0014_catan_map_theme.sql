@@ -1,0 +1,1 @@
+ALTER TABLE `catan_lobbies` ADD `map_theme` text DEFAULT 'winter' NOT NULL;

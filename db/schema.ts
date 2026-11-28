@@ -69,6 +69,7 @@ export const catanLobbies = sqliteTable("catan_lobbies", {
   revision: integer("revision").notNull().default(1), createdAt: integer("created_at").notNull(), updatedAt: integer("updated_at").notNull(),
   playerMode: text("player_mode", { enum: ["auto", "3-4", "5-6", "7-8"] }).notNull().default("3-4"),
   islandSize: text("island_size", { enum: ["auto", "3-4", "5-6", "7-8"] }).notNull().default("auto"),
+  mapTheme: text("map_theme", { enum: ["classic", "winter"] }).notNull().default("winter"),
 }, (t) => [uniqueIndex("idx_catan_lobbies_name").on(t.normalizedName), index("idx_catan_lobbies_updated").on(t.updatedAt), index("idx_catan_lobbies_nearby").on(t.networkHash, t.updatedAt)]);
 
 export const werewolfLobbies = sqliteTable("werewolf_lobbies", {

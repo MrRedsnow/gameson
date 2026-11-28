@@ -123,7 +123,7 @@ test("four authenticated clients receive confirmed builds immediately with priva
   assert.equal(baseline.state.game.board.edges[road].owner, actorId, "Reconnect gets the current baseline without a historical state replay.");
 });
 
-test("player tier and island size changes reach connected guests and survive a reconnect", async () => {
+test("player tier, island size and map theme changes reach connected guests and survive a reconnect", async () => {
   const host = await create("Live-Größenstufe");
   const guest = await join(host.session, "Ben");
   await join(host.session, "Clara");
@@ -134,6 +134,7 @@ test("player tier and island size changes reach connected guests and survive a r
   assert.equal(automatic.lobby.playerTier, "3-4");
   assert.equal(automatic.lobby.islandSize, "auto");
   assert.equal(automatic.lobby.islandTier, "3-4");
+  assert.equal(automatic.lobby.mapTheme, "winter");
   assert.equal(automatic.lobby.capacity, 8);
 
   const fifth = await join(host.session, "Eva");
@@ -142,14 +143,16 @@ test("player tier and island size changes reach connected guests and survive a r
   assert.equal(updated.lobby.islandTier, "5-6");
   assert.equal(updated.members.length, 5);
 
-  const pinned = await command(host.session, "settings", { playerMode: "7-8", islandSize: "3-4" });
+  const pinned = await command(host.session, "settings", { playerMode: "7-8", islandSize: "3-4", mapTheme: "classic" });
   assert.equal(pinned.status, 200);
-  await watcher.next((message) => message.type === "state" && message.state.lobby.playerMode === "7-8");
+  const settings = await watcher.next((message) => message.type === "state" && message.state.lobby.revision === pinned.body.state.lobby.revision);
+  assert.equal(settings.state.lobby.mapTheme, "classic");
   assert.equal((await command(fifth.session, "leave")).status, 200);
   const manual = (await watcher.next((message) => message.type === "state" && message.state.members.length === 4)).state;
   assert.equal(manual.lobby.playerTier, "7-8");
   assert.equal(manual.lobby.islandSize, "3-4");
   assert.equal(manual.lobby.islandTier, "3-4");
+  assert.equal(manual.lobby.mapTheme, "classic");
   const reconnect = await connect(guest.session);
   assert.deepEqual((await reconnect.next((message) => message.type === "hello")).state, manual);
 });

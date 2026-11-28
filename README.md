@@ -236,8 +236,9 @@ npm run dev -- -p 3001
 
 The Catan table migration is safe to repeat. Other game tables and supported
 additive columns are created by the [runtime schema bootstrap](db/index.ts).
-Catan's discovery, player mode and island size columns are added there. Apply
-their separate `ALTER TABLE` migrations only if those columns are missing.
+Catan's discovery, player mode, island size and map theme columns are added
+there. Apply their separate `ALTER TABLE` migrations only if those columns
+are missing.
 
 To preview the built Worker locally, stop the development server and run:
 

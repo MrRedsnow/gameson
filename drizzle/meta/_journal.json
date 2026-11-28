@@ -99,6 +99,13 @@
       "when": 1795873656639,
       "tag": "0013_catan_island_size",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1795896059967,
+      "tag": "0014_catan_map_theme",
+      "breakpoints": true
     }
   ]
 }

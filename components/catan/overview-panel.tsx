@@ -4,6 +4,7 @@ import { useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } fr
 import { Bell, BookOpen, CheckCheck, ChevronRight, LockKeyhole, Route, ScrollText, Shield, Trophy, Users, WalletCards } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GameBackLink } from "@/components/game-entry";
+import { CATAN_MAP_THEMES, CATAN_MAP_THEME_LABELS, DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "@/lib/catan-map-theme";
 import { CATAN_MENU_PATH } from "@/lib/catan-ux";
 import { COSTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, resourceCount, victoryPoints, type CatanView } from "@/lib/catan";
 import { activitySummary, type CatanActivity } from "@/lib/catan-notifications";
@@ -32,16 +33,16 @@ const OVERVIEW_LINKS = [
   { id: "rules", title: "Spielregeln & Baukosten", description: "Vom Aufbau bis zu den Sonderpunkten", Icon: BookOpen },
 ] as const;
 
-export function OverviewPanel({ game, page, setPage, activity, unreadActivity, unread, onRead, local, onHide, onRematch, busy, turnActions, ambientEnabled = true, onAmbientChange, waterEnabled = true, onWaterChange, winterEnabled = false, onWinterChange, onClose }: {
+export function OverviewPanel({ game, page, setPage, activity, unreadActivity, unread, onRead, local, onHide, onRematch, busy, turnActions, ambientEnabled = true, onAmbientChange, waterEnabled = true, onWaterChange, mapThemeOverride = null, defaultMapTheme = DEFAULT_CATAN_MAP_THEME, onMapThemeChange, onClose }: {
   game: CatanView; page: OverviewPage; setPage: (page: OverviewPage) => void; activity: CatanActivity[]; unreadActivity?: CatanActivity[]; unread: number; onRead: () => void;
   local: boolean; onHide?: () => void; onRematch?: () => void; busy: boolean; turnActions?: ReactNode;
   ambientEnabled?: boolean; onAmbientChange?: (enabled: boolean) => void; waterEnabled?: boolean; onWaterChange?: (enabled: boolean) => void;
-  winterEnabled?: boolean; onWinterChange?: (enabled: boolean) => void; onClose?: () => void;
+  mapThemeOverride?: CatanMapTheme | null; defaultMapTheme?: CatanMapTheme; onMapThemeChange?: (theme: CatanMapTheme | null) => void; onClose?: () => void;
 }) {
   const me = game.me!;
   const ambientId = useId();
   const waterId = useId();
-  const winterId = useId();
+  const mapThemeId = useId();
   const playersId = useId();
   const settingsId = useId();
   const appearanceId = useId();
@@ -132,10 +133,19 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
       </span>
       <ChevronRight aria-hidden="true" />
     </button>)}</div>
-    {(onAmbientChange || onWaterChange || onWinterChange) && <div className="catan-animation-preferences" role="group" aria-labelledby={appearanceId}>
+    {(onAmbientChange || onWaterChange || onMapThemeChange) && <div className="catan-animation-preferences" role="group" aria-labelledby={appearanceId}>
       <h4 id={appearanceId}>Darstellung</h4>
       <p className="catan-inline-hint">Deine Auswahl wird auf diesem Gerät gespeichert. Schalte Animationen aus, um Akku zu sparen.</p>
-      {onWinterChange && <label htmlFor={winterId} className="catan-ambient-preference"><span><strong>Wintermodus</strong><small>Verschneite Insel und winterliche Farben</small></span><input id={winterId} type="checkbox" aria-label="Wintermodus" checked={winterEnabled} onChange={(event) => onWinterChange(event.target.checked)} /></label>}
+      {onMapThemeChange && <label htmlFor={mapThemeId} className="catan-ambient-preference catan-map-theme-preference">
+        <span><strong id={`${mapThemeId}-label`}>Kartendesign</strong><small id={`${mapThemeId}-description`}>Vorgabe ist {CATAN_MAP_THEME_LABELS[defaultMapTheme]}</small></span>
+        <select id={mapThemeId} aria-labelledby={`${mapThemeId}-label`} aria-describedby={`${mapThemeId}-description`} value={mapThemeOverride ?? ""} onChange={(event) => {
+          const value = event.currentTarget.value;
+          onMapThemeChange(isCatanMapTheme(value) ? value : null);
+        }}>
+          <option value="">Vorgabe übernehmen</option>
+          {CATAN_MAP_THEMES.map((theme) => <option key={theme} value={theme}>{CATAN_MAP_THEME_LABELS[theme]}</option>)}
+        </select>
+      </label>}
       {onAmbientChange && <label htmlFor={ambientId} className="catan-ambient-preference"><span><strong>Lebendige Insel</strong><small>Tiere, Boote und kleine Bewegungen</small></span><input id={ambientId} type="checkbox" aria-label="Lebendige Insel" checked={ambientEnabled} onChange={(event) => onAmbientChange(event.target.checked)} /></label>}
       {onWaterChange && <label htmlFor={waterId} className="catan-ambient-preference"><span><strong>Bewegtes Wasser</strong><small>Wellen und Wasserbewegung</small></span><input id={waterId} type="checkbox" aria-label="Bewegtes Wasser" checked={waterEnabled} onChange={(event) => onWaterChange(event.target.checked)} /></label>}
     </div>}

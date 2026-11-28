@@ -8,6 +8,9 @@
 .catan-ambient-preference span { display:grid; gap:3px; }
 .catan-ambient-preference small { color:#aabfc6; font-size:.8rem; }
 .catan-ambient-preference input { width:20px; height:20px; flex-shrink:0; accent-color:#efd18a; }
+.catan-map-theme-preference { display:grid; gap:8px; }
+.catan-map-theme-preference select { width:100%; min-width:0; min-height:44px; padding:6px 10px; border:1px solid var(--catan-glass-edge,#536c76); border-radius:8px; background:var(--catan-glass-background,#132730); color:inherit; font:inherit; }
+.catan-map-theme-preference select:focus-visible { outline:2px solid #efd18a; outline-offset:2px; }
 @media(max-width:420px) {
   .catan-hand-bar .catan-hand-feedback :is(.catan-hand-gain,.catan-hand-loss) { font-size:.625rem; }
 }

@@ -1,5 +1,6 @@
 import { catanView, type CatanGame } from "./catan";
 import type { CatanLobbyPlayer, CatanLobbyState } from "./catan-live";
+import { DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "./catan-map-theme";
 import { CATAN_DEFAULT_PLAYER_TIER, catanLobbyPlayerLimits, isCatanPlayerMode, type CatanPlayerMode, type CatanPlayerTier } from "./catan-player-count";
 
 export type CatanLobbyMember = CatanLobbyPlayer & { tokenHash: string };
@@ -9,6 +10,7 @@ export type CatanLobby = {
   revision: number; created_at: number; updated_at: number;
   player_mode?: CatanPlayerMode;
   island_size?: CatanPlayerMode;
+  map_theme?: CatanMapTheme;
 };
 
 export async function catanTokenDigest(value: string) {
@@ -26,6 +28,9 @@ export function catanLobbyIslandSize(lobby: CatanLobby): CatanPlayerMode {
 }
 export function catanLobbyIslandTier(islandSize: CatanPlayerMode, playerTier: CatanPlayerTier): CatanPlayerTier {
   return islandSize === "auto" ? playerTier : islandSize;
+}
+export function catanLobbyMapTheme(lobby: CatanLobby): CatanMapTheme {
+  return isCatanMapTheme(lobby.map_theme) ? lobby.map_theme : DEFAULT_CATAN_MAP_THEME;
 }
 
 export async function authenticateCatanToken(secret: string, lobby: CatanLobby) {
@@ -48,7 +53,7 @@ export function catanLobbyView(lobby: CatanLobby, me: CatanLobbyMember): CatanLo
   const islandSize = catanLobbyIslandSize(lobby);
   const islandTier = catanLobbyIslandTier(islandSize, playerTier);
   return {
-    lobby: { id: lobby.id, name: lobby.name, hostPlayerId: lobby.host_player_id, targetPoints: lobby.target_points, discoverable: Boolean(lobby.discoverable), revision: lobby.revision, playerMode, playerTier, capacity, islandSize, islandTier },
+    lobby: { id: lobby.id, name: lobby.name, hostPlayerId: lobby.host_player_id, targetPoints: lobby.target_points, discoverable: Boolean(lobby.discoverable), revision: lobby.revision, playerMode, playerTier, capacity, islandSize, islandTier, mapTheme: catanLobbyMapTheme(lobby) },
     members: members.map(({ id, name, preferredColor }) => ({ id, name, preferredColor })),
     me: { id: me.id, name: me.name },
     game: game ? catanView(game, me.id) : null,
