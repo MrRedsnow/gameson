@@ -827,7 +827,7 @@
 }
 .catan-play .catan-hand-resource>svg { flex:0 0 18px; width:18px; height:18px; }
 .catan-play .catan-hand-resource b { font-size:1rem; }
-.catan-play .catan-hand-resource small { flex:0 0 100%; min-width:0; font-size:.6875rem; line-height:1.1; }
+.catan-play .catan-hand-resource small { flex:0 0 100%; min-width:0; font-size:.65625rem; line-height:1.1; }
 @container catan-hand (max-width:370px) {
   .catan-world .catan-hand-strip>.catan-hand-resource { column-gap:2px; padding-inline:1px; }
   .catan-world .catan-hand-strip>.catan-hand-total { font-size:min(1rem,4.25cqi); }
@@ -1108,7 +1108,7 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
   .catan-world .catan-hand-strip>.catan-hand-resource { gap:2px 8px; padding-block:6px; }
   .catan-play .catan-hand-resource>svg { flex-basis:28px; width:28px; height:28px; }
   .catan-play .catan-hand-resource b { font-size:1.375rem; }
-  .catan-play .catan-hand-resource small { font-size:.875rem; }
+  .catan-play .catan-hand-resource small { font-size:.8125rem; }
 }
 @media(width < 900px), (max-height:450px) and (pointer:coarse) {
   .catan-play.is-board-expanded>.catan-status-bar, .catan-play.is-board-expanded .catan-hand-bar { width:100%; }

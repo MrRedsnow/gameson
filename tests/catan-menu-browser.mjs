@@ -157,6 +157,9 @@ async function assertResourceHand(page, { expanded, mobile }) {
   await expect(total.locator("svg")).toHaveClass(/\blucide-wallet-cards\b/);
   const labels = hand.locator(".catan-hand-resource > small");
   await expect(labels).toHaveText(["Holz", "Lehm", "Wolle", "Getreide", "Erz", "Karten"]);
+  for (const label of await labels.all()) {
+    await expect(label).toHaveCSS("font-size", mobile ? "10.5px" : "13px");
+  }
   assert.ok(await tiles.evaluateAll((entries) => {
     const boxes = entries.map((entry) => entry.getBoundingClientRect());
     return boxes.every((box, index) => Math.abs(box.top - boxes[0].top) <= 1 && (!index || box.left >= boxes[index - 1].right));
@@ -176,7 +179,6 @@ async function assertResourceHand(page, { expanded, mobile }) {
   if (!mobile) {
     await expect(icons.first()).toHaveCSS("width", "28px");
     await expect(counts.first()).toHaveCSS("font-size", "22px");
-    await expect(labels.first()).toHaveCSS("font-size", "14px");
     assert.ok(height >= 56 && height <= 62, "Desktop tiles leave room for the larger icon, count and label");
   } else if (expanded) {
     assert.ok(width >= page.viewportSize().width - 12, "The fullscreen hand fills the viewport inside its side padding");
