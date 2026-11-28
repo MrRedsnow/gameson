@@ -156,9 +156,10 @@ test("Größenstufen haben zusammenhängende Inseln, eigene Vorräte und getrenn
   assert.throws(() => createCatanGame([...extendedSeats, { id: "p8", name: "Ida" }], 12, rng(), seats[0].id, "7-8"), /7 bis 8/);
 });
 
-test("Kartenwechsel aus gespeicherten Partien behält die Größenstufe und erstellt eine neue Abstimmung", () => {
+test("Kartenwechsel in älteren Partien verwendet die gespeicherte Spielerstufe", () => {
   for (const [count, tier] of tiersBySeatCount) {
     const initial = createCatanGame(extendedSeats.slice(0, count), 12, rng(31), seats[0].id, tier);
+    delete initial.islandTier;
     if (count <= 4) delete initial.playerTier;
     let game = JSON.parse(JSON.stringify(initial));
     const mapId = game.mapVote.id;

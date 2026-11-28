@@ -20,6 +20,7 @@ const legacyHost = { id: "legacy-host", name: "Alex", tokenHash: createHash("sha
 db.prepare("INSERT INTO catan_lobbies (id, name, normalized_name, host_player_id, target_points, members, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
   .run(legacySession.lobbyId, "Alte Lobby", "alte lobby", legacyHost.id, 12, JSON.stringify([legacyHost]), 1, Date.now(), Date.now());
 db.exec(await readFile(resolve(root, "drizzle/0012_catan_player_mode.sql"), "utf8"));
+db.exec(await readFile(resolve(root, "drizzle/0013_catan_island_size.sql"), "utf8"));
 db.exec("CREATE TABLE rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
 // Use actual SQLite and the real HTTP handlers. Only the Workers binding is
 // replaced, so CAS, constraints, projection and request validation are exercised.
@@ -218,10 +219,90 @@ test("manual tiers enforce both seat limits and survive membership changes and h
   assert.equal((await command(nextHost.session, "settings", { playerMode: "7-8" })).status, 400);
 });
 
-test("legacy waiting lobbies inherit the four-seat limit and can opt into automatic sizing", async () => {
+test("the host can choose a larger island for a small lobby and keep it on a reroll", async () => {
+  const host = await create("Große Insel zu dritt");
+  const guest = confirmed(await join(host.session.lobbyId, "Ben"));
+  const third = confirmed(await join(host.session.lobbyId, "Clara"));
+  assert.equal(host.state.lobby.islandSize, "auto");
+  assert.equal(third.state.lobby.islandTier, "3-4");
+
+  assert.equal((await command(guest.session, "settings", { islandSize: "7-8" })).status, 403);
+  assert.equal((await command(host.session, "settings", { islandSize: "9-10" })).status, 400);
+  const medium = confirmed(await command(host.session, "settings", { islandSize: "5-6" })).state;
+  assert.equal(medium.lobby.islandSize, "5-6");
+  assert.equal(medium.lobby.islandTier, "5-6");
+  const automatic = confirmed(await command(host.session, "settings", { islandSize: "auto" })).state;
+  assert.equal(automatic.lobby.islandSize, "auto");
+  assert.equal(automatic.lobby.islandTier, "3-4");
+
+  const large = confirmed(await command(host.session, "settings", { playerMode: "3-4", islandSize: "7-8" })).state;
+  assert.equal(large.lobby.playerMode, "3-4");
+  assert.equal(large.lobby.capacity, 4);
+  assert.equal(publications.at(-1).revision, large.lobby.revision);
+  assert.equal(publications.at(-1).lobby.island_size, "7-8");
+  assert.deepEqual(confirmed(await get(guest.session)).lobby, large.lobby);
+
+  const started = confirmed(await command(host.session, "start")).state;
+  assert.equal(started.game.players.length, 3);
+  assert.equal(started.game.playerTier, "3-4");
+  assert.equal(started.game.islandTier, "7-8");
+  assert.equal(started.game.board.hexes.length, 43);
+  assert.equal((await command(host.session, "settings", { islandSize: "3-4" })).status, 400);
+
+  await voteTogether([host, guest, third], started, () => false);
+  const rerolled = confirmed(await get(guest.session)).game;
+  assert.notEqual(rerolled.mapVote.id, started.game.mapVote.id);
+  assert.equal(rerolled.islandTier, "7-8");
+  assert.equal(rerolled.board.hexes.length, 43);
+});
+
+test("eight players can complete setup on a small island without blocking the last settlement", async () => {
+  const host = await create("Kleine Insel zu acht");
+  const code = host.session.lobbyId;
+  const participants = [host];
+  confirmed(await command(host.session, "settings", { islandSize: "3-4" }));
+  for (const name of ["Ben", "Clara", "David", "Eva", "Finn", "Greta", "Hugo"]) {
+    const guest = confirmed(await join(code, name));
+    participants.push(guest);
+    assert.equal(guest.state.lobby.islandSize, "3-4");
+    assert.equal(guest.state.lobby.islandTier, "3-4");
+    assert.equal(guest.state.lobby.capacity, 8);
+  }
+  const started = confirmed(await command(host.session, "start")).state;
+  assert.equal(started.game.players.length, 8);
+  assert.equal(started.game.playerTier, "7-8");
+  assert.equal(started.game.islandTier, "3-4");
+  assert.equal(started.game.board.hexes.length, 19);
+  await voteTogether(participants, started, () => true);
+
+  // The first 14 sites leave enough room, but taking site 16 next would block every remaining site.
+  const opening = [49, 42, 36, 26, 46, 6, 1, 24, 19, 50, 31, 4, 30, 11];
+  const sessions = new Map(participants.map(({ state, session }) => [state.me.id, session]));
+  let game = confirmed(await get(host.session)).game;
+  const turnOrder = game.players.map(({ id }) => id);
+  for (const [index, id] of [...turnOrder, ...turnOrder.toReversed()].entries()) {
+    const session = sessions.get(id);
+    const legal = legalSettlements(game, id, true);
+    if (index === opening.length) {
+      assert.ok(!legal.includes(16));
+      assert.equal((await command(session, "move", { move: { type: "build", building: "settlement", position: 16 } })).status, 400);
+    }
+    const settlement = opening[index] ?? legal[0];
+    assert.ok(legal.includes(settlement));
+    game = confirmed(await command(session, "move", { move: { type: "build", building: "settlement", position: settlement } })).state.game;
+    const road = legalRoads(game, id, settlement)[0];
+    game = confirmed(await command(session, "move", { move: { type: "build", building: "road", position: road } })).state.game;
+  }
+  assert.equal(game.phase, "roll");
+  assert.ok(game.players.every((player) => player.pieces.road === 2 && player.pieces.settlement === 2));
+});
+
+test("legacy waiting lobbies inherit the four-seat limit and automatic island size", async () => {
   const reopened = confirmed(await get(legacySession));
   assert.equal(reopened.lobby.playerMode, "3-4");
   assert.equal(reopened.lobby.capacity, 4);
+  assert.equal(reopened.lobby.islandSize, "auto");
+  assert.equal(reopened.lobby.islandTier, "3-4");
   assert.equal(confirmed(await command(legacySession, "settings", { playerMode: "auto" })).state.lobby.capacity, 8);
 });
 
@@ -241,7 +322,8 @@ test("a simultaneous fifth join and start never commit inconsistent roster and t
   assert.equal(after.game.players.length, fifthJoined ? 5 : 4);
   assert.deepEqual(after.game.players.map((player) => player.id).sort(), after.members.map((member) => member.id).sort());
   assert.equal(after.game.playerTier, fifthJoined ? "5-6" : "3-4");
-  assert.equal(after.game.board.hexes.length === 19, !fifthJoined);
+  assert.equal(after.game.islandTier, after.game.playerTier);
+  assert.equal(after.game.board.hexes.length, fifthJoined ? 29 : 19);
 });
 
 test("eight players on one network can join, vote simultaneously, play and return to the lobby", async () => {

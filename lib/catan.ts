@@ -64,6 +64,8 @@ export type CatanGame = {
   version: 1; id: string; board: Board; players: CatanPlayer[]; targetPoints: number; bank: Resources;
   // Games saved before the larger layouts used the classic tier.
   playerTier?: CatanPlayerTier;
+  // Older games used their player tier as their island tier.
+  islandTier?: CatanPlayerTier;
   deck: Development[]; currentPlayer: number; phase: CatanPhase; turn: number; setupIndex: number; setupVertex: number | null;
   robberHex: number; dice: [number, number] | null; playedDevelopment: boolean; freeRoads: number; returnPhase: "roll" | "main";
   discards: Record<string, number>; victims: string[]; longestRoad: string | null; largestArmy: string | null;
@@ -259,6 +261,7 @@ export function createCatanGame(
   hostPlayerId = seats[0]?.id,
   playerTier: CatanPlayerTier = CATAN_DEFAULT_PLAYER_TIER,
   colorPreferences?: ReadonlyMap<string, number | null | undefined>,
+  islandTier: CatanPlayerTier = playerTier,
 ): CatanGame {
   const { min, max } = CATAN_PLAYER_TIERS[playerTier];
   assert(seats.length >= min && seats.length <= max, `Catan wird mit ${min} bis ${max} Personen gespielt.`);
@@ -267,14 +270,14 @@ export function createCatanGame(
   const names = seats.map((p) => p.name.trim().normalize("NFKC").toLocaleLowerCase("de"));
   assert(names.every((name) => name.length >= 1 && name.length <= 24) && new Set(names).size === names.length, "Bitte gebt unterschiedliche Namen mit 1 bis 24 Zeichen ein.");
   const colors = colorPreferences ? drawPlayerColors(seats, colorPreferences, random) : undefined;
-  const board = createBoard(random, playerTier); const start = random(seats.length);
+  const board = createBoard(random, islandTier); const start = random(seats.length);
   const layout = CATAN_LAYOUTS[playerTier];
   const developmentOrder = ["knight", "victory", "road_building", "plenty", "monopoly"] as const;
   const players = seats.map((p, index) => ({
     id: p.id, name: p.name.trim(), color: colors?.[index] ?? index, resources: emptyResources(), development: [], knights: 0,
   }));
   const game: CatanGame = {
-    version: 1, id: crypto.randomUUID(), board, playerTier, players: [...players.slice(start), ...players.slice(0, start)], targetPoints: validateTargetPoints(targetPoints),
+    version: 1, id: crypto.randomUUID(), board, playerTier, islandTier, players: [...players.slice(start), ...players.slice(0, start)], targetPoints: validateTargetPoints(targetPoints),
     bank: emptyResources(layout.resourceCards),
     deck: shuffled(developmentOrder.flatMap((type) => Array<Development>(layout.development[type]).fill(type)), random),
     currentPlayer: 0, phase: "map_vote", mapVote: { id: crypto.randomUUID(), hostPlayerId, votes: {} }, turn: 0, setupIndex: 0, setupVertex: null, robberHex: board.hexes.find((h) => h.resource === "desert")!.id,
@@ -296,7 +299,7 @@ function resolveMap(game: CatanGame, accept: boolean, random: Random) {
     delete game.mapVote; game.phase = "setup_settlement";
     addLog(game, `Die Karte ist angenommen. ${game.players[0].name} beginnt. Gründet zuerst reihum, dann in umgekehrter Reihenfolge.`);
   } else {
-    game.board = createBoard(random, game.playerTier);
+    game.board = createBoard(random, game.islandTier ?? game.playerTier);
     game.robberHex = game.board.hexes.find((h) => h.resource === "desert")!.id;
     game.mapVote = { id: crypto.randomUUID(), hostPlayerId: game.mapVote!.hostPlayerId, votes: {} };
     addLog(game, "Die Karte wurde abgelehnt. Eine neue Karte steht zur Abstimmung bereit.");
@@ -310,11 +313,39 @@ export function pieceCounts(game: Pick<CatanGame, "board">, playerId: string) {
     city: game.board.vertices.filter((v) => v.owner === playerId && v.building === "city").length,
   };
 }
-export function legalSettlements(game: Pick<CatanGame, "board">, playerId: string, setup = false): number[] {
+function canFitSetupSettlements(positions: number[], neighbors: number[][], count: number): boolean {
+  if (positions.length < count) return false;
+  // The hex corners form a bipartite graph, so at least half can be occupied together.
+  if (positions.length >= 2 * count - 1) return true;
+  const [position, ...others] = positions;
+  return canFitSetupSettlements(others.filter((id) => !neighbors[position].includes(id)), neighbors, count - 1)
+    || canFitSetupSettlements(others, neighbors, count);
+}
+
+export function legalSettlements(
+  game: Pick<CatanGame, "board"> & { players?: readonly unknown[]; setupIndex?: number },
+  playerId: string,
+  setup = false,
+): number[] {
   if (pieceCounts(game, playerId).settlement >= 5) return [];
-  return game.board.vertices.filter((v) => !v.owner
+  const positions = game.board.vertices.filter((v) => !v.owner
     && v.edges.every((id) => { const e = game.board.edges[id]; return !game.board.vertices[e.a === v.id ? e.b : e.a].owner; })
     && (setup || v.edges.some((id) => game.board.edges[id].owner === playerId))).map((v) => v.id);
+  if (!setup || !game.players || game.setupIndex === undefined) return positions;
+  const required = game.players.length * 2;
+  const remaining = required - game.setupIndex - 1;
+  // Each settlement blocks at most four sites including its own. Only crowded
+  // islands need a check that the next placement leaves room for every player.
+  if (remaining <= 0 || required <= Math.ceil(game.board.vertices.length / 4)) return positions;
+  const neighbors = game.board.vertices.map((vertex) => vertex.edges.map((id) => {
+    const edge = game.board.edges[id];
+    return vertex.id === edge.a ? edge.b : edge.a;
+  }));
+  return positions.filter((position) => canFitSetupSettlements(
+    positions.filter((id) => id !== position && !neighbors[position].includes(id)),
+    neighbors,
+    remaining,
+  ));
 }
 export function legalRoads(game: Pick<CatanGame, "board">, playerId: string, setupVertex?: number | null): number[] {
   if (pieceCounts(game, playerId).road >= 15) return [];
@@ -573,7 +604,9 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
         }
       } else if (action.building === "settlement") {
         assert(!free && (!setup || game.phase === "setup_settlement"), "Baue jetzt eine Straße.");
-        assert(legalSettlements(game, actorId, setup).includes(action.position), "Hier fehlt der Anschluss oder der Abstand zur nächsten Siedlung.");
+        assert(legalSettlements(game, actorId, setup).includes(action.position), setup
+          ? "Wähle einen Bauplatz mit Abstand zur nächsten Siedlung, der Platz für alle Gründungen lässt."
+          : "Hier fehlt der Anschluss oder der Abstand zur nächsten Siedlung.");
         if (!setup) transfer(player.resources, game.bank, COSTS.settlement);
         const vertex = game.board.vertices[action.position]; vertex.owner = actorId; vertex.building = "settlement";
         addLog(game, `${player.name} gründet eine Siedlung.`);

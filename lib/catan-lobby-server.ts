@@ -1,6 +1,6 @@
 import { catanView, type CatanGame } from "./catan";
 import type { CatanLobbyPlayer, CatanLobbyState } from "./catan-live";
-import { CATAN_DEFAULT_PLAYER_TIER, catanLobbyPlayerLimits, isCatanPlayerMode, type CatanPlayerMode } from "./catan-player-count";
+import { CATAN_DEFAULT_PLAYER_TIER, catanLobbyPlayerLimits, isCatanPlayerMode, type CatanPlayerMode, type CatanPlayerTier } from "./catan-player-count";
 
 export type CatanLobbyMember = CatanLobbyPlayer & { tokenHash: string };
 export type CatanLobby = {
@@ -8,6 +8,7 @@ export type CatanLobby = {
   members: string; game: string | null; discoverable: number; network_hash: string;
   revision: number; created_at: number; updated_at: number;
   player_mode?: CatanPlayerMode;
+  island_size?: CatanPlayerMode;
 };
 
 export async function catanTokenDigest(value: string) {
@@ -19,6 +20,12 @@ export function catanLobbyMembers(lobby: CatanLobby): CatanLobbyMember[] { retur
 export function catanLobbyGame(lobby: CatanLobby): CatanGame | null { return lobby.game ? JSON.parse(lobby.game) : null; }
 export function catanLobbyMode(lobby: CatanLobby): CatanPlayerMode {
   return isCatanPlayerMode(lobby.player_mode) ? lobby.player_mode : CATAN_DEFAULT_PLAYER_TIER;
+}
+export function catanLobbyIslandSize(lobby: CatanLobby): CatanPlayerMode {
+  return isCatanPlayerMode(lobby.island_size) ? lobby.island_size : "auto";
+}
+export function catanLobbyIslandTier(islandSize: CatanPlayerMode, playerTier: CatanPlayerTier): CatanPlayerTier {
+  return islandSize === "auto" ? playerTier : islandSize;
 }
 
 export async function authenticateCatanToken(secret: string, lobby: CatanLobby) {
@@ -38,8 +45,10 @@ export function catanLobbyView(lobby: CatanLobby, me: CatanLobbyMember): CatanLo
   const members = catanLobbyMembers(lobby);
   const playerMode = catanLobbyMode(lobby);
   const { tier: playerTier, capacity } = catanLobbyPlayerLimits(playerMode, members.length);
+  const islandSize = catanLobbyIslandSize(lobby);
+  const islandTier = catanLobbyIslandTier(islandSize, playerTier);
   return {
-    lobby: { id: lobby.id, name: lobby.name, hostPlayerId: lobby.host_player_id, targetPoints: lobby.target_points, discoverable: Boolean(lobby.discoverable), revision: lobby.revision, playerMode, playerTier, capacity },
+    lobby: { id: lobby.id, name: lobby.name, hostPlayerId: lobby.host_player_id, targetPoints: lobby.target_points, discoverable: Boolean(lobby.discoverable), revision: lobby.revision, playerMode, playerTier, capacity, islandSize, islandTier },
     members: members.map(({ id, name, preferredColor }) => ({ id, name, preferredColor })),
     me: { id: me.id, name: me.name },
     game: game ? catanView(game, me.id) : null,

@@ -45,12 +45,12 @@
 .catan-theme .catan-field { display:grid; gap:8px; margin:16px 0; color:#e7e4da; font-size:.9375rem; font-weight:600; }
 .catan-theme .catan-field input { width:100%; min-width:0; height:48px; padding:12px; font-size:1rem; color:#f4f0e5; background:#132730; border:1px solid #516871; border-radius:8px; }
 .catan-theme .catan-field input::placeholder { color:#8fa5af; }
-.catan-theme .catan-player-mode { margin:0; }
-.catan-player-mode-control { position:relative; }
-.catan-player-mode-control svg { position:absolute; inset-inline-end:12px; top:50%; width:18px; height:18px; transform:translateY(-50%); color:#d1b67a; pointer-events:none; }
-.catan-player-mode select { appearance:none; min-height:46px; width:100%; padding:8px 40px 8px 12px; border:1px solid #536c76; border-radius:8px; background:#132730; color:#f4f0e5; font:inherit; }
-.catan-player-mode select:focus-visible { outline:3px solid #f6d58c; outline-offset:3px; }
-.catan-player-mode small { color:#b7c6ca; font-weight:400; }
+.catan-theme .catan-lobby-select { margin:0; }
+.catan-lobby-select-control { position:relative; }
+.catan-lobby-select-control svg { position:absolute; inset-inline-end:12px; top:50%; width:18px; height:18px; transform:translateY(-50%); color:#d1b67a; pointer-events:none; }
+.catan-lobby-select select { appearance:none; min-height:46px; width:100%; padding:8px 40px 8px 12px; border:1px solid #536c76; border-radius:8px; background:#132730; color:#f4f0e5; font:inherit; }
+.catan-lobby-select select:focus-visible { outline:3px solid #f6d58c; outline-offset:3px; }
+.catan-lobby-select small { color:#b7c6ca; font-weight:400; }
 .catan-theme .catan-field [data-slot=select-trigger] { width:100%; min-height:46px; background:#132730; color:#f4f0e5; border-color:#536c76; font-size:1rem; }
 .catan-select { color:#f4f0e5; background:#20343d; border-color:#536c76; font-size:1rem; }
 .catan-select [data-slot=select-item] { padding-block:10px; min-height:44px; }
@@ -59,6 +59,7 @@
 .catan-target { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-top:1px solid #ffffff17; padding:20px 0; margin-top:16px; }
 .catan-target strong { font-size:1rem; }
 .catan-target p { color:#b7c6ca; font-size:.8125rem; margin-top:3px; }
+.catan-lobby-settings .catan-target { margin-top:0; padding:14px 0; }
 .catan-stepper { display:flex; align-items:center; gap:6px; }
 .catan-stepper output { min-width:30px; text-align:center; font-size:1.125rem; font-variant-numeric:tabular-nums; font-weight:700; }
 .catan-stepper [data-slot=button] { width:44px; padding:8px; font-size:1.25rem; background:#263d48; color:#f4f0e5; border:1px solid #506673; }

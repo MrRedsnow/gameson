@@ -7,6 +7,7 @@ export type CatanLobbyState = {
   lobby: {
     id: string; name: string; hostPlayerId: string; targetPoints: number; discoverable: boolean; revision: number;
     playerMode: CatanPlayerMode; playerTier: CatanPlayerTier; capacity: number;
+    islandSize: CatanPlayerMode; islandTier: CatanPlayerTier;
   };
   members: CatanLobbyPlayer[];
   me: { id: string; name: string };

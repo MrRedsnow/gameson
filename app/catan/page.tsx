@@ -28,6 +28,7 @@ type EntryMode = "home" | "create" | "join" | "local";
 type NearbyLobby = { id: string; name: string; player_count: number; capacity: number };
 const classicCapacity = CATAN_PLAYER_TIERS[CATAN_DEFAULT_PLAYER_TIER].max;
 const tierLabel = (tier: CatanPlayerTier) => `${tier.replace("-", "–")} Personen`;
+const islandLabels: Record<CatanPlayerTier, string> = { "3-4": "Kleine Insel", "5-6": "Mittlere Insel", "7-8": "Große Insel" };
 class ApiError extends Error { status: number; constructor(message: string, status: number) { super(message); this.status = status; } }
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15000), ...options, headers: { "Content-Type": "application/json", ...options?.headers } });
@@ -230,6 +231,8 @@ function CatanEntry() {
   const memberCount = state?.members.length ?? 0;
   const playerMode = state?.lobby.playerMode ?? CATAN_DEFAULT_PLAYER_TIER;
   const playerTier = state?.lobby.playerTier ?? CATAN_DEFAULT_PLAYER_TIER;
+  const islandSize = state?.lobby.islandSize ?? "auto";
+  const islandTier = state?.lobby.islandTier ?? playerTier;
   const capacity = state?.lobby.capacity ?? classicCapacity;
   const { min, max } = CATAN_PLAYER_TIERS[playerTier];
   const missingPlayers = Math.max(0, min - memberCount);
@@ -252,14 +255,14 @@ function CatanEntry() {
       <section className="catan-panel">
         <div className="catan-section-heading"><h2><Users />Mitspielende</h2><span aria-live="polite">{memberCount} von {capacity} Plätzen</span></div>
         <LobbyPlayerColors members={state.members} playerId={state.me.id} hostId={state.lobby.hostPlayerId} busy={busy} onColorChange={(preferredColor) => void post("color", { preferredColor })} onRemove={isHost ? (playerId) => void post("remove", { playerId }) : undefined} />
-        <div className="catan-target"><div><strong>Eure Spielregeln</strong><p aria-live="polite">{tierLabel(playerTier)} {playerMode === "auto" ? "· automatisch" : "· manuell gewählt"}</p><p>Siegpunktziel {state.lobby.targetPoints} · {state.lobby.discoverable ? "in der Nähe sichtbar" : "nicht in der Nähe sichtbar"}</p></div></div>
+        <div className="catan-target"><div><strong>Eure Spielregeln</strong><p aria-live="polite">{tierLabel(playerTier)} {playerMode === "auto" ? "· automatisch" : "· manuell gewählt"}</p><p aria-live="polite">{islandLabels[islandTier]}{islandSize === "auto" ? " · automatisch" : ""}</p><p>Siegpunktziel {state.lobby.targetPoints} · {state.lobby.discoverable ? "in der Nähe sichtbar" : "nicht in der Nähe sichtbar"}</p></div></div>
         {isHost ? <Button className="catan-primary" disabled={busy || missingPlayers > 0 || memberCount > max} onClick={() => void post("start")}><Flag />{missingPlayers > 0 ? waitingFor : "Partie starten"}</Button> : <p className="catan-muted" aria-live="polite">{missingPlayers > 0 ? `${waitingFor}.` : "Die Spielleitung kann die Partie starten."}</p>}
       </section><LobbyLeaveButton busy={busy} onClick={() => setLeaveOpen(true)} /><CatanRules />
       {inviteOpen && <LobbyInviteDialog theme="catan" name={state.lobby.name} code={state.lobby.id} codeLabel="Lobbycode" url={inviteUrl} onClose={() => setInviteOpen(false)} onError={() => setNotice(`Einladungslink: ${inviteUrl}`)} />}
-      {settingsOpen && isHost && <GameDialog theme="catan" kicker="Einstellungen" title="Eure Spielregeln" description="Änderungen gelten sofort für die ganze Lobby." busy={busy} onClose={() => setSettingsOpen(false)} closeLabel="Einstellungen schließen" footer={<Button className="game-accept-action" disabled={busy} onClick={() => setSettingsOpen(false)}>Fertig</Button>}>
-        <div className="catan-field catan-player-mode">
+      {settingsOpen && isHost && <GameDialog theme="catan" className="catan-lobby-settings" kicker="Einstellungen" title="Eure Spielregeln" description="Änderungen gelten sofort für die ganze Lobby." busy={busy} onClose={() => setSettingsOpen(false)} closeLabel="Einstellungen schließen" footer={<Button className="game-accept-action" disabled={busy} onClick={() => setSettingsOpen(false)}>Fertig</Button>}>
+        <div className="catan-field catan-lobby-select">
           <label htmlFor="catan-player-mode"><strong>Spielerzahl</strong></label>
-          <div className="catan-player-mode-control">
+          <div className="catan-lobby-select-control">
             <select id="catan-player-mode" value={playerMode} disabled={busy} aria-describedby="catan-player-mode-help" onChange={(event) => {
               const value = event.currentTarget.value;
               if (isCatanPlayerMode(value)) void post("settings", { playerMode: value });
@@ -269,6 +272,19 @@ function CatanEntry() {
             <ChevronDown aria-hidden="true" />
           </div>
           <small id="catan-player-mode-help">{playerMode === "auto" ? `Bis zu ${capacity} Plätze · aktuell ${tierLabel(playerTier)}` : `Start ab ${min} Personen`}</small>
+        </div>
+        <div className="catan-field catan-lobby-select">
+          <label htmlFor="catan-island-size"><strong>Inselgröße</strong></label>
+          <div className="catan-lobby-select-control">
+            <select id="catan-island-size" value={islandSize} disabled={busy} aria-describedby="catan-island-size-help" onChange={(event) => {
+              const value = event.currentTarget.value;
+              if (isCatanPlayerMode(value)) void post("settings", { islandSize: value });
+            }}>
+              {CATAN_PLAYER_MODES.map((value) => <option key={value} value={value}>{value === "auto" ? "Automatisch" : islandLabels[value]}</option>)}
+            </select>
+            <ChevronDown aria-hidden="true" />
+          </div>
+          <small id="catan-island-size-help">Bei „Automatisch“ richtet sich die Inselgröße nach der Spielerzahl.</small>
         </div>
         <TargetPoints value={state.lobby.targetPoints} onChange={(targetPoints) => void post("settings", { targetPoints })} disabled={busy} />
         <div className="catan-target catan-discoverable"><label htmlFor="catan-discoverable"><strong>Lobby in der Nähe anzeigen</strong><small>Personen im selben Netzwerk sehen eure Lobby unter „Lobby beitreten“.</small></label><Switch id="catan-discoverable" checked={state.lobby.discoverable} disabled={busy} onCheckedChange={(discoverable) => void post("settings", { discoverable })} /></div>

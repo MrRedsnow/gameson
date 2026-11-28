@@ -86,16 +86,28 @@ export async function ensureSchema() {
       await db.prepare("ALTER TABLE werewolf_votes ADD COLUMN weight INTEGER DEFAULT 1 NOT NULL").run();
     }
     // Catan's table comes from drizzle/0007_catan.sql; its later additive columns are ensured here so updates need no manual migration.
-    const catanColumns = await db.prepare("PRAGMA table_info(catan_lobbies)").all<{ name: string }>();
-    const existingCatanColumns = new Set((catanColumns.results ?? []).map((column) => column.name));
+    const catanColumns = async () => {
+      const { results = [] } = await db.prepare("PRAGMA table_info(catan_lobbies)").all<{ name: string }>();
+      return new Set(results.map(({ name }: { name: string }) => name));
+    };
+    const existingCatanColumns = await catanColumns();
     if (existingCatanColumns.size) {
       const additiveCatanColumns = [
         ["discoverable", "ALTER TABLE catan_lobbies ADD COLUMN discoverable INTEGER DEFAULT 1 NOT NULL"],
         ["network_hash", "ALTER TABLE catan_lobbies ADD COLUMN network_hash TEXT DEFAULT '' NOT NULL"],
         ["player_mode", "ALTER TABLE catan_lobbies ADD COLUMN player_mode TEXT DEFAULT '3-4' NOT NULL"],
+        ["island_size", "ALTER TABLE catan_lobbies ADD COLUMN island_size TEXT DEFAULT 'auto' NOT NULL"],
       ] as const;
       const missingCatanColumns = additiveCatanColumns.filter(([name]) => !existingCatanColumns.has(name));
-      if (missingCatanColumns.length) await db.batch(missingCatanColumns.map(([, statement]) => db.prepare(statement)));
+      if (missingCatanColumns.length) {
+        try {
+          await db.batch(missingCatanColumns.map(([, statement]) => db.prepare(statement)));
+        } catch (error) {
+          // Another Worker may have added the same columns after our schema read.
+          const updatedCatanColumns = await catanColumns();
+          if (missingCatanColumns.some(([name]) => !updatedCatanColumns.has(name))) throw error;
+        }
+      }
       await db.prepare("CREATE INDEX IF NOT EXISTS idx_catan_lobbies_nearby ON catan_lobbies (network_hash, updated_at)").run();
     }
     await db.prepare("PRAGMA optimize").run();

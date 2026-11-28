@@ -1,0 +1,1 @@
+ALTER TABLE `catan_lobbies` ADD `island_size` text DEFAULT 'auto' NOT NULL;

@@ -20,9 +20,9 @@ export function LobbyPlayerColors({ members, playerId, hostId, busy, onColorChan
   const preferredColor = members.find((member) => member.id === playerId)?.preferredColor;
 
   return <>
-    <div className="catan-player-mode catan-lobby-color-wish">
+    <div className="catan-lobby-select catan-lobby-color-wish">
       <label htmlFor={colorId}>Deine Wunschfarbe</label>
-      <div className="catan-player-mode-control">
+      <div className="catan-lobby-select-control">
         <select id={colorId} value={preferredColor ?? ""} disabled={busy} aria-describedby={`${colorId}-help`} onChange={(event) => {
           const { value } = event.currentTarget;
           onColorChange(value === "" ? null : Number(value));

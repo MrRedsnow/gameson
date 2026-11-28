@@ -1,6 +1,6 @@
 import { ensureSchema, getD1 } from "../../../db";
 import { applyCatanAction, createCatanGame, DEFAULT_TARGET_POINTS, isCatanPlayerColor, randomIndex, validateTargetPoints, type CatanAction } from "../../../lib/catan";
-import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyView as view, catanTokenDigest as digest, readCatanLobby, type CatanLobby as Lobby, type CatanLobbyMember } from "../../../lib/catan-lobby-server";
+import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyIslandSize, catanLobbyIslandTier, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyView as view, catanTokenDigest as digest, readCatanLobby, type CatanLobby as Lobby, type CatanLobbyMember } from "../../../lib/catan-lobby-server";
 import { publishCatanLobby } from "../../../lib/catan-live-server";
 import { CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS, catanLobbyPlayerLimits, isCatanPlayerMode } from "../../../lib/catan-player-count";
 
@@ -21,8 +21,8 @@ async function networkHash(request: Request, offset = 0) {
   return digest(`catan-nearby-v1|${networkPrefix(request)}|${Math.floor(Date.now() / DISCOVERY_WINDOW) + offset}`);
 }
 async function save(lobby: Lobby, previousRevision: number) {
-  const result = await getD1().prepare("UPDATE catan_lobbies SET host_player_id = ?, target_points = ?, members = ?, game = ?, discoverable = ?, player_mode = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?")
-    .bind(lobby.host_player_id, lobby.target_points, lobby.members, lobby.game, lobby.discoverable, modeOf(lobby), Date.now(), lobby.id, previousRevision).run();
+  const result = await getD1().prepare("UPDATE catan_lobbies SET host_player_id = ?, target_points = ?, members = ?, game = ?, discoverable = ?, player_mode = ?, island_size = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?")
+    .bind(lobby.host_player_id, lobby.target_points, lobby.members, lobby.game, lobby.discoverable, modeOf(lobby), catanLobbyIslandSize(lobby), Date.now(), lobby.id, previousRevision).run();
   return result.meta.changes === 1;
 }
 async function saveColorPreference(lobby: Lobby, me: CatanLobbyMember, preferredColor: number | undefined) {
@@ -168,7 +168,12 @@ export async function POST(request: Request) {
         if (count > catanLobbyPlayerLimits(body.playerMode, count).capacity) return fail("Für diese Größenstufe sind schon zu viele Personen in der Lobby.");
         lobby.player_mode = body.playerMode;
       }
-      if (body.targetPoints === undefined && body.playerMode === undefined && typeof body.discoverable !== "boolean") return fail("Keine Einstellung übergeben.");
+      if (body.islandSize !== undefined) {
+        if (game) return fail("Die Inselgröße bleibt während einer Partie fest.");
+        if (!isCatanPlayerMode(body.islandSize)) return fail("Wähle eine gültige Inselgröße.");
+        lobby.island_size = body.islandSize;
+      }
+      if (body.targetPoints === undefined && body.playerMode === undefined && body.islandSize === undefined && typeof body.discoverable !== "boolean") return fail("Keine Einstellung übergeben.");
     } else if (action === "start") {
       if (game) return fail("Diese Partie wurde schon gestartet.");
       const seats = members(lobby);
@@ -176,7 +181,8 @@ export async function POST(request: Request) {
       if (seats.length < minPlayers || seats.length > maxPlayers) return fail(`Diese Größenstufe ist für ${minPlayers} bis ${maxPlayers} Personen.`);
       try {
         const colorPreferences = new Map(seats.map((seat) => [seat.id, seat.preferredColor]));
-        lobby.game = JSON.stringify(createCatanGame(seats, lobby.target_points, randomIndex, lobby.host_player_id, tier, colorPreferences));
+        const islandTier = catanLobbyIslandTier(catanLobbyIslandSize(lobby), tier);
+        lobby.game = JSON.stringify(createCatanGame(seats, lobby.target_points, randomIndex, lobby.host_player_id, tier, colorPreferences, islandTier));
       } catch (e) { return fail((e as Error).message); }
     } else if (action === "move") {
       if (!game) return fail("Startet zuerst eine Partie.");

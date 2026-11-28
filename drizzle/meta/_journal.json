@@ -92,6 +92,13 @@
       "when": 1795863377102,
       "tag": "0012_catan_player_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1795873656639,
+      "tag": "0013_catan_island_size",
+      "breakpoints": true
     }
   ]
 }
