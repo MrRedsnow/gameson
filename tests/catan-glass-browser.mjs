@@ -53,7 +53,9 @@ async function auditWorld(page, activeMenu = null) {
     const rect = (element) => { if (!element) return null; const box = element.getBoundingClientRect(); return {left:box.left,top:box.top,right:box.right,bottom:box.bottom,width:box.width,height:box.height}; };
     const sea = world.querySelector(".catan-world-sea");
     const active = world.querySelector('.is-game-menu[data-state="active"]');
-    return { sea:rect(sea), world:rect(world), hand:rect(world.querySelector(".catan-hand-bar")), stage:rect(world.querySelector(".catan-menu-stage")), dock:rect(world.querySelector(".catan-island-dock")), canvases:world.querySelectorAll(".catan-sea-surface").length, canvasInHost:Boolean(sea.querySelector(".catan-sea-surface")), seaPointerEvents:getComputedStyle(sea).pointerEvents, viewportBackground:getComputedStyle(world.querySelector(".catan-board-viewport")).backgroundImage, active:active && {opacity:getComputedStyle(active).opacity,radius:getComputedStyle(active).borderTopLeftRadius,filter:getComputedStyle(active).backdropFilter,background:getComputedStyle(active).backgroundColor,border:getComputedStyle(active).borderTopColor,innerFilters:[...active.querySelectorAll(".catan-screen-body *")].map((element) => getComputedStyle(element).backdropFilter)}, disabledOpacity:[...world.querySelectorAll('.is-game-menu[data-state="active"] :is(button:disabled,[aria-disabled="true"],.is-unavailable)')].map((element) => getComputedStyle(element).opacity) };
+    const disabledControls = [...(active?.querySelectorAll('button:disabled,[aria-disabled="true"],.is-unavailable') ?? [])];
+    const otherDisabledControls = disabledControls.filter((element) => !element.matches(".catan-bank-selection .catan-resource-choices button:disabled, .catan-trade-minus:disabled"));
+    return { sea:rect(sea), world:rect(world), hand:rect(world.querySelector(".catan-hand-bar")), stage:rect(world.querySelector(".catan-menu-stage")), dock:rect(world.querySelector(".catan-island-dock")), canvases:world.querySelectorAll(".catan-sea-surface").length, canvasInHost:Boolean(sea.querySelector(".catan-sea-surface")), seaPointerEvents:getComputedStyle(sea).pointerEvents, viewportBackground:getComputedStyle(world.querySelector(".catan-board-viewport")).backgroundImage, active:active && {opacity:getComputedStyle(active).opacity,radius:getComputedStyle(active).borderTopLeftRadius,filter:getComputedStyle(active).backdropFilter,background:getComputedStyle(active).backgroundColor,border:getComputedStyle(active).borderTopColor,innerFilters:[...active.querySelectorAll(".catan-screen-body *")].map((element) => getComputedStyle(element).backdropFilter)}, disabledOpacity:otherDisabledControls.map((element) => getComputedStyle(element).opacity) };
   });
   assert.equal(result.canvases, 1, "World must keep one sea canvas");
   assert.equal(result.canvasInHost, true, "Sea canvas belongs to the shared background host");
@@ -71,7 +73,7 @@ async function auditWorld(page, activeMenu = null) {
     assert.equal(result.active.background, "rgba(7, 30, 42, 0.72)", "Menus own one dark 72% base");
     assert.equal(result.active.border, "rgba(219, 247, 245, 0.22)", "Decorative outer borders stay quiet");
     assert.ok(result.active.innerFilters.every((value) => value === "none"), "Inner menu cards never add background filters");
-    assert.ok(result.disabledOpacity.every((value) => value === "1"), "Unavailable options retain sharp, undimmed content");
+    assert.ok(result.disabledOpacity.every((value) => value === "1"), "Other unavailable controls retain full opacity");
   }
   return auditLayout(page, () => observe(page));
 }
@@ -161,20 +163,27 @@ try {
   await capture(page,"390x844-build-selected");
 
   const trade = panel(page,"handel");
+  const unavailableTradeOpacity = "0.4";
+  const giveWood = trade.getByRole("button",{name:/^Du gibst \d: Holz$/});
+  const receiveWood = trade.getByRole("button",{name:/^Du erhältst 1.*: Holz$/});
   const openBank = async (scenario) => {
     await fixture(page,scenario); await trigger(page,"handel").click();
     await trade.getByRole("button",{name:/^Hafen & Bank/}).click();
   };
   await openBank("poor");
   await expect(trade.locator(".catan-resource-choices button:disabled")).toHaveCount(5);
-  await expect(trade.getByRole("button",{name:/^Du gibst \d: Holz$/})).toHaveCSS("filter","grayscale(1)");
+  await expect(giveWood).toHaveCSS("filter","grayscale(1)");
+  await expect(giveWood).toHaveCSS("opacity",unavailableTradeOpacity);
+  await expect(receiveWood).toHaveCSS("opacity","1");
   await expect(trade.getByRole("button",{name:"Tausch bestätigen"})).toBeDisabled();
   await openBank("empty-bank");
   await expect(trade.locator(".catan-resource-choices:last-child button:disabled")).toHaveCount(5);
-  await expect(trade.getByRole("button",{name:/^Du gibst \d: Holz$/})).toBeEnabled();
+  await expect(receiveWood).toHaveCSS("opacity",unavailableTradeOpacity);
+  await expect(giveWood).toBeEnabled();
+  await expect(giveWood).toHaveCSS("opacity","1");
   await openBank("rich");
   await trade.getByRole("button",{name:/^Du gibst \d: Erz$/}).click();
-  await trade.getByRole("button",{name:/^Du erhältst 1.*: Holz$/}).click();
+  await receiveWood.click();
   await expect(trade.locator(".catan-trade-result > div > span > strong")).toHaveText(["Erz","Holz"]);
   await auditWorld(page,"handel"); await capture(page,"390x844-trade-bank");
   await trade.getByRole("button",{name:"Einen Schritt zurück",exact:true}).click();
@@ -194,6 +203,18 @@ try {
   const gainColor = await gain.evaluate((element) => getComputedStyle(element).color);
   assert.notEqual(lossColor, gainColor, "Trade loss and gain have distinct colors");
   await auditWorld(page,"handel"); await capture(page,"390x844-trade-compose");
+  await page.getByRole("button",{name:"Bestand leeren",exact:true,includeHidden:true}).evaluate((button) => button.click());
+  const woodMinus = trade.getByRole("button",{name:"Holz: Minus",exact:true});
+  await expect(woodMinus).toBeDisabled();
+  await expect(woodMinus).toHaveCSS("opacity",unavailableTradeOpacity);
+  const oreMinus = trade.getByRole("button",{name:"Erz: Minus",exact:true});
+  await expect(oreMinus).toHaveCSS("opacity","1");
+  await oreMinus.click();
+  await expect(gain).toHaveText("0");
+  await expect(oreMinus).toBeDisabled();
+  await expect(oreMinus).toHaveCSS("opacity",unavailableTradeOpacity);
+  await expect(trade.getByRole("button",{name:"Erz: Plus",exact:true})).toHaveCSS("opacity","1");
+  await auditWorld(page,"handel");
 
   for (const scenario of ["incoming","outgoing","discard","setup","robber","steal"]) {
     await fixture(page,scenario);

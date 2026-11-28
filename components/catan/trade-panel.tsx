@@ -212,7 +212,7 @@ function TradePanelContent({ game, send, busy, turnActions, onClose, previewRef 
             <ResourceIcon resource={resource} />
             <div className="catan-trade-quantity-label"><strong>{label}</strong><small>{available} verfügbar</small></div>
             <div className="catan-stepper">
-              <Button type="button" variant="outline" size="icon" aria-label={`${label}: Minus`} disabled={busy || quantity <= minimum} onClick={() => changeQuantity(resource, -1)}><Minus /></Button>
+              <Button type="button" variant="outline" size="icon" className="catan-trade-minus" aria-label={`${label}: Minus`} disabled={busy || quantity <= minimum} onClick={() => changeQuantity(resource, -1)}><Minus /></Button>
               <output aria-label={`${label}: Tauschmenge`} aria-live="off">{signedQuantity(quantity)}</output>
               <Button type="button" variant="outline" size="icon" aria-label={`${label}: Plus`} disabled={busy || quantity >= resourceLimit} onClick={() => changeQuantity(resource, 1)}><Plus /></Button>
             </div>
