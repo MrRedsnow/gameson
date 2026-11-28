@@ -4,7 +4,11 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 const artwork = await readFile(new URL("../public/catan/robber-v2.png", import.meta.url));
-const additionalArtwork = new Map(await Promise.all(["boats-directions-v1.png", "wildlife-atlas-v1.png", "field-forest-wildlife-v1.png", "clouds-atlas-v1.png", "sailboats-directions-v1.png", "pirate-ships-directions-v1.png", "terrain-atlas-v4.jpg", "sea-v4.jpg", "buildings-v4.png", "pasture-v2.png"].map(async (name) => [
+const additionalArtwork = new Map(await Promise.all([
+  "boats-directions-v1.png", "wildlife-atlas-v1.png", "field-forest-wildlife-v1.png", "clouds-atlas-v1.png",
+  "sailboats-directions-v1.png", "pirate-ships-directions-v1.png", "terrain-atlas-v4.jpg", "sea-v4.jpg",
+  "buildings-v4.png", "pasture-v2.png", "terrain-atlas-winter-v1.jpg", "pasture-winter-v1.jpg",
+].map(async (name) => [
   `/catan/${name}`, await readFile(new URL(`../public/catan/${name}`, import.meta.url)),
 ])));
 const offlineArtwork = new Map([["/catan/robber-v2.png", artwork], ...additionalArtwork]);
@@ -37,7 +41,7 @@ test("Wolken mit Schatten, Segelboot und Piratenschiff behalten transparente qua
 
 test("der echte Service Worker aktualisiert Inselgrafiken und liefert die gesamte Darstellung auch ohne Netzwerk", async () => {
   const origin = "https://gameson.test"; const handlers = new Map();
-  const buckets = new Map([["gameson-shell-v31", new Map()]]);
+  const buckets = new Map([["gameson-shell-v32", new Map()]]);
   let online = true; let fetches = 0;
   const key = (request) => new URL(typeof request === "string" ? request : request.url, origin).href;
   const fetch = async (request) => {
@@ -69,8 +73,8 @@ test("der echte Service Worker aktualisiert Inselgrafiken und liefert die gesamt
     let pending; handlers.get(name)({ waitUntil: (promise) => { pending = promise; } }); await pending;
   }
   await lifecycle("install"); await lifecycle("activate");
-  assert.ok(skipped && claimed); assert.equal(buckets.has("gameson-shell-v31"), false);
-  assert.deepEqual([...buckets.keys()], ["gameson-shell-v32"]);
+  assert.ok(skipped && claimed); assert.equal(buckets.has("gameson-shell-v32"), false);
+  assert.deepEqual([...buckets.keys()], ["gameson-shell-v33"]);
   online = false; const fetchedBefore = fetches;
   for (const [path, expected] of offlineArtwork) {
     assert.ok(await caches.match(path), `${path} muss im Installationscache liegen.`);

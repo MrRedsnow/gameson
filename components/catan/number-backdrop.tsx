@@ -28,9 +28,7 @@ function loadImage(src: string) {
   return pending;
 }
 
-function rasterBackdrop(resource: Terrain, cell: readonly [number, number], cleanPasture: boolean) {
-  const pasture = resource === "wool" && cleanPasture;
-  const src = pasture ? "/catan/pasture-v2.png" : "/catan/terrain-atlas-v4.jpg";
+function rasterBackdrop(cell: readonly [number, number], src: string, pasture: boolean) {
   const key = `${src}:${cell.join(",")}`;
   const saved = backdropCache.get(key);
   if (saved) return saved;
@@ -77,17 +75,20 @@ function rasterBackdrop(resource: Terrain, cell: readonly [number, number], clea
   return pending;
 }
 
-export function NumberBackdropDefinitions({ id, cleanPasture = false, cells }: { id: string; cleanPasture?: boolean; cells: TerrainCells }) {
-  const [ready, setReady] = useState<{ cells: TerrainCells; cleanPasture: boolean; images: Backdrops } | null>(null);
+export function NumberBackdropDefinitions({ id, cells, terrainSrc, pastureSrc }: { id: string; cells: TerrainCells; terrainSrc: string; pastureSrc?: string }) {
+  const [ready, setReady] = useState<{ cells: TerrainCells; terrainSrc: string; pastureSrc?: string; images: Backdrops } | null>(null);
   useEffect(() => {
     let mounted = true;
-    void Promise.all(Object.entries(cells).map(async ([resource, cell]) => [resource, await rasterBackdrop(resource as Terrain, cell, cleanPasture)] as const))
+    void Promise.all(Object.entries(cells).map(async ([resource, cell]) => {
+      const pasture = resource === "wool" ? pastureSrc : undefined;
+      return [resource, await rasterBackdrop(cell, pasture ?? terrainSrc, Boolean(pasture))] as const;
+    }))
       .then((entries) => {
-        if (mounted) setReady({ cells, cleanPasture, images: Object.fromEntries(entries.filter((entry) => entry[1])) as Backdrops });
+        if (mounted) setReady({ cells, terrainSrc, pastureSrc, images: Object.fromEntries(entries.filter((entry) => entry[1])) as Backdrops });
       });
     return () => { mounted = false; };
-  }, [cells, cleanPasture]);
-  const images = ready?.cells === cells && ready.cleanPasture === cleanPasture ? ready.images : {};
+  }, [cells, terrainSrc, pastureSrc]);
+  const images = ready?.cells === cells && ready.terrainSrc === terrainSrc && ready.pastureSrc === pastureSrc ? ready.images : {};
   return <>
     {Object.keys(cells).map((resource) => <g key={resource} id={`${id}-number-backdrop-${resource}`}>
       {images[resource as Terrain]

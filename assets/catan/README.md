@@ -19,6 +19,8 @@ The current v4 terrain, sea and buildings and v2 clean pasture are built-in Imag
 | Wildlife | [wildlife-atlas-v1.png](../../public/catan/wildlife-atlas-v1.png) | 1254 × 1254 | Transparent 4 × 4 atlas: paired doe, stag, fox, boar, fire salamander, common toad and newt poses; the last two cells are empty. |
 | Field and forest wildlife | [field-forest-wildlife-v1.png](../../public/catan/field-forest-wildlife-v1.png) | 1254 × 1254 | Transparent 4 × 4 atlas: paired hare, field mouse, pheasant, red squirrel, badger and hedgehog poses; the last row is empty. |
 | Clean pasture | [pasture-v2.png](../../public/catan/pasture-v2.png) | 1254 × 1254 | Sheep-free meadow matching the v4 pasture; independent sheep sprites are added on top. |
+| Winter terrain | [terrain-atlas-winter-v1.jpg](../../public/catan/terrain-atlas-winter-v1.jpg) | 1536 × 1024 | Snow and frost over the same six terrain cells. |
+| Winter clean pasture | [pasture-winter-v1.jpg](../../public/catan/pasture-winter-v1.jpg) | 1254 × 1254 | Snowy meadow for the independent sheep sprites. |
 
 Terrain and sea are encoded as JPEG at quality 85 with MozJPEG, retaining their source dimensions. Buildings and harbors retain PNG alpha for compositing over the board. The clean pasture is lossless RGB PNG. Earlier versions remain as edit references; the active versions alone are precached. Their combined compressed size is checked against the originals by the artwork regression tests.
 
@@ -27,6 +29,28 @@ Terrain and sea are encoded as JPEG at quality 85 with MozJPEG, retaining their 
 All current assets are precached by the [service worker](../../public/sw.js) for offline play after the app has been loaded online. Earlier [terrain-atlas-v2.jpg](../../public/catan/terrain-atlas-v2.jpg), [sea-v2.jpg](../../public/catan/sea-v2.jpg) and [robber-v1.png](../../public/catan/robber-v1.png) remain as source references in `public/catan/`; the board no longer loads them and the service worker does not precache them.
 
 The robber is drawn at 40 × 40 board units at (x − 20, y − 29), horizontally centered and close to the middle of its field. Only the occupied landscape is fully desaturated and darkened to 74% brightness; its terrain detail remains visible. Its number moves below the character to y + 29 and uses light ink with a stronger dark stroke, including on grain. The desert has no visible text label, whether occupied by the robber or not; its accessible field title remains. A dedicated SVG layer follows buildings and construction effects, and allows pointer events to pass through to the field and placement targets. Moving the robber restores the old field's normal colors automatically.
+
+## Winter artwork
+
+The built-in ImageGen tool produced two weather edits of the original terrain and clean pasture. The winter textures retain the atlas layout and use JPEG encoding for offline play.
+
+<details>
+<summary>Winter terrain atlas prompt</summary>
+
+Input image was the [v4 terrain atlas](../../public/catan/terrain-atlas-v4.jpg).
+
+> Use case: lighting-weather. Edit the supplied original hand-painted board game terrain atlas into a coherent midwinter version. Image 1 is the edit target. Deliver a precise landscape 3:2 atlas with six equal square panels, exactly three columns by two rows, touching without gutters, borders, text, or UI. Preserve the supplied hard panel boundaries, same panel order, recognizable landforms and motifs, camera, scale, near-overhead orthographic framing, and painterly matte gouache. Snow lies on terrain, with blue-gray shadows in overcast daylight. Top left: dark evergreen forest with broken ivory snow on branches, forest silhouette mostly green. Top middle: flatter sage-colored meadow with patchy snow, retain the black-faced ivory sheep and low bushes. Top right: ochre wheat in diagonal rows, warm seed heads still easily recognizable through thin pale snow between rows. Bottom left: terracotta quarry with snowy terrace shelves and exposed orange clay walls. Bottom middle: cold slate peaks and ridges with more snow in crevices and valleys. Bottom right: gently rippled pale tan dunes, dusty frost patches and dry shrubs, warm sand remains distinct from snowy mountain and pasture. Six independent tiles with crisp transition at exactly the 1/3 and 2/3 column positions and halfway across the height. Distinct resource colors in every tile, restful enough to place game numbers and pieces on top. Edge-to-edge art, no lettering, numbers, buildings, frames, gridlines, atmosphere particles, coastline, horizon, or extra cells.
+
+</details>
+
+<details>
+<summary>Winter clean pasture prompt</summary>
+
+Input image was the [v2 clean pasture](../../public/catan/pasture-v2.png).
+
+> Use case: lighting-weather. Image 1 is the edit target. Edit this original gouache game pasture texture into a square, edge-to-edge cold winter pasture under soft overcast daylight. Keep its existing high-overhead camera, meadow composition, low bushes, two rounded gray rocks in bottom left, relative detail scale, and painterly broad matte brushwork. Spread irregular patches of light ivory snow and blue-gray snow shadows across most of the meadow, leaving broken sage and muted olive grass corridors. Place small dustings on some shrubs and rocks, reduce most summer flowers to brown dormant stems and specks. Read as a flat grazed meadow with enough color and texture to support small standing sheep placed by the game's renderer. Output a clean full square ground texture. No sheep, animals, people, text, UI, frame, road, buildings, trees taller than the existing shrubs, large stones beyond the existing two, flakes, horizon, or border.
+
+</details>
 
 ## Living island and action details
 

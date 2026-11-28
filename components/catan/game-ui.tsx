@@ -10,6 +10,7 @@ import { useCatanActivity } from "./activity";
 import { useCatanSounds } from "./sound";
 import { useAmbientPreference } from "./use-ambient-preference";
 import { useWaterPreference } from "./use-water-preference";
+import { useWinterPreference } from "./use-winter-preference";
 import { CatanEventNotice } from "./event-notice";
 import { CatanScoreboard, CatanStatusPlayerStats } from "./scoreboard";
 import { CardsPanel } from "./cards-panel";
@@ -178,6 +179,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const sounds = useCatanSounds(game, animationBaseline);
   const ambient = useAmbientPreference();
   const water = useWaterPreference();
+  const winter = useWinterPreference();
   const setBatterySaver = (enabled: boolean) => {
     ambient.setEnabled(!enabled);
     water.setEnabled(!enabled);
@@ -297,7 +299,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   }, [scoreboardOpen, expanded, activeMenu, closeMenu, fullscreen, sounds]);
-  return <div ref={playRef} role="region" aria-label="Catan-Spiel" data-catan-sequence={game.sequence} className={`catan-play${voting ? " is-map-vote" : ""}${expanded ? " is-board-expanded" : ""}${activeMenu ? " is-menu-open" : ""}`} onClickCapture={(event) => {
+  return <div ref={playRef} role="region" aria-label="Catan-Spiel" data-catan-sequence={game.sequence} data-catan-theme={winter.enabled ? "winter" : undefined} className={`catan-play${voting ? " is-map-vote" : ""}${expanded ? " is-board-expanded" : ""}${activeMenu ? " is-menu-open" : ""}`} onClickCapture={(event) => {
     const control = event.target instanceof Element ? event.target.closest("button, [role='button']") : null;
     if (control?.getAttribute("data-catan-sound") === "cancel" && !control.hasAttribute("disabled") && control.getAttribute("aria-disabled") !== "true") sounds.cue("ui_cancel");
   }}>
@@ -345,7 +347,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     <div data-state="active" className="catan-tab-panel catan-tab-insel">
       <section className="catan-screen catan-island-screen" inert={activeMenu !== null}>
         <div className="catan-island-canvas">
-          <CatanBoard key={game.mapVote?.id ?? "accepted"} game={game} mode={mode} choices={choices} selected={selected} onSelect={selectPlace} disabled={busy} onInspect={sounds.preview} islandVisible animationBaseline={animationBaseline} ambientEnabled={ambient.enabled} waterEnabled={water.enabled} onBatterySaverChange={setBatterySaver} seaTarget={seaTarget} controlsTarget={controlsTarget} fullscreen={expanded} />
+          <CatanBoard key={game.mapVote?.id ?? "accepted"} game={game} mode={mode} choices={choices} selected={selected} onSelect={selectPlace} disabled={busy} onInspect={sounds.preview} islandVisible animationBaseline={animationBaseline} ambientEnabled={ambient.enabled} waterEnabled={water.enabled} winterEnabled={winter.enabled} onBatterySaverChange={setBatterySaver} seaTarget={seaTarget} controlsTarget={controlsTarget} fullscreen={expanded} />
         </div>
         <section className={`catan-island-dock${own && game.phase === "steal" ? " is-steal" : ""}`} aria-label={islandTitle} data-menu-hidden={activeMenu ? "true" : undefined} aria-hidden={activeMenu ? true : undefined} inert={activeMenu !== null}>
           {!voting && <div className="catan-island-context">
@@ -385,7 +387,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
       <BuildChoices game={game} busy={busy} selected={chosenBuild} onBuild={(kind) => setBuildChoice({ context: buildContext, kind })} />
     </Screen></div>
     <div className="catan-tab-panel is-game-menu" {...panelProps("handel")}><TradePanel onClose={() => closeMenu(true)} game={game} send={send} busy={busy} menuOpen={activeMenu === "handel"} /></div>
-    <div className="catan-tab-panel is-game-menu" {...panelProps("uebersicht")}><OverviewPanel onClose={() => closeMenu(true)} game={game} page={overviewPage} setPage={setOverviewPage} activity={activity.all} unreadActivity={activity.unread} unread={activity.unread.length} onRead={activity.read} local={local} onHide={onHide ? hideHand : undefined} onRematch={onRematch} busy={busy} ambientEnabled={ambient.enabled} onAmbientChange={ambient.setEnabled} waterEnabled={water.enabled} onWaterChange={water.setEnabled} /></div>
+    <div className="catan-tab-panel is-game-menu" {...panelProps("uebersicht")}><OverviewPanel onClose={() => closeMenu(true)} game={game} page={overviewPage} setPage={setOverviewPage} activity={activity.all} unreadActivity={activity.unread} unread={activity.unread.length} onRead={activity.read} local={local} onHide={onHide ? hideHand : undefined} onRematch={onRematch} busy={busy} ambientEnabled={ambient.enabled} onAmbientChange={ambient.setEnabled} waterEnabled={water.enabled} onWaterChange={water.setEnabled} winterEnabled={winter.enabled} onWinterChange={winter.setEnabled} /></div>
     </div>
     </div>
     <nav ref={menuNavRef} className="catan-nav" aria-label={expanded ? "Vollbild-Spielmenü" : "Spielmenü"}><div className="catan-nav-list">

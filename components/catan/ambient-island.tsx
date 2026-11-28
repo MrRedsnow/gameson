@@ -91,13 +91,13 @@ function Scene({ game, artId, scene }: { game: AmbientGame; artId: string; scene
  * Clean pasture is opt-in after the replacement image successfully loads.
  * CSS is loaded by app/catan/layout.tsx so SSR/test bundles need no CSS loader.
  */
-export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, enabled, waterEnabled = true, effectsBusy = false, cleanPasture = true, previewKind, externalPedestrians = false, boardBounds, scale = 1, previewAtmosphere = false }: {
+export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, enabled, waterEnabled = true, winterEnabled = false, effectsBusy = false, cleanPasture = true, previewKind, externalPedestrians = false, boardBounds, scale = 1, previewAtmosphere = false }: {
   game: AmbientGame; artId: string; viewBox: string; active: boolean; interacting: boolean; enabled: boolean;
   effectsBusy?: boolean; cleanPasture?: boolean; previewKind?: AmbientKind; externalPedestrians?: boolean;
-  boardBounds?: BoardBounds; scale?: number; previewAtmosphere?: boolean; waterEnabled?: boolean;
+  boardBounds?: BoardBounds; scale?: number; previewAtmosphere?: boolean; waterEnabled?: boolean; winterEnabled?: boolean;
 }) {
   const layer = useRef<SVGGElement>(null);
-  const latest = useRef({ game, viewBox, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, scale, previewAtmosphere, sailboatReady: false, pirateShipReady: false });
+  const latest = useRef({ game, viewBox, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, scale, previewAtmosphere, winterEnabled, sailboatReady: false, pirateShipReady: false });
   const tickRef = useRef<(() => void) | null>(null);
   const playbackRef = useRef<((running: boolean) => void) | null>(null);
   const playbackAllowed = useRef(active && enabled && !interacting);
@@ -117,13 +117,13 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
   const sceneKey = scenes.map((scene) => scene.id).join(":");
   useLayoutEffect(() => { atmosphereClock.current = new AtmosphereClock(); fogPlayback.current.visible = false; }, [geometryKey]);
   useLayoutEffect(() => {
-    latest.current = { game, viewBox, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, scale, previewAtmosphere, sailboatReady: artwork.sailboat, pirateShipReady: artwork.pirate_ship };
-  }, [game, viewBox, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, scale, previewAtmosphere, artwork.sailboat, artwork.pirate_ship]);
+    latest.current = { game, viewBox, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, scale, previewAtmosphere, winterEnabled, sailboatReady: artwork.sailboat, pirateShipReady: artwork.pirate_ship };
+  }, [game, viewBox, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, scale, previewAtmosphere, winterEnabled, artwork.sailboat, artwork.pirate_ship]);
   useLayoutEffect(() => {
     tickRef.current?.();
   // Camera frames only update the latest bounds. They must not restart the
   // scheduler, validate routes or publish scenes while a gesture is moving.
-  }, [game, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, artwork.sailboat, artwork.pirate_ship]);
+  }, [game, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, winterEnabled, artwork.sailboat, artwork.pirate_ship]);
 
   useEffect(() => {
     if (typeof Image === "undefined") return;
@@ -165,7 +165,7 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
       spawnBlocked.current = blocked;
       svg?.setAttribute("data-catan-ambient-active", String(available && !blocked));
       const bounds = ambientBounds(current.viewBox); const now = performance.now();
-      const state = { available, blocked, mobile: compact.matches };
+      const state = { available, blocked, mobile: compact.matches, winterEnabled: current.winterEnabled };
       const create = (kind: AmbientKind) => {
         if (!bounds || (kind === "sheep" && !current.cleanPasture) || (kind === "sailboat" && !current.sailboatReady) || (kind === "pirate_ship" && !current.pirateShipReady)) return null;
         return createAmbientScene(kind, current.game, bounds, random);
@@ -280,7 +280,7 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
 
   const bounds = ambientBounds(viewBox);
   const movingSheep = new Set(scenes.filter((scene) => scene.kind === "sheep").map((scene) => `${scene.hexId}:${scene.sheepIndex}`));
-  return <g ref={layer} className="catan-ambient-island" aria-hidden="true" pointerEvents="none" style={{ "--catan-atmosphere-fallback-scale": scale } as CSSProperties}>
+  return <g ref={layer} className="catan-ambient-island" data-catan-winter-ambient={winterEnabled || undefined} aria-hidden="true" pointerEvents="none" style={{ "--catan-atmosphere-fallback-scale": scale } as CSSProperties}>
     <defs>
       <image id={`${artId}-ambient-atlas`} href="/catan/ambient-atlas-v1.png" width={400} height={300} preserveAspectRatio="none" />
       <image id={`${artId}-wildlife-atlas`} href="/catan/wildlife-atlas-v1.png" width={400} height={400} preserveAspectRatio="none" />

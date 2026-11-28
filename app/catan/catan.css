@@ -1227,6 +1227,14 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
 .catan-menu-stage[data-catan-tiny-stage=true]>.is-game-menu>.catan-screen>.catan-screen-body,
 .catan-menu-stage[data-catan-short-stage=true]>.is-game-menu>.catan-trade-compose>.catan-screen-body { flex:1 0 auto; min-height:44px; overflow:visible; }
 
+/* A shallow fullscreen overview can scroll over the hand area to keep settings reachable. */
+@media(max-height:380px) and (orientation:landscape) {
+  .catan-play.is-board-expanded .catan-menu-stage[data-catan-tiny-stage=true]>[data-catan-menu-panel=uebersicht] {
+    height:min(72dvh,calc(var(--catan-menu-height) + var(--catan-hand-height)));
+    max-height:none;
+  }
+}
+
 /* In-game overview, history and reference pages. */
 .catan-overview-players-heading {
   display:flex;
@@ -1297,3 +1305,44 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
 .catan-building-structure { pointer-events:none; }
 .catan-construction-foundation { fill:#d8bd83; stroke:#f7dfb2; stroke-width:.75; }
 .catan-construction-dust { fill:#dfcc9d; }
+
+.catan-play[data-catan-theme=winter] {
+  --catan-hud-glass:#172d43;
+  --popover:#233c54;
+  --popover-foreground:#eef6ff;
+}
+.catan-play[data-catan-theme=winter].is-board-expanded { --catan-hud-glass:#172d43eb; }
+.catan-play[data-catan-theme=winter]>.catan-status-bar {
+  border-color:#8db3ce72;
+  background:linear-gradient(115deg,#2b4b65,var(--catan-hud-glass));
+}
+.catan-play[data-catan-theme=winter]>.catan-status-bar.is-yours {
+  border-color:#c69e527d;
+  background:linear-gradient(105deg,#365873,var(--catan-hud-glass) 75%);
+}
+.catan-play[data-catan-theme=winter] .catan-world {
+  --catan-glass-tint:rgba(35,67,94,var(--catan-glass-alpha));
+  --catan-glass-background:#233d56;
+  --catan-glass-opal:linear-gradient(145deg,#d3ebff26,#afcde70c 62%);
+  --catan-glass-edge:#b7d9f453;
+  --catan-glass-inner-edge:#b7d9f42d;
+  --catan-glass-inner:#aec9e313;
+  --catan-glass-text:#eef6ff;
+}
+.catan-play[data-catan-theme=winter] .is-game-menu {
+  --catan-glass-tint:rgba(18,41,65,var(--catan-glass-alpha));
+  --catan-glass-background:#172e45;
+  --catan-glass-opal:linear-gradient(145deg,#c4e1fa14,#a1c2e010 62%);
+  --catan-glass-inner-edge:#c3def333;
+  --catan-glass-inner:#97b5d219;
+  --catan-glass-text:#f3f8ff;
+  --catan-glass-muted:#c6d9e9;
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  .catan-play[data-catan-theme=winter] :is(.catan-world,.is-game-menu) { --catan-glass-background:var(--catan-glass-tint); }
+}
+.catan-play[data-catan-theme=winter] .catan-world-sea { filter:hue-rotate(16deg) saturate(.72) brightness(1.08); }
+.catan-play[data-catan-theme=winter] [data-catan-coast=shallows] { stroke:#b9dcef; stroke-opacity:.38; }
+.catan-play[data-catan-theme=winter] [data-catan-coast=sand] { stroke:#e9f6ff; stroke-opacity:.84; }
+.catan-play[data-catan-theme=winter] .catan-hex-seam-shadow { stroke:#263e50; }
+.catan-play[data-catan-theme=winter] .catan-hex-seam-light { stroke:#dbeaf4; }

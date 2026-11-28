@@ -30,6 +30,36 @@
 .catan-ambient-wind-patch { animation:catan-ambient-breeze 2.8s ease-in-out infinite; animation-delay:var(--ambient-wind-delay,0ms); transform-origin:0 40px; }
 .catan-ambient-wind-patch.on-grain { animation-name:catan-ambient-grain-breeze; }
 .catan-ambient-smoke-puff { fill:#dddacf; opacity:0; animation:catan-ambient-smoke 3s ease-out both; }
+.catan-ambient-island[data-catan-winter-ambient] .catan-ambient-smoke-puff { fill:#e0e7e9; }
+.catan-play.is-menu-open .catan-ambient-island[data-catan-winter-ambient] .catan-ambient-smoke { display:none; }
+.catan-winter-snow { position:absolute; inset:0; display:none; overflow:hidden; pointer-events:none; }
+@media(prefers-reduced-motion:no-preference) {
+  .catan-board[data-catan-ambient-active=true] + .catan-winter-snow { display:block; }
+  .catan-play.is-menu-open .catan-winter-snow { display:none; }
+  .catan-winter-snow::before,.catan-winter-snow::after {
+    position:absolute;
+    inset:calc(-1 * var(--catan-snow-period)) 0 0;
+    content:"";
+    animation:catan-winter-fall var(--catan-snow-duration) linear infinite;
+  }
+  .catan-winter-snow::before {
+    --catan-snow-period:166px;
+    --catan-snow-duration:13s;
+    opacity:.56;
+    background-image:radial-gradient(circle at 29px 39px,#effbff 0 1px,transparent 1.7px),radial-gradient(circle at 126px 113px,#effbff 0 1.2px,transparent 2px),radial-gradient(circle at 174px 62px,#effbff 0 .7px,transparent 1.4px);
+    background-size:211px var(--catan-snow-period);
+    animation-delay:-5s;
+  }
+  .catan-winter-snow::after {
+    --catan-snow-period:139px;
+    --catan-snow-duration:18s;
+    opacity:.4;
+    background-image:radial-gradient(circle at 68px 25px,#d7e9f4 0 .65px,transparent 1.4px),radial-gradient(circle at 161px 92px,#d7e9f4 0 .9px,transparent 1.6px);
+    background-size:187px var(--catan-snow-period);
+    animation-delay:-9s;
+  }
+}
+@keyframes catan-winter-fall { to { transform:translateY(var(--catan-snow-period)); } }
 .catan-ambient-water-ring { fill:none; stroke:#d4e0da; stroke-width:.85; opacity:0; animation:catan-ambient-ring 1.8s ease-out both; }
 .catan-ambient-boat { transform-box:view-box; transform-origin:0 0; animation:catan-ambient-boat var(--catan-boat-period,6.5s) ease-in-out infinite; animation-delay:var(--catan-boat-delay,0ms); animation-play-state:paused; }
 .catan-board[data-catan-ambient-active=true][data-catan-water-enabled=true] .catan-ambient-boat { animation-play-state:running; }

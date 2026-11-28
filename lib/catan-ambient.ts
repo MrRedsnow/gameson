@@ -1,4 +1,4 @@
-import type { Board, CatanView } from "./catan";
+import type { Board, CatanView, Vertex } from "./catan";
 import { pointInPolygon, segmentDistance, type AmbientPoint } from "./catan-geometry";
 import { HARBOR_BOAT_CLEARANCE, harborLayout } from "./catan-harbor";
 
@@ -12,13 +12,15 @@ export type AmbientGame = Pick<CatanView, "id" | "board" | "robberHex">;
 export type AmbientScene = {
   id: string; kind: AmbientKind; startedAt: number; duration: number;
   point?: AmbientPoint; path?: AmbientPoint[]; pathKind?: "bezier" | "polyline"; hexId?: number; sheepIndex?: number;
-  roadEdges?: number[]; windFields?: number[]; wildlifeSpecies?: WildlifeSpecies; heading?: number;
+  roadEdges?: number[]; windFields?: number[]; wildlifeSpecies?: WildlifeSpecies; heading?: number; vertexId?: number;
 };
 
 export function isAmbientSeaCreatureKind(kind: AmbientKind): kind is SeaCreatureKind { return kind === "leviathan" || kind === "sea_serpent"; }
 
 const RARE_SEA_INTERVAL = [150_000, 240_000] as const;
 const RARE_SEA_FIRST_INTERVAL = [45_000, 70_000] as const;
+const WINTER_SMOKE_INTERVAL = [5000, 7200] as const;
+const WINTER_SMOKE_FIRST_INTERVAL = [1200, 2000] as const;
 export const AMBIENT_INTERVALS: Record<AmbientKind, readonly [number, number]> = {
   gull: [10_000, 18_000], forest_bird: [12_000, 24_000], butterfly: [12_000, 24_000],
   dolphin: [18_000, 32_000], sheep: [6_000, 12_000], pedestrian: [8000, 14_000],
@@ -75,20 +77,31 @@ export const AMBIENT_PIRATE_SHIP_SIZE = 88;
 export const AMBIENT_PIRATE_SHIP_WAKE = 32;
 export const AMBIENT_DESERT_DUST_WIDTH = 30;
 export const AMBIENT_DESERT_DUST_HEIGHT = 10;
-/** The painted sheep stay available unless both replacement layers have loaded. */
-export function preloadAmbientArtwork(onReady: (ready: boolean) => void, createImage: () => Pick<HTMLImageElement, "src" | "onload" | "onerror"> = () => new Image()) {
-  const images = [createImage(), createImage()]; const loaded = [false, false];
+type CreateArtworkImage = () => Pick<HTMLImageElement, "src" | "onload" | "onerror">;
+export function preloadBoardImages(sources: readonly string[], onReady: (ready: boolean) => void, createImage: CreateArtworkImage = () => new Image()) {
+  const images = sources.map(() => createImage()); const loaded = sources.map(() => false);
   let failed = false; let disposed = false;
   images.forEach((image, index) => {
     image.onload = () => { loaded[index] = true; if (!disposed && !failed && loaded.every(Boolean)) onReady(true); };
-    image.onerror = () => { failed = true; if (!disposed) onReady(false); };
-    image.src = index ? "/catan/ambient-atlas-v1.png" : "/catan/pasture-v2.png";
+    image.onerror = () => { if (!disposed && !failed) onReady(false); failed = true; };
+    image.src = sources[index];
   });
   return () => { disposed = true; images.forEach((image) => { image.onload = null; image.onerror = null; }); };
+}
+/** The painted sheep stay available unless both replacement layers have loaded. */
+export function preloadAmbientArtwork(onReady: (ready: boolean) => void, createImage?: CreateArtworkImage, pastureSrc = "/catan/pasture-v2.png") {
+  return preloadBoardImages([pastureSrc, "/catan/ambient-atlas-v1.png"], onReady, createImage);
 }
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const distance = (a: AmbientPoint, b: AmbientPoint) => Math.hypot(a.x - b.x, a.y - b.y);
 const choose = <T,>(items: readonly T[], random: () => number): T | undefined => items[Math.min(items.length - 1, Math.floor(random() * items.length))];
+
+function chimneyPoint(vertex: Vertex | undefined) {
+  if (!vertex?.owner || !vertex.building) return null;
+  // The atlas chimneys include BuildingPiece's +11-unit structure offset.
+  const city = vertex.building === "city";
+  return { x: vertex.x - (city ? 2 : 4.75), y: vertex.y - (city ? 30.25 : 18.4) };
+}
 
 /** Stable local decoration never consumes the game's random source or private hand. */
 export function ambientRandom(seed: string) {
@@ -521,11 +534,11 @@ export function createAmbientScene(kind: AmbientKind, game: AmbientGame, bounds:
     return { ...sheep, pathKind: "polyline", path: [sheep.point, { x: sheep.point.x + dx, y: sheep.point.y + dy }, sheep.point] };
   }
   if (kind === "smoke") {
-    // The atlas chimneys include BuildingPiece's +11-unit structure offset.
     // Reserve the whole rising plume, rather than only the building vertex.
-    const chimneys = game.board.vertices.filter((vertex) => vertex.owner && (vertex.building === "settlement" || vertex.building === "city")).map((building) => ({
-      point: { x: building.x - (building.building === "city" ? 2 : 4.75), y: building.y - (building.building === "city" ? 30.25 : 18.4) },
-    })).filter(({ point }) => pointInAmbientBounds(point, bounds, 26));
+    const chimneys = game.board.vertices.flatMap((vertex) => {
+      const point = chimneyPoint(vertex);
+      return point && pointInAmbientBounds(point, bounds, 26) ? [{ point, vertexId: vertex.id }] : [];
+    });
     return choose(chimneys, random) ?? null;
   }
   if (kind === "wind") {
@@ -560,7 +573,7 @@ export function createAmbientScene(kind: AmbientKind, game: AmbientGame, bounds:
   return choose(flights, random) ?? null;
 }
 
-export type AmbientScheduleState = { available: boolean; blocked: boolean; mobile: boolean };
+export type AmbientScheduleState = { available: boolean; blocked: boolean; mobile: boolean; winterEnabled?: boolean };
 /** Public board changes can invalidate a decorative route while it is running. */
 export function ambientSceneValid(scene: AmbientScene, game: AmbientGame, cleanPasture = true) {
   if (isAmbientWildlifeKind(scene.kind)) {
@@ -568,6 +581,10 @@ export function ambientSceneValid(scene: AmbientScene, game: AmbientGame, cleanP
     return Boolean(scene.wildlifeSpecies && species.includes(scene.wildlifeSpecies) && scene.hexId !== game.robberHex && game.board.hexes[scene.hexId!]?.resource === resource);
   }
   if (scene.kind === "sheep") return cleanPasture && scene.hexId !== game.robberHex && game.board.hexes[scene.hexId!]?.resource === "wool";
+  if (scene.kind === "smoke") {
+    const point = scene.vertexId === undefined ? null : chimneyPoint(game.board.vertices[scene.vertexId]);
+    return point !== null && point.x === scene.point?.x && point.y === scene.point?.y;
+  }
   if (scene.kind === "wind") return Boolean(scene.windFields?.every((id) => id !== game.robberHex && ["wood", "grain"].includes(game.board.hexes[id]?.resource)));
   if (scene.kind === "desert_dust") return scene.hexId !== game.robberHex && game.board.hexes[scene.hexId!]?.resource === "desert";
   if (scene.kind === "pedestrian") {
@@ -589,9 +606,15 @@ export class AmbientSchedule {
   private counter = 0;
   private available = false;
   private disposed = false;
+  private winterEnabled = false;
   constructor(private random: () => number = Math.random) {}
   prune(keep: (scene: AmbientScene) => boolean) { this.scenes = this.scenes.filter(keep); }
-  private delay(kind: AmbientKind, first = false) { const [min, max] = (first ? AMBIENT_FIRST_INTERVALS : AMBIENT_INTERVALS)[kind]; return lerp(min, max, this.random()); }
+  private delay(kind: AmbientKind, first = false) {
+    const intervals = this.winterEnabled && kind === "smoke"
+      ? (first ? WINTER_SMOKE_FIRST_INTERVAL : WINTER_SMOKE_INTERVAL)
+      : (first ? AMBIENT_FIRST_INTERVALS : AMBIENT_INTERVALS)[kind];
+    return lerp(intervals[0], intervals[1], this.random());
+  }
   reset(now: number) {
     this.scenes = [];
     this.deadlines = new Map(INDEPENDENT_KINDS.map((kind) => [kind, now + this.delay(kind, true)]));
@@ -601,6 +624,11 @@ export class AmbientSchedule {
   tick(now: number, state: AmbientScheduleState, create: (kind: AmbientKind) => ReturnType<typeof createAmbientScene>): AmbientScene[] {
     if (this.disposed) return [];
     if (!state.available) { this.available = false; this.scenes = []; this.deadlines.clear(); return []; }
+    const winterEnabled = state.winterEnabled === true;
+    if (this.winterEnabled !== winterEnabled) {
+      this.winterEnabled = winterEnabled;
+      if (this.available) this.deadlines.set("smoke", now + this.delay("smoke", true));
+    }
     if (!this.available) { this.available = true; this.reset(now); }
     this.scenes = this.scenes.filter((scene) => scene.startedAt + scene.duration > now);
     const cap = state.mobile ? 2 : 3;

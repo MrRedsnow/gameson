@@ -9,6 +9,10 @@ const TERRAIN_CELLS: Record<Resource | "desert", readonly [number, number]> = {
   brick: [0, 1], ore: [1, 1], desert: [2, 1],
 };
 const TERRAIN_FALLBACKS = { wood: "#3d5431", wool: "#78904e", grain: "#c6a264", brick: "#a57957", ore: "#788384", desert: "#ceae79" };
+export const CATAN_TERRAIN_ARTWORK = {
+  classic: { terrainSrc: "/catan/terrain-atlas-v4.jpg", pastureSrc: "/catan/pasture-v2.png" },
+  winter: { terrainSrc: "/catan/terrain-atlas-winter-v1.jpg", pastureSrc: "/catan/pasture-winter-v1.jpg" },
+};
 
 const BUILDING_ATLAS_COLUMNS = 4;
 const BLUE_ROOF_COLUMN = 1;
@@ -29,6 +33,11 @@ const BUILDING_WALLS = {
     "M67 61 76 54 76 68 73 71 68 76Z",
     "M79 54 95 45 96 56 93 58 92 62 86 65 83 69 79 70Z",
   ],
+};
+// The roof ridges share normalized coordinates across all four atlas columns.
+const ROOF_SNOW = {
+  settlement: "M41 34Q52 30 64 24Q68 22 71 26L77 33Q73 34 70 31Q66 35 61 32Q53 37 49 35Q45 38 41 34Z M69 43Q75 40 80 39L84 44Q81 47 76 46Q72 49 69 43Z",
+  city: "M44 23Q53 19 62 13Q65 12 68 16L71 21Q67 23 64 20Q60 25 56 22Q49 27 44 23Z M24 39Q30 36 33 37L37 43Q32 46 27 43Q23 47 20 44Z M76 36Q81 34 86 31L91 36Q87 39 84 38Q80 43 76 40Z",
 };
 // Lift the plaster's midtones so façades read at island scale while retaining the dark recesses and painted highlights.
 const WALL_LIGHTNESS = "0 .125 .274 .46 .628 .761 .866 .943 1";
@@ -51,10 +60,10 @@ function BuildingRoofTints({ id }: { id: string }) {
 
 // Six scenes share one image request. Nested view boxes select the atlas cells;
 // the board's hexagonal clip paths trim them without stretching the terrain.
-export function LandscapeDefinitions({ id, cleanPasture = false }: { id: string; cleanPasture?: boolean }) {
+export function LandscapeDefinitions({ id, cleanPasture = false, artwork = CATAN_TERRAIN_ARTWORK.classic }: { id: string; cleanPasture?: boolean; artwork?: typeof CATAN_TERRAIN_ARTWORK.classic }) {
   return <>
-    <NumberBackdropDefinitions id={id} cleanPasture={cleanPasture} cells={TERRAIN_CELLS} />
-    <image id={`${id}-terrain-atlas`} href="/catan/terrain-atlas-v4.jpg" width="324" height="216" preserveAspectRatio="none" />
+    <NumberBackdropDefinitions id={id} cells={TERRAIN_CELLS} terrainSrc={artwork.terrainSrc} pastureSrc={cleanPasture ? artwork.pastureSrc : undefined} />
+    <image id={`${id}-terrain-atlas`} href={artwork.terrainSrc} width="324" height="216" preserveAspectRatio="none" />
     <image id={`${id}-buildings-atlas`} href="/catan/buildings-v4.png" width={BUILDING_ATLAS_COLUMNS * 100} height="200" preserveAspectRatio="none" />
     {Object.entries(BUILDING_WALLS).map(([building, paths]) => <clipPath key={building} id={`${id}-${building}-walls`} clipPathUnits="userSpaceOnUse"><path d={paths.join(" ")} /></clipPath>)}
     <filter id={`${id}-wall-light`} x="0" y="0" width="100" height="100" filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
@@ -68,7 +77,7 @@ export function LandscapeDefinitions({ id, cleanPasture = false }: { id: string;
     <image id={`${id}-harbor-atlas`} href="/catan/harbor-atlas-v3.png" width="200" height="100" preserveAspectRatio="none" />
     <clipPath id={`${id}-boat-sprite-clip`} clipPathUnits="userSpaceOnUse"><rect x={-HARBOR_BOAT_SIZE / 2} y={-HARBOR_BOAT_SIZE / 2} width={HARBOR_BOAT_SIZE} height={HARBOR_BOAT_SIZE} /></clipPath>
     <image id={`${id}-robber`} href="/catan/robber-v2.png" width="40" height="40" />
-    <image id={`${id}-pasture`} href="/catan/pasture-v2.png" width="108" height="108" preserveAspectRatio="none" />
+    {cleanPasture && <image id={`${id}-pasture`} href={artwork.pastureSrc} width="108" height="108" preserveAspectRatio="none" />}
     {Object.entries(TERRAIN_CELLS).map(([resource, [column, row]]) => <g key={resource} id={`${id}-${resource}`}>
       <rect x="-54" y="-54" width="108" height="108" fill={TERRAIN_FALLBACKS[resource as Resource | "desert"]} />
       <svg x="-54" y="-54" width="108" height="108" viewBox={resource === "wool" && cleanPasture ? "0 0 108 108" : `${column * 108} ${row * 108} 108 108`} overflow="hidden">
@@ -125,7 +134,7 @@ export function HarborIllustration({ id, layout, phase = 0 }: { id: string; layo
   </g>;
 }
 
-export function BuildingPiece({ id, building, colorIndex, x, y }: { id: string; building: "settlement" | "city"; colorIndex: number; x: number; y: number }) {
+export function BuildingPiece({ id, building, colorIndex, x, y, winterEnabled = false }: { id: string; building: "settlement" | "city"; colorIndex: number; x: number; y: number; winterEnabled?: boolean }) {
   const city = building === "city";
   const size = city ? CITY_SIZE : 44;
   const tinted = colorIndex >= BUILDING_ATLAS_COLUMNS;
@@ -143,6 +152,7 @@ export function BuildingPiece({ id, building, colorIndex, x, y }: { id: string; 
           <use href={atlas} x={-cropX} y={-cropY} />
         </g>
       </svg>
+      {winterEnabled && <path data-catan-roof-snow="" d={ROOF_SNOW[building]} transform={`translate(${-size / 2} ${-size * baseline}) scale(${size / 100})`} fill="#f1f2ee" fillOpacity=".93" stroke="#c6c9c9" strokeWidth=".65" strokeLinejoin="round" pointerEvents="none" />}
     </g></g>
   </g>;
 }

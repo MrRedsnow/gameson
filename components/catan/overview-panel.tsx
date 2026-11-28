@@ -32,14 +32,16 @@ const OVERVIEW_LINKS = [
   { id: "rules", title: "Spielregeln & Baukosten", description: "Vom Aufbau bis zu den Sonderpunkten", Icon: BookOpen },
 ] as const;
 
-export function OverviewPanel({ game, page, setPage, activity, unreadActivity, unread, onRead, local, onHide, onRematch, busy, turnActions, ambientEnabled = true, onAmbientChange, waterEnabled = true, onWaterChange, onClose }: {
+export function OverviewPanel({ game, page, setPage, activity, unreadActivity, unread, onRead, local, onHide, onRematch, busy, turnActions, ambientEnabled = true, onAmbientChange, waterEnabled = true, onWaterChange, winterEnabled = false, onWinterChange, onClose }: {
   game: CatanView; page: OverviewPage; setPage: (page: OverviewPage) => void; activity: CatanActivity[]; unreadActivity?: CatanActivity[]; unread: number; onRead: () => void;
   local: boolean; onHide?: () => void; onRematch?: () => void; busy: boolean; turnActions?: ReactNode;
-  ambientEnabled?: boolean; onAmbientChange?: (enabled: boolean) => void; waterEnabled?: boolean; onWaterChange?: (enabled: boolean) => void; onClose?: () => void;
+  ambientEnabled?: boolean; onAmbientChange?: (enabled: boolean) => void; waterEnabled?: boolean; onWaterChange?: (enabled: boolean) => void;
+  winterEnabled?: boolean; onWinterChange?: (enabled: boolean) => void; onClose?: () => void;
 }) {
   const me = game.me!;
   const ambientId = useId();
   const waterId = useId();
+  const winterId = useId();
   const playersId = useId();
   const settingsId = useId();
   const appearanceId = useId();
@@ -130,9 +132,10 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
       </span>
       <ChevronRight aria-hidden="true" />
     </button>)}</div>
-    {(onAmbientChange || onWaterChange) && <div className="catan-animation-preferences" role="group" aria-labelledby={appearanceId}>
+    {(onAmbientChange || onWaterChange || onWinterChange) && <div className="catan-animation-preferences" role="group" aria-labelledby={appearanceId}>
       <h4 id={appearanceId}>Darstellung</h4>
-      <p className="catan-inline-hint">Schalte Animationen aus, um Akku zu sparen. Deine Auswahl wird auf diesem Gerät gespeichert.</p>
+      <p className="catan-inline-hint">Deine Auswahl wird auf diesem Gerät gespeichert. Schalte Animationen aus, um Akku zu sparen.</p>
+      {onWinterChange && <label htmlFor={winterId} className="catan-ambient-preference"><span><strong>Wintermodus</strong><small>Verschneite Insel und winterliche Farben</small></span><input id={winterId} type="checkbox" aria-label="Wintermodus" checked={winterEnabled} onChange={(event) => onWinterChange(event.target.checked)} /></label>}
       {onAmbientChange && <label htmlFor={ambientId} className="catan-ambient-preference"><span><strong>Lebendige Insel</strong><small>Tiere, Boote und kleine Bewegungen</small></span><input id={ambientId} type="checkbox" aria-label="Lebendige Insel" checked={ambientEnabled} onChange={(event) => onAmbientChange(event.target.checked)} /></label>}
       {onWaterChange && <label htmlFor={waterId} className="catan-ambient-preference"><span><strong>Bewegtes Wasser</strong><small>Wellen und Wasserbewegung</small></span><input id={waterId} type="checkbox" aria-label="Bewegtes Wasser" checked={waterEnabled} onChange={(event) => onWaterChange(event.target.checked)} /></label>}
     </div>}

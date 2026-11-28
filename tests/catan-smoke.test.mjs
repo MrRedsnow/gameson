@@ -10,13 +10,13 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const output = resolve(root, `.wrangler/test-artifacts/catan-smoke-${process.pid}.cjs`);
 await mkdir(dirname(output), { recursive: true });
 await build({
-  stdin: { contents: 'export { createAmbientScene, AMBIENT_DURATIONS } from "./lib/catan-ambient"; export { CatanAmbientIsland } from "./components/catan/ambient-island"; export { BuildingPiece } from "./components/catan/landscape";', resolveDir: root, loader: "tsx" },
+  stdin: { contents: 'export { ambientSceneValid, createAmbientScene, AmbientSchedule, AMBIENT_DURATIONS } from "./lib/catan-ambient"; export { CatanAmbientIsland } from "./components/catan/ambient-island"; export { BuildingPiece } from "./components/catan/landscape";', resolveDir: root, loader: "tsx" },
   absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", jsx: "automatic", outfile: output, logLevel: "silent",
 });
 after(() => rm(output, { force: true }));
 const require = createRequire(import.meta.url);
 const React = require("react"); const { renderToStaticMarkup } = require("react-dom/server");
-const { createAmbientScene, AMBIENT_DURATIONS, CatanAmbientIsland, BuildingPiece } = require(output);
+const { ambientSceneValid, createAmbientScene, AmbientSchedule, AMBIENT_DURATIONS, CatanAmbientIsland, BuildingPiece } = require(output);
 const bounds = { x: -200, y: -200, width: 400, height: 400 };
 const makeGame = (building) => ({ id: "chimneys", robberHex: -1, board: { hexes: [], edges: [], harbors: [], vertices: [{ id: 0, x: 40, y: 60, owner: "a", building }] } });
 
@@ -44,6 +44,35 @@ test("only confirmed houses with room for their entire plume emit smoke", () => 
   vertex.owner = null; assert.equal(createAmbientScene("smoke", game, bounds, () => 0), null);
   vertex.owner = "a"; vertex.building = null; assert.equal(createAmbientScene("smoke", game, bounds, () => 0), null);
   vertex.building = "settlement"; assert.ok(createAmbientScene("smoke", game, bounds, () => 0));
+});
+
+test("a chimney stops emitting from its old position after a city upgrade", () => {
+  const game = makeGame("settlement");
+  const smoke = { kind: "smoke", ...createAmbientScene("smoke", game, bounds, () => 0) };
+  assert.equal(ambientSceneValid(smoke, game), true);
+  game.board.vertices[0].building = "city";
+  assert.equal(ambientSceneValid(smoke, game), false);
+  const citySmoke = { kind: "smoke", ...createAmbientScene("smoke", game, bounds, () => 0) };
+  assert.equal(ambientSceneValid(citySmoke, game), true);
+});
+
+test("winter brings chimney smoke forward while preserving other scenery deadlines and pauses", () => {
+  const standard = { available: true, blocked: false, mobile: false };
+  const winter = { ...standard, winterEnabled: true };
+  const schedule = new AmbientSchedule(() => 0);
+  const game = makeGame("city");
+  const create = (kind) => kind === "gull" ? { point: { x: 0, y: 0 } } : kind === "smoke" ? createAmbientScene(kind, game, bounds, () => 0) : null;
+  const kinds = (now, state) => schedule.tick(now, state, create).map((scene) => scene.kind);
+  assert.deepEqual(kinds(0, standard), []);
+  assert.deepEqual(kinds(1000, winter), []);
+  assert.deepEqual(kinds(2000, winter), ["gull"]);
+  assert.deepEqual(kinds(2200, { ...winter, blocked: true }), ["gull"]);
+  assert.deepEqual(kinds(2210, winter), ["gull", "smoke"]);
+  assert.deepEqual(kinds(7210, winter), ["gull", "smoke"]);
+  assert.deepEqual(kinds(7220, { ...winter, available: false }), []);
+  assert.deepEqual(kinds(8000, standard), []);
+  assert.deepEqual(kinds(9200, standard), []);
+  assert.deepEqual(kinds(11_000, standard), ["gull", "smoke"]);
 });
 
 test("the rendered staggered puffs cover the 4.5-second smoke scene through its final fade", async (t) => {

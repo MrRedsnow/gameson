@@ -26,7 +26,7 @@ game.players.forEach((player, i) => {
 });
 const render = (extra = {}) => renderToStaticMarkup(createElement(OverviewPanel, {
   game, page: "menu", setPage() {}, activity: [], unreadActivity: [], unread: 2, onRead() {}, local: true, onHide() {}, busy: false,
-  onAmbientChange() {}, onWaterChange() {}, ...extra,
+  onAmbientChange() {}, onWaterChange() {}, onWinterChange() {}, ...extra,
 }));
 
 test("overview groups the visible player list above history and settings", () => {
@@ -36,7 +36,7 @@ test("overview groups the visible player list above history and settings", () =>
   assert.match(sections[0], /<h3\b[^>]*>Spieler<\/h3>/);
   assert.equal((sections[0].match(/class="catan-player-card"/g) ?? []).length, 4);
   assert.match(sections[1], /<h3\b[^>]*>Verlauf und Einstellungen<\/h3>/);
-  for (const text of ["Spielverlauf", "Deine Meldungen", "Spielregeln &amp; Baukosten", "Lebendige Insel", "Bewegtes Wasser", "Zur Spielauswahl"]) assert.ok(sections[1].includes(text), `${text} belongs to the lower section.`);
+  for (const text of ["Spielverlauf", "Deine Meldungen", "Spielregeln &amp; Baukosten", "Wintermodus", "Lebendige Insel", "Bewegtes Wasser", "Zur Spielauswahl"]) assert.ok(sections[1].includes(text), `${text} belongs to the lower section.`);
   assert.match(sections[1], /<a class="game-back-link" href="\/catan\?menu=1">/);
   assert.equal((sections[1].match(/class="catan-overview-link"/g) ?? []).length, 3);
   assert.doesNotMatch(sections[0], /<details\b[^>]*class="catan-overview-section"/, "Player scores remain visible immediately.");
@@ -69,4 +69,10 @@ test("island life and moving water have independent checked states", () => {
       assert.equal(checkbox.includes('checked=""'), enabled, `${label} reflects only its own preference.`);
     }
   }
+});
+
+test("the winter checkbox defaults off and reflects its own preference", () => {
+  const checkbox = (html) => html.match(/<input\b[^>]*type="checkbox"[^>]*aria-label="Wintermodus"[^>]*>/)?.[0];
+  assert.doesNotMatch(checkbox(render()), /\bchecked=/);
+  assert.match(checkbox(render({ winterEnabled: true, ambientEnabled: false, waterEnabled: false })), /\bchecked=/);
 });

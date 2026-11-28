@@ -47,3 +47,11 @@ test("all refined graphics are precached and obsolete versions are no longer dow
     assert.ok(!worker.includes(`"/catan/${oldName}"`), `${oldName} must not consume another download request.`);
   }
 });
+
+test("winter artwork fits the existing terrain and pasture crops", async () => {
+  const terrain = "terrain-atlas-winter-v1.jpg";
+  const pasture = "pasture-winter-v1.jpg";
+  const [terrainBytes, pastureBytes] = await Promise.all([read(terrain), read(pasture)]);
+  assert.deepEqual(dimensions(terrainBytes, terrain), [1536, 1024]);
+  assert.deepEqual(dimensions(pastureBytes, pasture), [1254, 1254]);
+});
