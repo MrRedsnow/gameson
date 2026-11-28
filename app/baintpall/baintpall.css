@@ -104,7 +104,7 @@
   font-weight: 650;
 }
 
-.baintpall-panel input {
+.baintpall-panel :is(input, select) {
   width: 100%;
   min-height: 46px;
   padding: 8px 10px;
@@ -241,7 +241,7 @@
   text-underline-offset: 3px;
 }
 
-.baintpall-panel :is(input, button, a):focus-visible,
+.baintpall-panel :is(input, select, button, a):focus-visible,
 .baintpall-match-leave:focus-visible {
   outline: 2px solid var(--bp-blue);
   outline-offset: 3px;
@@ -258,6 +258,30 @@
 
 .baintpall-room {
   max-width: 610px;
+}
+
+.baintpall-room-heading,
+.baintpall-room-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.baintpall-room-details {
+  margin: 0;
+  font-size: .87rem;
+}
+
+.baintpall-room-count,
+.baintpall-room-details span {
+  color: var(--bp-muted);
+  font-size: .87rem;
+}
+
+.baintpall-room-count {
+  font-variant-numeric: tabular-nums;
 }
 
 .baintpall-invite {
@@ -293,6 +317,76 @@
   padding: 0;
   margin: 0;
   list-style: none;
+}
+
+.baintpall-teams {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.baintpall-teams > .baintpall-roster {
+  grid-column: 1 / -1;
+}
+
+.baintpall-team {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 8px;
+  padding: 9px;
+  border: 1px solid var(--bp-line);
+  border-radius: 9px;
+}
+
+.baintpall-team h3,
+.baintpall-settings h3 {
+  margin: 0;
+  font-size: .9rem;
+  font-weight: 750;
+}
+
+.baintpall-team h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.baintpall-team h3 span {
+  color: var(--bp-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.baintpall-team .baintpall-roster {
+  align-content: start;
+}
+
+.baintpall-team .baintpall-roster li {
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  padding: 6px 8px;
+}
+
+.baintpall-panel .baintpall-team button {
+  font-size: .83rem;
+  line-height: 1.2;
+}
+
+.baintpall-settings {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--bp-line);
+  border-radius: 9px;
+}
+
+@media (min-width: 600px) {
+  .baintpall-settings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .baintpall-settings :is(h3, p, button) {
+    grid-column: 1 / -1;
+  }
 }
 
 .baintpall-roster li,
@@ -347,12 +441,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.baintpall-scoreboard .baintpall-side-one {
-  color: var(--bp-orange);
-}
-
-.baintpall-scoreboard .baintpall-side-two {
-  color: var(--bp-blue);
+.baintpall-scoreboard .baintpall-score-name {
+  border-inline-start: 3px solid transparent;
+  padding-inline-start: 5px;
 }
 
 .baintpall-match {
@@ -375,6 +466,46 @@
 
 .baintpall-match-header .baintpall-scoreboard {
   justify-self: center;
+}
+
+.baintpall-match-caption {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 2px;
+  color: var(--bp-muted);
+  font-size: .75rem;
+}
+
+.baintpall-match-title {
+  color: var(--bp-ink);
+  font-size: .9rem;
+  line-height: 1;
+}
+
+.baintpall-match-caption > span {
+  white-space: nowrap;
+}
+
+.baintpall-match-header .baintpall-scoreboard-many {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 720px;
+}
+
+.baintpall-scoreboard-many > div {
+  gap: 4px;
+  padding: 4px 6px;
+}
+
+.baintpall-scoreboard-many span {
+  min-width: 0;
+  overflow: hidden;
+  font-size: .75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.baintpall-scoreboard-many strong {
+  font-size: .9rem;
 }
 
 .baintpall-match-leave {

@@ -42,6 +42,22 @@ function listedRoom(page, hostName) {
   return page.getByRole("form", { name: "Raum beitreten" }).getByRole("button", { name: new RegExp(hostName) });
 }
 
+async function joinByInvitation(device, invitation, code, name) {
+  await device.page.goto(new URL(invitation, baseURL).href);
+  const joinForm = device.page.getByRole("form", { name: "Raum beitreten" });
+  const codeInput = joinForm.getByLabel("Raumcode");
+  await expect(codeInput).toHaveValue(code);
+  await codeInput.clear();
+  await codeInput.fill(code);
+  await joinForm.getByLabel("Name", { exact: true }).fill(name);
+  await joinForm.getByRole("button", { name: "Raum beitreten", exact: true }).click();
+  await expect(device.page.getByRole("heading", { name: "Lobby", exact: true })).toBeVisible();
+}
+
+function teamSizes(device) {
+  return ["orange", "blue"].map((team) => device.state?.players.filter((entry) => entry.team === team).length ?? 0);
+}
+
 function distance(first, second) {
   return Math.hypot(first.x - second.x, first.z - second.z);
 }
@@ -113,13 +129,14 @@ try {
   await joinForm.getByRole("button", { name: "Raum beitreten", exact: true }).click();
   await expect(mobile.page.getByRole("heading", { name: "Lobby", exact: true })).toBeVisible();
   assert.ok(await mobile.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "The portrait lobby fits the phone viewport");
-  await expect(listedRoom(observer.page, desktopName)).toHaveCount(0, { timeout: discoveryTimeout });
+  await expect(listedRoom(observer.page, desktopName)).toContainText("2 von 8 Plätzen belegt", { timeout: discoveryTimeout });
   const start = desktop.page.getByRole("button", { name: "Runde starten", exact: true });
   await expect(start).toBeEnabled();
   const guestStart = mobile.page.getByRole("button", { name: "Runde starten", exact: true });
   assert.equal(await guestStart.count() > 0 && await guestStart.isEnabled(), false, "Only the host can start");
   await start.click();
   await expect.poll(() => [desktop.state?.phase, mobile.state?.phase]).toEqual(["playing", "playing"]);
+  await expect(listedRoom(observer.page, desktopName)).toHaveCount(0, { timeout: discoveryTimeout });
   assert.equal(desktop.state.target, 2);
   for (const { page } of [desktop, mobile]) {
     await expect(page.locator(".baintpall-arena canvas")).toBeVisible();
@@ -196,8 +213,10 @@ try {
     await expect(device.page.getByTestId("baintpall-score").filter({ hasText: "Handy" }).locator("strong")).toHaveText("1");
   }
 
+  await desktop.page.getByRole("button", { name: "Zurück zur Lobby", exact: true }).click();
+  await expect(mobile.page.getByRole("heading", { name: "Lobby", exact: true })).toBeVisible();
   await mobile.page.getByRole("button", { name: "Raum verlassen", exact: true }).click();
-  await expect(listedRoom(observer.page, desktopName)).toBeVisible({ timeout: discoveryTimeout });
+  await expect(listedRoom(observer.page, desktopName)).toContainText("1 von 8 Plätzen belegt", { timeout: discoveryTimeout });
 
   const privateForm = observer.page.getByRole("form", { name: "Raum erstellen" });
   await privateForm.getByLabel("Name", { exact: true }).fill("Privater Gastgeber");
@@ -212,17 +231,36 @@ try {
   assert.ok(!lobbies.some((lobby) => lobby.code === privateCode), "A private room is omitted from the directory");
   const invitation = await observer.page.getByRole("link", { name: "Einladungslink", exact: true }).getAttribute("href");
   assert.ok(invitation, "The private room still has a direct invitation link");
-  await mobile.page.goto(new URL(invitation, baseURL).href);
-  await expect(codeInput).toHaveValue(privateCode);
-  await codeInput.clear();
-  await codeInput.fill(privateCode);
-  await joinName.fill("Handy");
-  await joinForm.getByRole("button", { name: "Raum beitreten", exact: true }).click();
-  await expect(mobile.page.getByRole("heading", { name: "Lobby", exact: true })).toBeVisible();
-  await expect(observer.page.getByRole("button", { name: "Runde starten", exact: true })).toBeEnabled();
+  await joinByInvitation(mobile, invitation, privateCode, "Handy");
 
-  assert.deepEqual(pageErrors, [], "Neither browser has an uncaught page error");
-  console.log("PASS Baintpall: automatic lobby discovery, private invitations, touch and desktop duel, shared result");
+  const settings = observer.page.getByRole("form", { name: "Lobby-Einstellungen" });
+  await settings.getByLabel("Spielmodus").selectOption({ label: "Zwei Teams" });
+  await settings.getByRole("button", { name: "Einstellungen übernehmen", exact: true }).click();
+  await expect.poll(() => mobile.state?.mode).toBe("teams");
+  await expect(mobile.page.getByRole("form", { name: "Lobby-Einstellungen" })).toHaveCount(0);
+
+  await desktop.page.getByRole("button", { name: "Raum verlassen", exact: true }).click();
+  await joinByInvitation(desktop, invitation, privateCode, desktopName);
+  const fourth = await device({ viewport: { width: 960, height: 700 } }, "Vierter Spieler");
+  await joinByInvitation(fourth, invitation, privateCode, "Vierter Spieler");
+  await expect.poll(() => observer.state?.players.filter((entry) => entry.connected).length).toBe(4);
+  await expect.poll(() => teamSizes(observer)).toEqual([2, 2]);
+
+  const mobileTeam = player(mobile, "Handy").team;
+  const targetTeamName = mobileTeam === "orange" ? "Blau" : "Orange";
+  await mobile.page.getByRole("button", { name: `Zu Team ${targetTeamName} wechseln`, exact: true }).click();
+  const unevenLineup = mobileTeam === "orange" ? [1, 3] : [3, 1];
+  await expect.poll(() => teamSizes(observer)).toEqual(unevenLineup);
+  await expect(observer.page.getByRole("region", { name: `Team ${targetTeamName}` }).getByRole("listitem")).toHaveCount(3);
+  const startTeams = observer.page.getByRole("button", { name: "Runde starten", exact: true });
+  await expect(startTeams).toBeEnabled();
+  await startTeams.click();
+  await expect.poll(() => [observer.state?.phase, mobile.state?.phase]).toEqual(["playing", "playing"]);
+  assert.deepEqual(teamSizes(observer), unevenLineup, "A manual uneven lineup survives start");
+  await expect(mobile.page.getByTestId("baintpall-team-score")).toHaveCount(2);
+
+  assert.deepEqual(pageErrors, [], "No browser has an uncaught page error");
+  console.log("PASS Baintpall: lobby discovery, private invitations, touch and desktop duel, shared result, team selection and uneven start");
 } finally {
   await browser.close();
 }

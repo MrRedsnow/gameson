@@ -1,3 +1,5 @@
+const spawnFacingCenter = (x: number, z: number) => ({ x, z, yaw: Math.atan2(x, z) });
+
 export const BAINTPALL_ARENA = {
   width: 22,
   depth: 26,
@@ -11,9 +13,19 @@ export const BAINTPALL_ARENA = {
     { x: 8, z: -6, width: 2, depth: 4, height: 2.1 },
   ],
   spawns: [
-    { x: 0, z: 9, yaw: 0 },
-    { x: 0, z: -9, yaw: Math.PI },
+    spawnFacingCenter(0, 9),
+    spawnFacingCenter(0, -9),
+    spawnFacingCenter(-8.8, -10),
+    spawnFacingCenter(8.8, 10),
+    spawnFacingCenter(8.8, -10),
+    spawnFacingCenter(-8.8, 10),
+    spawnFacingCenter(-10.1, 0),
+    spawnFacingCenter(10.1, 0),
   ],
+  teamSpawns: {
+    orange: [spawnFacingCenter(0, 9), ...[-2.5, 2.5, -4.8, 4.8, -7.2, 7.2].map(x => spawnFacingCenter(x, 11))],
+    blue: [spawnFacingCenter(0, -9), ...[2.5, -2.5, 4.8, -4.8, 7.2, -7.2].map(x => spawnFacingCenter(x, -11))],
+  },
 } as const;
 
 export const BAINTPALL_PLAYER_RADIUS = 0.37;
@@ -25,6 +37,23 @@ export const BAINTPALL_DEFAULT_TARGET = 5;
 export const BAINTPALL_MIN_TARGET = 1;
 export const BAINTPALL_MAX_TARGET = 50;
 export const BAINTPALL_MAX_NAME_LENGTH = 24;
+export const BAINTPALL_MAX_PLAYERS = 8;
+export const BAINTPALL_TEAM_LABELS = { orange: "Orange", blue: "Blau" } as const;
+export const BAINTPALL_TEAM_COLORS = { orange: "#ff865c", blue: "#64c6ec" } as const;
+const BAINTPALL_PLAYER_COLORS = ["#ff865c", "#64c6ec", "#b568eb", "#27a56a", "#ecb020", "#eb6090", "#3872df", "#748050"] as const;
+
+export type BaintpallMode = "ffa" | "teams";
+export type BaintpallTeam = "orange" | "blue";
+
+export function automaticBaintpallTarget(mode: BaintpallMode, playerCount: number) {
+  if (playerCount <= 3) return BAINTPALL_DEFAULT_TARGET;
+  if (playerCount <= 5) return mode === "teams" ? 10 : 7;
+  return mode === "teams" ? 15 : 10;
+}
+
+export function getBaintpallPlayerColor(mode: BaintpallMode, team: BaintpallTeam | null, index: number) {
+  return mode === "teams" && team ? BAINTPALL_TEAM_COLORS[team] : BAINTPALL_PLAYER_COLORS[index % BAINTPALL_PLAYER_COLORS.length];
+}
 
 export type BaintpallSession = { code: string; playerId: string; token: string };
 
@@ -41,6 +70,8 @@ export type BaintpallPlayer = {
   alive: boolean;
   connected: boolean;
   respawnAt: number | null;
+  team: BaintpallTeam | null;
+  waiting: boolean;
 };
 
 export type BaintpallState = {
@@ -49,6 +80,11 @@ export type BaintpallState = {
   target: number;
   phase: "lobby" | "playing" | "finished";
   winnerId: string | null;
+  winnerName: string | null;
+  mode: BaintpallMode;
+  manualTarget: number | null;
+  teamScores: Record<BaintpallTeam, number>;
+  winnerTeam: BaintpallTeam | null;
   players: BaintpallPlayer[];
 };
 
@@ -62,6 +98,9 @@ export type BaintpallClientMessage =
   | { type: "authenticate"; token: string }
   | { type: "start" }
   | { type: "leave" }
+  | { type: "lobby" }
+  | { type: "settings"; mode: BaintpallMode; manualTarget: number | null }
+  | { type: "team"; team: BaintpallTeam }
   | ({ type: "input" } & BaintpallInput)
   | ({ type: "fire" } & BaintpallAim);
 

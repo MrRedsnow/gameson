@@ -8,6 +8,7 @@ import {
   BAINTPALL_MAX_PITCH,
   BAINTPALL_PLAYER_HEIGHT,
   BAINTPALL_PLAYER_RADIUS,
+  getBaintpallPlayerColor,
   type BaintpallInput,
   type BaintpallShot,
   type BaintpallState,
@@ -35,7 +36,6 @@ type AimPointer = {
 const MOVEMENT_KEYS = new Set(["KeyW", "KeyS", "KeyA", "KeyD"]);
 const MOUSE_SENSITIVITY = 0.0025;
 const TOUCH_SENSITIVITY = 0.005;
-const PLAYER_COLORS = [0xff865c, 0x64c6ec];
 
 function buildArena(scene: THREE.Scene) {
   const { width, depth, wallHeight, cover } = BAINTPALL_ARENA;
@@ -64,13 +64,13 @@ function buildArena(scene: THREE.Scene) {
   scene.add(grid);
 }
 
-function makeAvatar(index: number) {
+function makeAvatar(color: string) {
   const group = new THREE.Group();
-  const color = PLAYER_COLORS[index % PLAYER_COLORS.length];
+  const bodyMaterial = new THREE.MeshLambertMaterial({ color });
   const bodyHeight = BAINTPALL_PLAYER_HEIGHT * 0.72;
   const body = new THREE.Mesh(
     new THREE.ConeGeometry(BAINTPALL_PLAYER_RADIUS, bodyHeight, 12),
-    new THREE.MeshLambertMaterial({ color }),
+    bodyMaterial,
   );
   body.position.y = bodyHeight / 2;
 
@@ -81,10 +81,10 @@ function makeAvatar(index: number) {
   );
   head.position.y = BAINTPALL_PLAYER_HEIGHT - headRadius;
   group.add(body, head);
-  return group;
+  return { group, bodyMaterial, color };
 }
 
-function disposeScene(scene: THREE.Scene) {
+function disposeScene(scene: THREE.Object3D) {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
   scene.traverse((object) => {
@@ -109,7 +109,7 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
   const root = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const player = state.players.find(({ id }) => id === playerId);
-  const running = state.phase === "playing" && !disabled && player?.connected === true;
+  const running = state.phase === "playing" && !disabled && player?.connected === true && !player.waiting;
   const canPlay = running && player?.alive === true;
   const latest = useRef({ state, shot, canPlay, running, onInput, onFire });
   const aim = useRef<Aim>({ yaw: player?.yaw ?? 0, pitch: player?.pitch ?? 0 });
@@ -196,7 +196,7 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
     buildArena(scene);
 
     const camera = new THREE.PerspectiveCamera(65, 1, 0.035, 55);
-    const avatars = new Map<string, THREE.Group>();
+    const avatars = new Map<string, ReturnType<typeof makeAvatar>>();
     const trace = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
       new THREE.LineBasicMaterial({ color: 0xf36c44 }),
@@ -247,7 +247,7 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
       const blend = 1 - Math.exp(-23 * seconds);
       previousTime = now;
       const snapshot = latest.current.state;
-      const visiblePlayers = new Set<string>();
+      const activePlayers = new Set<string>();
       for (const [index, seat] of snapshot.players.entries()) {
         if (seat.id === playerId) {
           const deltaX = seat.x - camera.position.x;
@@ -260,23 +260,32 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
           continue;
         }
 
+        if (seat.waiting) continue;
+        activePlayers.add(seat.id);
+        const color = getBaintpallPlayerColor(snapshot.mode, seat.team, index);
         let avatar = avatars.get(seat.id);
         if (!avatar) {
-          avatar = makeAvatar(index);
-          avatar.position.set(seat.x, 0, seat.z);
+          avatar = makeAvatar(color);
+          avatar.group.position.set(seat.x, 0, seat.z);
           avatars.set(seat.id, avatar);
-          scene.add(avatar);
+          scene.add(avatar.group);
+        } else if (avatar.color !== color) {
+          avatar.bodyMaterial.color.set(color);
+          avatar.color = color;
         }
-        const dx = seat.x - avatar.position.x;
-        const dz = seat.z - avatar.position.z;
-        const fraction = !avatar.visible || dx * dx + dz * dz > 9 ? 1 : blend;
-        avatar.position.x += dx * fraction;
-        avatar.position.z += dz * fraction;
-        avatar.visible = seat.alive && seat.connected;
-        if (avatar.visible) visiblePlayers.add(seat.id);
+        const { group } = avatar;
+        const dx = seat.x - group.position.x;
+        const dz = seat.z - group.position.z;
+        const fraction = !group.visible || dx * dx + dz * dz > 9 ? 1 : blend;
+        group.position.x += dx * fraction;
+        group.position.z += dz * fraction;
+        group.visible = seat.alive && seat.connected;
       }
-      for (const [id, avatar] of avatars) {
-        if (!visiblePlayers.has(id)) avatar.visible = false;
+      for (const [id, { group }] of avatars) {
+        if (activePlayers.has(id)) continue;
+        scene.remove(group);
+        disposeScene(group);
+        avatars.delete(id);
       }
 
       const shot = latest.current.shot;

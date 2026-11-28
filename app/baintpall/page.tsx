@@ -4,18 +4,24 @@ import { Suspense, lazy, type FormEvent, useCallback, useEffect, useRef, useStat
 import { ArrowLeft, ArrowRight, Copy, Crosshair, Link2, LogOut, Trophy, Users } from "lucide-react";
 import { GameBackLink } from "@/components/game-entry";
 import {
-  BAINTPALL_DEFAULT_TARGET,
   BAINTPALL_MAX_NAME_LENGTH,
+  BAINTPALL_MAX_PLAYERS,
   BAINTPALL_MAX_TARGET,
   BAINTPALL_MIN_TARGET,
+  BAINTPALL_TEAM_COLORS,
+  BAINTPALL_TEAM_LABELS,
+  getBaintpallPlayerColor,
   type BaintpallAim,
   type BaintpallClientMessage,
   type BaintpallInput,
   type BaintpallLobbySummary,
+  type BaintpallMode,
+  type BaintpallPlayer,
   type BaintpallServerMessage,
   type BaintpallSession,
   type BaintpallShot,
   type BaintpallState,
+  type BaintpallTeam,
 } from "@/lib/baintpall";
 import "./baintpall.css";
 
@@ -25,6 +31,8 @@ const ROOM_ENDPOINT = "/api/baintpall/rooms";
 const ROOM_CODE_LENGTH = 6;
 const LOBBY_REFRESH_MS = 5000;
 const LOBBY_REQUEST_TIMEOUT_MS = 8000;
+const TEAMS: BaintpallTeam[] = ["orange", "blue"];
+const MODES = { ffa: "Alle gegen alle", teams: "Zwei Teams" } as const;
 
 function roomCode(input: string) {
   return input.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, ROOM_CODE_LENGTH);
@@ -51,6 +59,17 @@ function storeSession(session: BaintpallSession | null) {
 
 function invitationPath(code: string) {
   return `/baintpall?code=${encodeURIComponent(code)}`;
+}
+
+function readRoomSettings(form: FormData) {
+  const target = form.get("target");
+  const mode: BaintpallMode = form.get("mode") === "teams" ? "teams" : "ffa";
+  return { mode, manualTarget: typeof target === "string" && target !== "" ? Number(target) : null };
+}
+
+function hasConnectedOpponent(state: BaintpallState, own: BaintpallPlayer) {
+  return state.players.some((player) => player.id !== own.id && player.connected && !player.waiting &&
+    (state.mode === "ffa" || player.team !== own.team));
 }
 
 export default function BaintpallPage() {
@@ -142,9 +161,10 @@ export default function BaintpallPage() {
           attempts = 0;
           setConnected(true);
           const own = message.state.players.find((player) => player.id === session.playerId);
-          const playing = message.state.phase === "playing" && own?.alive && own.connected;
+          const playing = message.state.phase === "playing" && own?.alive && own.connected && !own.waiting;
           if (!playing) stopPlaying();
           else playingRef.current = true;
+          if (message.state.phase !== "playing") setShot(null);
           setState(message.state);
         } else if (message.type === "shot") {
           setShot(message);
@@ -198,12 +218,14 @@ export default function BaintpallPage() {
     setBusy(true);
     try {
       const url = joining ? `${ROOM_ENDPOINT}/${requestedCode}/join` : ROOM_ENDPOINT;
+      const { mode, manualTarget } = readRoomSettings(form);
       const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(joining ? { name } : {
           name,
-          target: Number(form.get("target")),
+          mode,
+          target: manualTarget,
           discoverable: form.has("discoverable"),
         }),
       });
@@ -247,43 +269,59 @@ export default function BaintpallPage() {
     }
   };
 
-  if (session && state?.phase === "playing") {
-    const own = state.players.find((player) => player.id === session.playerId);
-    const opponent = state.players.find((player) => player.id !== session.playerId);
+  const own = state?.players.find((player) => player.id === session?.playerId);
+  if (session && state?.phase === "playing" && own && !own.waiting) {
+    const canPlay = hasConnectedOpponent(state, own);
     return <main className="baintpall-match">
       <header className="baintpall-match-header">
-        <strong className="baintpall-match-title">Baintpall</strong>
-        <Scoreboard state={state} playerId={session.playerId} />
+        <div className="baintpall-match-caption">
+          <strong className="baintpall-match-title">Baintpall</strong>
+          <span>Ziel {state.target}</span>
+        </div>
+        <Scoreboard state={state} playerId={session.playerId} compact />
         <button className="baintpall-match-leave" type="button" onClick={leaveRoom} aria-label="Raum verlassen" title="Raum verlassen"><LogOut aria-hidden="true" /></button>
       </header>
-      <section className="baintpall-match-stage" aria-label="Duell">
+      <section className="baintpall-match-stage" aria-label="Laufende Runde">
         <Suspense fallback={<p className="baintpall-stage-notice" role="status">Arena wird geladen …</p>}>
-          <BaintpallArena state={state} playerId={session.playerId} onInput={setInput} onFire={fire} shot={shot} disabled={!connected || !opponent?.connected} />
+          <BaintpallArena state={state} playerId={session.playerId} onInput={setInput} onFire={fire} shot={shot} disabled={!connected || !canPlay} />
         </Suspense>
         {!connected ? <p className="baintpall-stage-notice" role="status">Verbindung wird wiederhergestellt …</p>
-          : !opponent?.connected ? <p className="baintpall-stage-notice" role="status">Warte auf die andere Person …</p>
-            : own && !own.alive ? <p className="baintpall-stage-notice" data-testid="baintpall-respawn" role="status">Wiedereinstieg …</p> : null}
+          : !canPlay ? <p className="baintpall-stage-notice" role="status">Warte auf die Rückkehr der Gegenseite …</p>
+            : !own.alive ? <p className="baintpall-stage-notice" data-testid="baintpall-respawn" role="status">Wiedereinstieg …</p> : null}
       </section>
     </main>;
   }
 
-  const connectedCount = state?.players.filter((player) => player.connected).length ?? 0;
-  const isHost = session && state?.hostId === session.playerId;
+  const roster = state?.players.filter((player) => player.connected) ?? [];
+  const isHost = session !== null && state?.hostId === session.playerId;
+  const canStart = roster.length >= 2 && (state?.mode !== "teams" ||
+    TEAMS.every((team) => roster.some((player) => player.team === team)));
   const winner = state?.players.find((player) => player.id === state.winnerId);
+  const winnerName = state?.winnerTeam ? teamName(state.winnerTeam) : state?.winnerName ?? winner?.name;
+  const waiting = state?.phase === "playing";
+  const lobby = state?.phase === "lobby";
+  let status = "";
+  if (!connected) status = "Verbindung wird aufgebaut …";
+  else if (waiting) status = "Die Runde läuft. Du spielst ab der nächsten Runde mit.";
+  else if (state?.phase === "finished") {
+    if (!isHost) status = "Die Spielleitung bringt euch zurück zur Lobby.";
+  } else if (roster.length < 2) status = "Warte auf mindestens eine weitere Person …";
+  else if (!canStart) status = "Beide Teams brauchen mindestens eine verbundene Person.";
+  else if (!isHost) status = "Die Spielleitung startet die Runde.";
 
   return <main className="baintpall-page">
     <div className="baintpall-shell">
       <GameBackLink />
       <header className="baintpall-heading">
         <span className="baintpall-title-icon" aria-hidden="true"><Crosshair /></span>
-        <div><h1>Baintpall</h1><p>3D-Paintball für zwei Personen</p></div>
+        <div><h1>Baintpall</h1><p>3D-Paintball für 2–{BAINTPALL_MAX_PLAYERS} Personen</p></div>
       </header>
       {error && <p className="baintpall-error" role="alert">{error}</p>}
       {!session ? <div className="baintpall-entry">
         <form className="baintpall-panel" aria-label="Raum erstellen" onSubmit={(event) => void enterRoom(event, false)}>
           <h2>Raum erstellen</h2>
           <label>Name<input name="name" autoComplete="nickname" maxLength={BAINTPALL_MAX_NAME_LENGTH} required /></label>
-          <label>Punkteziel<input name="target" type="number" inputMode="numeric" min={BAINTPALL_MIN_TARGET} max={BAINTPALL_MAX_TARGET} defaultValue={BAINTPALL_DEFAULT_TARGET} required /></label>
+          <RoomSettingsFields mode="ffa" manualTarget={null} />
           <label className="baintpall-visibility"><input name="discoverable" type="checkbox" defaultChecked />In der Lobby-Liste anzeigen</label>
           <button className="baintpall-primary" type="submit" disabled={busy}>Raum erstellen<ArrowRight aria-hidden="true" /></button>
         </form>
@@ -301,33 +339,108 @@ export default function BaintpallPage() {
       </div> : <section className="baintpall-panel baintpall-room" aria-labelledby="baintpall-room-title">
         {state?.phase === "finished" ? <>
           <h2 id="baintpall-room-title"><Trophy aria-hidden="true" /> Runde beendet</h2>
-          <p className="baintpall-winner" data-testid="baintpall-winner">{winner ? `${winner.name} gewinnt` : "Die Runde ist vorbei."}</p>
+          <p className="baintpall-winner" data-testid="baintpall-winner">{winnerName ? `${winnerName} gewinnt` : "Die Runde ist vorbei."}</p>
           <Scoreboard state={state} playerId={session.playerId} />
         </> : <>
-          <h2 id="baintpall-room-title"><Users aria-hidden="true" /> Lobby</h2>
+          <div className="baintpall-room-heading">
+            <h2 id="baintpall-room-title"><Users aria-hidden="true" /> Lobby</h2>
+            {state && <span className="baintpall-room-count" aria-label={`${state.players.length} von ${BAINTPALL_MAX_PLAYERS} Plätzen belegt`}>
+              {state.players.length} / {BAINTPALL_MAX_PLAYERS}
+            </span>}
+          </div>
+          {waiting && <p className="baintpall-room-status" role="status">{status}</p>}
           <div className="baintpall-invite">
             <div><span>Raumcode</span><strong data-testid="baintpall-room-code">{session.code}</strong></div>
             <button className="baintpall-secondary" type="button" onClick={() => void copyInvitation()}><Copy aria-hidden="true" />{copied ? "Link kopiert" : "Link kopieren"}</button>
             <a className="baintpall-invite-link" href={invitationPath(session.code)}><Link2 aria-hidden="true" />Einladungslink</a>
           </div>
-          {state && <ul className="baintpall-roster" aria-label="Spieler">
-            {state.players.map((player) => <li key={player.id}><strong>{player.name}{player.id === session.playerId ? " (du)" : ""}</strong><span>{player.connected ? "Bereit" : "Verbindung fehlt"}</span></li>)}
-            {state.players.length < 2 && <li><span>Freier Platz</span></li>}
-          </ul>}
+          {state && <>
+            <p className="baintpall-room-details">
+              <strong>{MODES[state.mode]}</strong>
+              <span>Punkteziel: {state.target} ({state.manualTarget === null ? "automatisch" : "fest"})</span>
+            </p>
+            <LobbyRoster state={state} playerId={session.playerId} disabled={!connected || !lobby} onTeam={(team) => {
+              setError("");
+              send({ type: "team", team });
+            }} />
+            {isHost && lobby && <form
+              key={`${state.mode}:${state.manualTarget}`}
+              className="baintpall-settings"
+              aria-label="Lobby-Einstellungen"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setError("");
+                send({ type: "settings", ...readRoomSettings(new FormData(event.currentTarget)) });
+              }}
+            >
+              <h3>Lobby-Einstellungen</h3>
+              <RoomSettingsFields mode={state.mode} manualTarget={state.manualTarget} disabled={!connected} />
+              <button className="baintpall-secondary" type="submit" disabled={!connected}>Einstellungen übernehmen</button>
+            </form>}
+          </>}
         </>}
-        <p className="baintpall-room-status" role="status">{state && `Punkteziel: ${state.target}`}
-          {state && (!connected || connectedCount < 2 || !isHost) && " · "}
-          {!connected ? "Verbindung wird aufgebaut …" : connectedCount < 2 ? "Warte auf die andere Person …"
-            : !isHost ? "Die Raumleitung startet die Runde." : null}</p>
-        {isHost && <button className="baintpall-primary" type="button" disabled={!connected || connectedCount !== 2} onClick={() => {
+        {!waiting && status && <p className="baintpall-room-status" role="status">{status}</p>}
+        {isHost && (lobby || state?.phase === "finished") && <button className="baintpall-primary" type="button" disabled={!connected || (lobby && !canStart)} onClick={() => {
           setShot(null);
           setError("");
-          send({ type: "start" });
-        }}>{state?.phase === "finished" ? "Neue Runde" : "Runde starten"}<ArrowRight aria-hidden="true" /></button>}
+          send({ type: lobby ? "start" : "lobby" });
+        }}>{lobby ? "Runde starten" : "Zurück zur Lobby"}<ArrowRight aria-hidden="true" /></button>}
         <button className="baintpall-leave" type="button" onClick={leaveRoom}><ArrowLeft aria-hidden="true" />Raum verlassen</button>
       </section>}
     </div>
   </main>;
+}
+
+function RoomSettingsFields({ mode, manualTarget, disabled = false }: {
+  mode: BaintpallMode;
+  manualTarget: number | null;
+  disabled?: boolean;
+}) {
+  return <>
+    <label>Spielmodus<select name="mode" defaultValue={mode} disabled={disabled}>
+      <option value="ffa">{MODES.ffa}</option>
+      <option value="teams">{MODES.teams}</option>
+    </select></label>
+    <label>Punkteziel<input name="target" type="number" inputMode="numeric" min={BAINTPALL_MIN_TARGET} max={BAINTPALL_MAX_TARGET} defaultValue={manualTarget ?? ""} placeholder="Automatisch" disabled={disabled} /></label>
+    <p className="baintpall-room-status">Lass das Punkteziel frei, damit es sich an Modus und Spielerzahl anpasst.</p>
+  </>;
+}
+
+function teamName(team: BaintpallTeam) {
+  return `Team ${BAINTPALL_TEAM_LABELS[team]}`;
+}
+
+function LobbyRoster({ state, playerId, disabled, onTeam }: {
+  state: BaintpallState;
+  playerId: string;
+  disabled: boolean;
+  onTeam: (team: BaintpallTeam) => void;
+}) {
+  if (state.mode === "ffa") return <RosterList players={state.players} playerId={playerId} />;
+  const ownTeam = state.players.find((player) => player.id === playerId)?.team;
+  return <div className="baintpall-teams">
+    {TEAMS.map((team) => {
+      const members = state.players.filter((player) => player.team === team);
+      return <section className="baintpall-team" aria-label={teamName(team)} key={team}>
+        <h3 style={{ color: BAINTPALL_TEAM_COLORS[team] }}>{teamName(team)} <span aria-hidden="true">{members.length}</span></h3>
+        <RosterList players={members} playerId={playerId} />
+        {state.phase === "lobby" && <button type="button" className="baintpall-secondary" disabled={disabled || ownTeam === team} onClick={() => onTeam(team)}>
+          {`Zu ${teamName(team)} wechseln`}
+        </button>}
+      </section>;
+    })}
+    {state.players.some((player) => player.team === null) && <RosterList players={state.players.filter((player) => player.team === null)} playerId={playerId} />}
+  </div>;
+}
+
+function RosterList({ players, playerId }: { players: BaintpallPlayer[]; playerId: string }) {
+  return <ul className="baintpall-roster" aria-label="Spieler">
+    {players.map((player) => <li key={player.id}>
+      <strong>{player.name}{player.id === playerId ? " (du)" : ""}</strong>
+      <span>{!player.connected ? "Verbindung fehlt" : player.waiting ? "Wartet" : "Bereit"}</span>
+    </li>)}
+    {players.length === 0 && <li><span>Noch niemand im Team</span></li>}
+  </ul>;
 }
 
 type LobbyDiscoveryResult =
@@ -383,7 +496,7 @@ function LobbyDiscovery({ code, busy, onSelect }: {
       ? <ul>
         {result.lobbies.map((lobby) => <li key={lobby.code}>
           <button type="button" className="baintpall-discovery-option" disabled={busy} aria-pressed={lobby.code === code} onClick={() => onSelect(lobby.code)}>
-            <span><strong>{lobby.hostName}</strong><small>{lobby.code} · {lobby.playerCount} von 2 Plätzen belegt</small></span>
+            <span><strong>{lobby.hostName}</strong><small>{lobby.code} · {lobby.playerCount} von {BAINTPALL_MAX_PLAYERS} Plätzen belegt</small></span>
             <ArrowRight aria-hidden="true" />
           </button>
         </li>)}
@@ -394,12 +507,21 @@ function LobbyDiscovery({ code, busy, onSelect }: {
   </section>;
 }
 
-function Scoreboard({ state, playerId }: { state: BaintpallState; playerId: string }) {
-  const first = state.players.find((player) => player.id === playerId);
-  const second = state.players.find((player) => player.id !== playerId);
-  return <div className="baintpall-scoreboard" aria-label={`Punktestand. Ziel: ${state.target}`}>
-    {[first, second].map((player) => player && <div key={player.id} data-testid="baintpall-score" data-player-id={player.id}>
-      <span className={player.id === state.players[0]?.id ? "baintpall-side-one" : "baintpall-side-two"}>{player.name}{player.id === playerId ? " (du)" : ""}</span>
+function Scoreboard({ state, playerId, compact = false }: { state: BaintpallState; playerId: string; compact?: boolean }) {
+  const players = state.players.flatMap((player, index) => player.waiting ? [] : [{ player, index }]);
+  const many = compact && state.mode === "ffa" && players.length > 2;
+  const ownTeam = state.players.find((player) => player.id === playerId)?.team;
+  return <div className={`baintpall-scoreboard${many ? " baintpall-scoreboard-many" : ""}`} aria-label={`Punktestand. Ziel: ${state.target}`}>
+    {state.mode === "teams" ? TEAMS.map((team) => <div key={team} data-testid="baintpall-team-score" data-team={team}>
+      <span style={{ color: BAINTPALL_TEAM_COLORS[team] }}>{teamName(team)}{team === ownTeam ? " (du)" : ""}</span>
+      <strong>{state.teamScores[team]}</strong>
+    </div>) : players.sort((a, b) => {
+      if (compact) return Number(b.player.id === playerId) - Number(a.player.id === playerId);
+      return b.player.score - a.player.score;
+    }).map(({ player, index }) => <div key={player.id} data-testid="baintpall-score" data-player-id={player.id}>
+      <span className="baintpall-score-name" title={player.name} style={{ borderInlineStartColor: getBaintpallPlayerColor(state.mode, player.team, index) }}>
+        {player.name}{player.id === playerId ? " (du)" : ""}
+      </span>
       <strong>{player.score}</strong>
     </div>)}
   </div>;

@@ -1,11 +1,11 @@
 import {
-  BAINTPALL_ARENA, BAINTPALL_DEFAULT_TARGET, BAINTPALL_EYE_HEIGHT,
-  BAINTPALL_MAX_NAME_LENGTH, BAINTPALL_MAX_PITCH, BAINTPALL_MAX_TARGET,
+  BAINTPALL_ARENA, BAINTPALL_EYE_HEIGHT,
+  BAINTPALL_MAX_NAME_LENGTH, BAINTPALL_MAX_PITCH, BAINTPALL_MAX_PLAYERS, BAINTPALL_MAX_TARGET,
   BAINTPALL_MIN_TARGET, BAINTPALL_MOVE_SPEED, BAINTPALL_PLAYER_HEIGHT,
-  BAINTPALL_PLAYER_RADIUS,
-  type BaintpallAim, type BaintpallInput, type BaintpallLobbySummary, type BaintpallPlayer,
+  BAINTPALL_PLAYER_RADIUS, automaticBaintpallTarget,
+  type BaintpallAim, type BaintpallInput, type BaintpallLobbySummary, type BaintpallMode, type BaintpallPlayer,
   type BaintpallServerMessage, type BaintpallSession, type BaintpallShot,
-  type BaintpallState,
+  type BaintpallState, type BaintpallTeam,
 } from "../lib/baintpall";
 
 export type BaintpallRoomNamespace = {
@@ -29,6 +29,7 @@ type Seat = {
   input: BaintpallInput;
   inputAt: number;
   fireAt: number;
+  spawnIndex?: number;
 };
 type Room = Omit<BaintpallState, "players"> & { seats: Seat[]; discoverable?: boolean };
 type LobbyPublication = { code: string; lobby: BaintpallLobbySummary | null };
@@ -65,6 +66,11 @@ const failure = (error: string, status: number) =>
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const isMode = (value: unknown): value is BaintpallMode => value === "ffa" || value === "teams";
+const isTeam = (value: unknown): value is BaintpallTeam => value === "orange" || value === "blue";
+const isTarget = (value: unknown): value is number => isNumber(value) && Number.isInteger(value) &&
+  value >= BAINTPALL_MIN_TARGET && value <= BAINTPALL_MAX_TARGET;
+const emptyTeamScores = () => ({ orange: 0, blue: 0 });
 const clearMovement = (seat: Seat) => { seat.input = { forward: 0, strafe: 0, yaw: seat.player.yaw, pitch: seat.player.pitch }; seat.inputAt = 0; };
 
 export async function routeBaintpallRoom(request: Request, binding?: BaintpallRoomNamespace): Promise<Response> {
@@ -104,23 +110,58 @@ function directoryRequest(binding: BaintpallRoomNamespace, publication?: LobbyPu
   } : undefined));
 }
 
-function resetSpawn(seat: Seat, index: number) {
-  Object.assign(seat.player, BAINTPALL_ARENA.spawns[index], { pitch: 0, alive: true, respawnAt: null });
+function resetSpawn(room: Room, seat: Seat, respawning = false) {
+  const spawns = room.mode === "teams" && seat.player.team ? BAINTPALL_ARENA.teamSpawns[seat.player.team] : BAINTPALL_ARENA.spawns;
+  let spawn = spawns[seat.spawnIndex ?? room.seats.indexOf(seat)] ?? spawns[0];
+  if (respawning) {
+    const available = ({ x, z }: { x: number; z: number }) => room.seats.every((other) => {
+      const player = other.player;
+      return seat === other || !player.connected || !player.alive || player.waiting ||
+        Math.hypot(player.x - x, player.z - z) >= BAINTPALL_PLAYER_RADIUS * 2;
+    });
+    if (!available(spawn)) spawn = spawns.find(available) ?? spawn;
+  }
+  Object.assign(seat.player, spawn, { pitch: 0, alive: true, respawnAt: null });
   seat.fireAt = 0;
   clearMovement(seat);
 }
 
-function makeSeat(name: string, index: number): Seat {
+function makeSeat(name: string, waiting = false): Seat {
   const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
-  const spawn = BAINTPALL_ARENA.spawns[index];
+  const spawn = BAINTPALL_ARENA.spawns[0];
   return {
-    player: { id: crypto.randomUUID(), name, ...spawn, pitch: 0, score: 0, alive: true, connected: false, respawnAt: null },
+    player: { id: crypto.randomUUID(), name, ...spawn, pitch: 0, score: 0, alive: !waiting, connected: false, respawnAt: null, team: null, waiting },
     token,
     reservedUntil: Date.now() + SEAT_RESERVATION_MS,
-    input: { ...spawn, pitch: 0, forward: 0, strafe: 0 },
+    input: { yaw: spawn.yaw, pitch: 0, forward: 0, strafe: 0 },
     inputAt: 0,
     fireAt: 0,
   };
+}
+
+function assignMissingTeams(room: Room) {
+  if (room.mode !== "teams") return;
+  const counts = emptyTeamScores();
+  for (const { player } of room.seats) if (player.team) counts[player.team]++;
+  for (const { player } of room.seats) {
+    if (player.team) continue;
+    const team = counts.orange <= counts.blue ? "orange" : "blue";
+    player.team = team;
+    counts[team]++;
+  }
+}
+
+function updateTarget(room: Room, playerCount = room.seats.length) {
+  room.target = room.manualTarget ?? automaticBaintpallTarget(room.mode, playerCount);
+}
+
+function canPlayRound(mode: BaintpallMode, players: Seat[]) {
+  if (mode === "ffa") return players.length >= 2;
+  return players.some(({ player }) => player.team === "orange") && players.some(({ player }) => player.team === "blue");
+}
+
+function hasConnectedOpponents(room: Room) {
+  return canPlayRound(room.mode, room.seats.filter(({ player }) => player.connected && !player.waiting));
 }
 
 function clearPath(x: number, z: number): boolean {
@@ -169,13 +210,16 @@ function traceShot(room: Room, seat: Seat): BaintpallShot {
   let hit: string | null = null;
   for (const target of room.seats) {
     const other = target.player;
-    if (target === seat || !other.connected || !other.alive) continue;
+    if (target === seat || !other.connected || !other.alive || other.waiting) continue;
     const radius = BAINTPALL_PLAYER_RADIUS;
     const tagDistance = boxDistance(from, ray, {
       min: { x: other.x - radius, y: 0, z: other.z - radius },
       max: { x: other.x + radius, y: BAINTPALL_PLAYER_HEIGHT, z: other.z + radius },
     });
-    if (tagDistance < distance) { distance = tagDistance; hit = other.id; }
+    if (tagDistance < distance) {
+      distance = tagDistance;
+      hit = room.mode === "teams" && other.team === seat.player.team ? null : other.id;
+    }
   }
   return { from, to: { x: from.x + ray.x * distance, y: from.y + ray.y * distance, z: from.z + ray.z * distance }, hit };
 }
@@ -187,7 +231,7 @@ export class BaintpallRoom {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private previousTick = 0;
   private directoryReady = false;
-  private listingCode: string | null = null;
+  private listedLobby: BaintpallLobbySummary | null = null;
   private listingRefreshAt = Infinity;
   private listingQueue: Promise<void> = Promise.resolve();
 
@@ -197,12 +241,20 @@ export class BaintpallRoom {
   ) {
     this.ready = ctx.storage.get<Room>("room").then(saved => {
       this.room = saved ?? null;
-      for (const seat of this.room?.seats ?? []) {
+      if (!saved) return;
+      saved.mode ??= "ffa";
+      if (saved.manualTarget === undefined) saved.manualTarget = saved.target;
+      saved.teamScores ??= emptyTeamScores();
+      saved.winnerTeam ??= null;
+      saved.winnerName ??= saved.seats.find(({ player }) => player.id === saved.winnerId)?.player.name ?? null;
+      for (const seat of saved.seats) {
+        seat.player.team ??= null;
+        seat.player.waiting ??= false;
         if (seat.player.connected) seat.reservedUntil = Date.now() + SEAT_RESERVATION_MS;
         seat.player.connected = false;
         clearMovement(seat);
       }
-      if (saved?.discoverable) this.publishListing({ code: saved.code, lobby: null });
+      if (saved.discoverable) this.publishListing({ code: saved.code, lobby: null });
     });
   }
 
@@ -218,7 +270,7 @@ export class BaintpallRoom {
       return this.upgrade();
     }
 
-    let data: { name?: unknown; target?: unknown; discoverable?: unknown } | null;
+    let data: { name?: unknown; target?: unknown; mode?: unknown; discoverable?: unknown } | null;
     try {
       const body = await request.text();
       if (body.length > 1024) return failure("Die Anfrage ist zu groß.", 413);
@@ -232,12 +284,19 @@ export class BaintpallRoom {
       if (data?.discoverable !== undefined && typeof data.discoverable !== "boolean") {
         return failure("Wähle, ob dein Raum in der Lobby-Liste angezeigt werden soll.", 400);
       }
-      const target = data?.target ?? BAINTPALL_DEFAULT_TARGET;
-      if (!isNumber(target) || !Number.isInteger(target) || target < BAINTPALL_MIN_TARGET || target > BAINTPALL_MAX_TARGET) {
+      const mode = data?.mode ?? "ffa";
+      if (!isMode(mode)) return failure("Wähle einen gültigen Spielmodus.", 400);
+      const manualTarget = data?.target ?? null;
+      if (manualTarget !== null && !isTarget(manualTarget)) {
         return failure(`Wähle ein Punkteziel von ${BAINTPALL_MIN_TARGET} bis ${BAINTPALL_MAX_TARGET}.`, 400);
       }
-      const seat = makeSeat(name, 0);
-      this.room = { code, hostId: seat.player.id, phase: "lobby", target, winnerId: null, seats: [seat], discoverable: data?.discoverable === true };
+      const seat = makeSeat(name);
+      this.room = {
+        code, hostId: seat.player.id, phase: "lobby", mode, manualTarget,
+        target: manualTarget ?? automaticBaintpallTarget(mode, 1), winnerId: null, winnerName: null, winnerTeam: null,
+        teamScores: emptyTeamScores(), seats: [seat], discoverable: data?.discoverable === true,
+      };
+      assignMissingTeams(this.room);
       await this.save();
       await this.ctx.storage.setAlarm(Date.now() + ROOM_LIFETIME_MS);
       return this.session(code, seat);
@@ -245,10 +304,13 @@ export class BaintpallRoom {
 
     const room = this.room;
     if (!room || room.code !== code) return failure("Dieser Raum ist abgelaufen oder unbekannt.", 404);
-    if (room.seats.length >= 2) return failure("Dieser Raum ist voll.", 409);
-    if (room.phase !== "lobby") return failure("In diesem Raum läuft bereits ein Duell.", 409);
-    const seat = makeSeat(name, room.seats.length);
+    if (room.seats.length >= BAINTPALL_MAX_PLAYERS) return failure("Dieser Raum ist voll.", 409);
+    const seat = makeSeat(name, room.phase !== "lobby");
     room.seats.push(seat);
+    if (room.phase === "lobby") {
+      assignMissingTeams(room);
+      updateTarget(room);
+    }
     await this.save();
     this.snapshot();
     this.schedule();
@@ -305,15 +367,18 @@ export class BaintpallRoom {
 
   private refreshListing(now: number) {
     const room = this.room;
-    const host = room?.seats[0]?.player;
-    if (room?.discoverable && room.phase === "lobby" && room.seats.length === 1 && host?.connected && host.id === room.hostId) {
-      if (this.listingCode === room.code && now < this.listingRefreshAt) return;
-      this.listingCode = room.code;
+    const host = room?.seats.find(({ player }) => player.id === room.hostId)?.player;
+    const previous = this.listedLobby;
+    if (room?.discoverable && room.phase === "lobby" && room.seats.length < BAINTPALL_MAX_PLAYERS && host?.connected) {
+      const lobby = { code: room.code, hostName: host.name, target: room.target, playerCount: room.seats.length };
+      if (previous?.code === lobby.code && previous.hostName === lobby.hostName && previous.target === lobby.target &&
+        previous.playerCount === lobby.playerCount && now < this.listingRefreshAt) return;
+      this.listedLobby = lobby;
       this.listingRefreshAt = now + LISTING_REFRESH_MS;
-      this.publishListing({ code: room.code, lobby: { code: room.code, hostName: host.name, target: room.target, playerCount: 1 } });
-    } else if (this.listingCode) {
-      this.publishListing({ code: this.listingCode, lobby: null });
-      this.listingCode = null;
+      this.publishListing({ code: room.code, lobby });
+    } else if (previous) {
+      this.publishListing({ code: previous.code, lobby: null });
+      this.listedLobby = null;
       this.listingRefreshAt = Infinity;
     }
   }
@@ -333,7 +398,7 @@ export class BaintpallRoom {
   }
 
   private upgrade(): Response {
-    if (this.connections.size >= 8) return failure("Dieser Raum hat zu viele Verbindungen.", 429);
+    if (this.connections.size >= BAINTPALL_MAX_PLAYERS * 2) return failure("Dieser Raum hat zu viele Verbindungen.", 429);
     const { WebSocketPair } = globalThis as unknown as { WebSocketPair: new () => { 0: WebSocket; 1: RoomSocket } };
     const { 0: client, 1: server } = new WebSocketPair();
     server.accept();
@@ -356,6 +421,7 @@ export class BaintpallRoom {
     seat.player.connected = false;
     seat.reservedUntil = Date.now() + SEAT_RESERVATION_MS;
     clearMovement(seat);
+    if (this.room?.phase === "playing" && !hasConnectedOpponents(this.room)) this.room.seats.forEach(clearMovement);
     this.checkpoint();
     this.snapshot();
     this.schedule();
@@ -375,7 +441,8 @@ export class BaintpallRoom {
     if (!room) return;
     this.broadcast({ type: "snapshot", state: {
       code: room.code, hostId: room.hostId, phase: room.phase, target: room.target,
-      winnerId: room.winnerId, players: room.seats.map(({ player }) => player),
+      mode: room.mode, manualTarget: room.manualTarget, teamScores: room.teamScores,
+      winnerId: room.winnerId, winnerName: room.winnerName, winnerTeam: room.winnerTeam, players: room.seats.map(({ player }) => player),
     } });
   }
 
@@ -410,7 +477,37 @@ export class BaintpallRoom {
       this.start(socket, room, seat);
       return;
     }
-    if (room.phase !== "playing" || !seat.player.alive) return;
+    if (message.type === "settings") {
+      if (room.phase !== "lobby" || room.hostId !== seat.player.id) return;
+      if (!isMode(message.mode) || (message.manualTarget !== null && !isTarget(message.manualTarget))) {
+        this.send(socket, { type: "error", message: "Wähle einen gültigen Spielmodus und ein gültiges Punkteziel." });
+        return;
+      }
+      room.mode = message.mode;
+      room.manualTarget = message.manualTarget;
+      assignMissingTeams(room);
+      updateTarget(room);
+      this.checkpoint();
+      this.snapshot();
+      this.schedule();
+      return;
+    }
+    if (message.type === "team") {
+      if (room.phase !== "lobby" || room.mode !== "teams" || !isTeam(message.team) || seat.player.team === message.team) return;
+      seat.player.team = message.team;
+      this.checkpoint();
+      this.snapshot();
+      return;
+    }
+    if (message.type === "lobby") {
+      if (room.phase !== "finished" || room.hostId !== seat.player.id) return;
+      this.openLobby(room);
+      this.checkpoint();
+      this.snapshot();
+      this.schedule();
+      return;
+    }
+    if (room.phase !== "playing" || !seat.player.alive || seat.player.waiting || !hasConnectedOpponents(room)) return;
     const aim = this.aim(message);
     if (!aim) return;
     if (message.type === "input" && isNumber(message.forward) && isNumber(message.strafe)) {
@@ -449,17 +546,53 @@ export class BaintpallRoom {
 
   private start(socket: RoomSocket, room: Room, seat: Seat) {
     if (room.phase === "playing" || room.hostId !== seat.player.id) return;
-    if (room.seats.length !== 2 || room.seats.some(entry => !entry.player.connected)) {
-      this.send(socket, { type: "error", message: "Zum Start müssen beide Spieler verbunden sein." });
+    // Older tabs can request a rematch without opening the lobby first.
+    const seats = room.phase === "finished" && room.mode === "teams"
+      ? room.seats.map(entry => ({ ...entry, player: { ...entry.player } })) : room.seats;
+    if (seats !== room.seats) assignMissingTeams({ ...room, seats });
+    const starters = seats.filter(({ player }) => player.connected);
+    if (!canPlayRound(room.mode, starters)) {
+      this.send(socket, { type: "error", message: room.mode === "teams"
+        ? "Zum Start muss in jedem Team mindestens eine Person verbunden sein."
+        : "Zum Start müssen mindestens zwei Personen verbunden sein." });
       return;
     }
-    room.seats.forEach((entry, index) => { resetSpawn(entry, index); entry.player.score = 0; });
+    room.seats = seats;
+    const teamSlots = emptyTeamScores();
+    starters.forEach((entry, index) => {
+      const team = room.mode === "teams" ? entry.player.team : null;
+      entry.spawnIndex = team ? teamSlots[team]++ : index;
+      entry.player.waiting = false;
+      resetSpawn(room, entry);
+    });
+    for (const entry of room.seats) {
+      if (!entry.player.connected) Object.assign(entry.player, { waiting: true, alive: false, respawnAt: null });
+      entry.player.score = 0;
+    }
+    updateTarget(room, starters.length);
     room.phase = "playing";
     room.winnerId = null;
+    room.winnerName = null;
+    room.winnerTeam = null;
+    room.teamScores = emptyTeamScores();
     this.previousTick = Date.now();
     this.checkpoint();
     this.snapshot();
     this.schedule();
+  }
+
+  private openLobby(room: Room) {
+    room.phase = "lobby";
+    room.winnerId = null;
+    room.winnerName = null;
+    room.winnerTeam = null;
+    room.teamScores = emptyTeamScores();
+    for (const entry of room.seats) {
+      Object.assign(entry.player, { waiting: false, alive: true, respawnAt: null, score: 0 });
+      clearMovement(entry);
+    }
+    assignMissingTeams(room);
+    updateTarget(room);
   }
 
   private fire(room: Room, seat: Seat, aim: BaintpallAim) {
@@ -476,8 +609,12 @@ export class BaintpallRoom {
     target.player.respawnAt = now + RESPAWN_MS;
     clearMovement(target);
     seat.player.score++;
-    if (seat.player.score >= room.target) {
-      room.winnerId = seat.player.id;
+    const team = room.mode === "teams" ? seat.player.team : null;
+    const score = team ? ++room.teamScores[team] : seat.player.score;
+    if (score >= room.target) {
+      room.winnerId = team ? null : seat.player.id;
+      room.winnerName = team ? null : seat.player.name;
+      room.winnerTeam = team;
       room.phase = "finished";
       target.player.respawnAt = null;
       this.schedule();
@@ -494,13 +631,16 @@ export class BaintpallRoom {
     if (active.length === 0) this.room = null;
     else {
       room.seats = active;
-      if (!active.some(seat => seat.player.id === room.hostId)) room.hostId = active[0].player.id;
-      room.phase = "lobby";
-      room.winnerId = null;
-      active.forEach((seat, index) => { resetSpawn(seat, index); seat.player.score = 0; });
+      if (!active.some(seat => seat.player.id === room.hostId)) room.hostId = (active.find(({ player }) => player.connected) ?? active[0]).player.id;
+      if (room.phase === "lobby") updateTarget(room);
+      if (room.phase === "playing") {
+        if (!canPlayRound(room.mode, active.filter(({ player }) => !player.waiting))) this.openLobby(room);
+        else if (!hasConnectedOpponents(room)) room.seats.forEach(clearMovement);
+      }
     }
     this.checkpoint();
     this.snapshot();
+    this.refreshListing(now);
   }
 
   private schedule() {
@@ -511,7 +651,7 @@ export class BaintpallRoom {
     const room = this.room;
     if (!room || !room.seats.some(seat => seat.player.connected)) return;
     const deadline = Math.min(...room.seats.filter(seat => !seat.player.connected).map(seat => seat.reservedUntil));
-    const delay = room.phase === "playing" ? TICK_MS : Math.min(deadline, this.listingRefreshAt) - now;
+    const delay = room.phase === "playing" && hasConnectedOpponents(room) ? TICK_MS : Math.min(deadline, this.listingRefreshAt) - now;
     if (Number.isFinite(delay)) this.timer = setTimeout(() => this.tick(), Math.max(0, delay));
   }
 
@@ -519,13 +659,13 @@ export class BaintpallRoom {
     const now = Date.now();
     this.pruneSeats(now);
     const room = this.room;
-    if (room?.phase === "playing") {
+    if (room?.phase === "playing" && hasConnectedOpponents(room)) {
       const delta = clamp((now - this.previousTick) / 1000, 0, 0.08);
       this.previousTick = now;
-      room.seats.forEach((seat, index) => {
+      room.seats.forEach((seat) => {
         const player = seat.player;
-        if (!player.connected) return;
-        if (player.respawnAt !== null && now >= player.respawnAt) resetSpawn(seat, index);
+        if (!player.connected || player.waiting) return;
+        if (player.respawnAt !== null && now >= player.respawnAt) resetSpawn(room, seat, true);
         if (player.alive && now - seat.inputAt < INPUT_TIMEOUT_MS) advancePlayer(seat, delta);
       });
       this.snapshot();

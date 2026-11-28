@@ -12,7 +12,7 @@ installable web app with online lobbies, private player views and local play.
 
 | Game | Players | Modes | Route |
 | --- | --- | --- | --- |
-| **BAINTPALL** | 2 | Online 3D paintball duel on phone and desktop | `/baintpall` |
+| **BAINTPALL** | 2–8 | Online 3D paintball, free-for-all or two teams, on phone and desktop | `/baintpall` |
 | **CORE BALL** | 2–8 | Cooperative or competitive, online or one shared device | `/core-ball` |
 | **HIVE** | 2 | Online or one shared device | `/hive` |
 | **Imposter** | 3–22 | Online or one shared device | `/imposter` |
@@ -22,13 +22,21 @@ installable web app with online lobbies, private player views and local play.
 
 Online players join through invitation links, QR codes, lobby codes or group
 names. Games with nearby discovery can list waiting rooms on the same network.
-Baintpall automatically lists open online duels when joining. Hosts can hide
+Baintpall automatically lists open online rooms when joining. Hosts can hide
 their rooms from discovery and use codes or links. The home screen offers
 installation as a PWA.
 Local games work offline after their pages and assets have been loaded online;
 Catan, HIVE and Core Ball also save local progress after every move. Keep local Imposter
 and Werwolf games open: reloading resets the current match. Online games require
 a connection to the server.
+
+### Baintpall
+
+The host chooses free-for-all or two teams and can set a point target. The
+automatic target uses the number of players and the game mode. Team mode
+assigns newcomers to the smaller team. Players can switch their own team in
+the lobby, including for uneven matches. Once a round starts, the roster and
+settings are fixed for the round. Guests can wait in the room for the next round.
 
 ### CORE BALL
 
@@ -262,9 +270,9 @@ development URL.
 ### Baintpall browser check
 
 With the development server running and Playwright's Chromium installed, run
-`node tests/baintpall-browser.mjs`. The check plays a live duel from room creation
-and automatic lobby discovery to the shared result using one desktop browser and
-one emulated touch device. Pass a local URL as the first argument to use a different port.
+`node tests/baintpall-browser.mjs`. The check covers lobby discovery, a live
+desktop and touch duel, and team selection in a four-player lobby. Pass a local
+URL as the first argument to use a different port.
 
 ### Live Catan browser demo
 

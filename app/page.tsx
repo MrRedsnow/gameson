@@ -98,8 +98,8 @@ export default function GamesonHome() {
           <div className="library-card-copy">
             <span className="library-eyebrow">3D-Paintball</span>
             <h2>BAINTPALL</h2>
-            <p>Trefft euch in der Arena und spielt um Farbpunkte.</p>
-            <div><span>2 Personen</span><span>Handy &amp; PC</span></div>
+            <p>Spielt in der Arena alle gegen alle oder in zwei Teams.</p>
+            <div><span>2–8 Personen</span><span>Handy &amp; PC</span></div>
           </div>
           <strong>Spielen <span>→</span></strong>
         </a>
