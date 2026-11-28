@@ -197,7 +197,7 @@ test("zeigt die Person am Zug, Würfel und eigene Punkte in der Statusleiste", (
   game = applyCatanAction(game, active, { type: "roll" }, sequence([1, 3]));
   // Nach dem Wurf steht das Ergebnis in derselben Zeile – auch für alle, die nicht am Zug sind.
   const result = statusRow(ui(game, other));
-  assert.match(result, /class="catan-status-hint"[^>]*>Hat [^<]*gewürfelt\.<\/span>/);
+  assert.match(result, /class="catan-status-hint" title="Hat eine 6 gewürfelt">Hat eine 6 gewürfelt<\/span>/);
   const roll = result.slice(result.indexOf('class="catan-status-roll"'), result.indexOf('class="catan-status-points"'));
   assert.match(roll, /class="catan-dice"[^>]*aria-label="Würfel: 2 und 4, Summe 6"/);
   assert.deepEqual([...roll.matchAll(/data-catan-die-face="(\d+)"/g)].map(([, face]) => Number(face)), [2, 4]);
@@ -254,34 +254,34 @@ test("die Aktionszeile zeigt die bestätigten Schritte des aktuellen Zugs", () =
   observer.resources = emptyResources();
   game.board.harbors = [];
 
-  assert.equal(actionText(game), "Muss würfeln.");
+  assert.equal(actionText(game), "Muss würfeln");
   act({ type: "roll" }, actor.id, sequence([2, 3]));
-  assert.equal(actionText(game), "Hat eine 7 gewürfelt.");
+  assert.equal(actionText(game), "Hat eine 7 gewürfelt");
   const hex = game.board.hexes.find((tile) => tile.id !== game.robberHex && tile.vertices.some((id) => game.board.vertices[id].owner === victim.id));
   act({ type: "move_robber", hex: hex.id });
-  assert.equal(actionText(game), "Hat den Räuber versetzt.");
+  assert.equal(actionText(game), "Hat den Räuber versetzt");
   act({ type: "steal", victimId: victim.id });
-  assert.equal(actionText(game), `Hat ${victim.name} eine Rohstoffkarte gestohlen.`);
+  assert.equal(actionText(game), `Hat ${victim.name} eine Rohstoffkarte gestohlen`);
 
   act({ type: "bank_trade", give: "wood", receive: "grain" });
-  assert.equal(actionText(game), "Hat mit der Bank getauscht.");
+  assert.equal(actionText(game), "Hat mit der Bank getauscht");
   const edge = game.board.edges.find(({ a, b }) => [a, b].some((id) => game.board.vertices[id].owner === actor.id));
   game.board.harbors = [{ edge: edge.id, resource: "any" }];
   act({ type: "bank_trade", give: "wood", receive: "wool" });
-  assert.equal(actionText(game), "Hat am Hafen getauscht.");
+  assert.equal(actionText(game), "Hat am Hafen getauscht");
   act({ type: "offer_trade", toId: victim.id, give: { grain: 1 }, receive: { ore: 1 } });
-  assert.equal(actionText(game), "Hat ein Handelsangebot gemacht.");
+  assert.equal(actionText(game), "Hat ein Handelsangebot gemacht");
   act({ type: "accept_trade", offerId: game.trade.id }, victim.id);
-  assert.equal(actionText(game), `Hat mit ${victim.name} gehandelt.`);
+  assert.equal(actionText(game), `Hat mit ${victim.name} gehandelt`);
 
   for (const [type, label, choices] of [["knight", "Ritter", {}], ["road_building", "Straßenbau", {}], ["plenty", "Erfindung", { resources: { ore: 2 } }], ["monopoly", "Monopol", { resource: "wood" }]]) {
     const beforeCard = structuredClone(game);
     beforeCard.players[beforeCard.currentPlayer].development.push({ id: type, type, boughtOnTurn: 0 });
     const afterCard = applyCatanAction(beforeCard, actor.id, { type: "play_development", cardId: type, ...choices });
-    assert.equal(actionText(afterCard), `Hat „${label}“ ausgespielt.`);
+    assert.equal(actionText(afterCard), `Hat „${label}“ ausgespielt`);
   }
   act({ type: "end_turn" });
-  assert.equal(actionText(game), "Muss würfeln.");
+  assert.equal(actionText(game), "Muss würfeln");
 });
 
 test("Ganze Insel bleibt als Reset auch beim Erkunden und während einer Spielaktion erreichbar", () => {

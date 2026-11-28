@@ -245,7 +245,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const go = (target: CatanTab, text: string) => <Button className="catan-primary" onClick={() => selectTab(target)}>{text}</Button>;
   const incomingTrade = isTradeRecipient(game.trade, me.id);
   const outgoingTrade = game.trade?.fromId === me.id;
-  const statusHint = offline ? "Verbindung unterbrochen" : catanTurnStatus(game, { choosingBuild: mode !== null });
+  const statusHint = offline ? "Verbindung unterbrochen" : catanTurnStatus(game, { choosingBuild: mode !== null }).replace(/\.$/, "");
   const points = victoryPoints(game, me);
   let turnActions: ReactNode;
   if (voting) turnActions = !voted || resolvesMapTie ? <MapVoteActions mapId={game.mapVote!.id} resolvesTie={resolvesMapTie} send={send} busy={busy} /> : undefined;

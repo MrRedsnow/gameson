@@ -403,13 +403,13 @@ export async function checkTurnStatus(page, { expanded, largeText, observe }) {
     return result;
   };
   const initial = await readStatus("Anna");
-  assert.equal(initial.action, "Jetzt würfeln.");
+  assert.equal(initial.action, "Jetzt würfeln");
   await page.getByRole("button", { name:"Würfeln", exact:true }).click();
   const rolled = await readStatus("Anna");
-  assert.equal(rolled.action, "Hat eine 6 gewürfelt.");
+  assert.equal(rolled.action, "Hat eine 6 gewürfelt");
   await page.getByRole("button", { name:"Zug beenden", exact:true }).click();
   const next = await readStatus("Benjamin Alexander");
-  assert.equal(next.action, "Muss würfeln.");
+  assert.equal(next.action, "Muss würfeln");
   if (next.width === 320 && largeText) assert.ok(next.clipped, "A long name truncates at 200% text on a narrow screen");
   await flag(page, "Verbindung unterbrochen", true);
   const offline = await readStatus("Benjamin Alexander");
