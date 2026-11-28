@@ -34,9 +34,9 @@ function summarizeQuantities(quantities: Resources, sign: -1 | 1) {
     .join(", ") || "Keine Rohstoffe";
 }
 
-type TradePanelProps = { game: CatanView; send: Send; busy: boolean; turnActions?: ReactNode; onClose?: () => void };
+type TradePanelProps = { game: CatanView; send: Send; busy: boolean; menuOpen?: boolean; turnActions?: ReactNode; onClose?: () => void };
 
-export function TradePanel({ game, send, busy, turnActions, onClose }: TradePanelProps) {
+export function TradePanel({ game, send, busy, menuOpen = true, turnActions, onClose }: TradePanelProps) {
   const me = game.me!; const active = game.players[game.currentPlayer]; const isTurn = active.id === me.id; const open = game.phase === "main";
   const recipients = game.players.filter((p) => p.id !== me.id && (isTurn || p.id === active.id));
   const [view, setView] = useState<View>("choice"); const [toId, setToId] = useState<string | null>("");
@@ -53,6 +53,8 @@ export function TradePanel({ game, send, busy, turnActions, onClose }: TradePane
     setNavigation({ turn: game.turn, incomingOfferId: incomingOfferId ?? navigation.incomingOfferId });
     setView("choice");
     if (turnChanged) { setToId(""); setQuantities(emptyResources()); }
+  } else if (!menuOpen && view !== "choice") {
+    setView("choice");
   }
   const headingRef = useRef<HTMLHeadingElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);

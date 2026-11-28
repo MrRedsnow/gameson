@@ -236,13 +236,16 @@ async function assertTradeEditor() {
   await expect(tradeAmount(trade, "Holz")).toHaveText("−2");
   await expect(tradeAmount(trade, "Erz")).toHaveText("+1");
   await qa(tradePage, () => tradePage.getByLabel("Aktion ablehnen", { exact: true }).check());
-  if (!await trade.isVisible()) await nav(tradePage, "handel").click();
+  await expect(trade).toBeHidden();
+  await nav(tradePage, "handel").click();
+  await chooseTradeRecipient(trade, "Benjamin Alexander");
   await submit.click();
   await expect(tradePage.getByRole("alert")).toContainText("Die Aktion wurde abgelehnt");
   await expect(tradeAmount(trade, "Holz")).toHaveText("−2");
   await expect(tradeAmount(trade, "Erz")).toHaveText("+1");
   await qa(tradePage, () => tradePage.getByLabel("Aktion ablehnen", { exact: true }).uncheck());
-  if (!await trade.isVisible()) await nav(tradePage, "handel").click();
+  await nav(tradePage, "handel").click();
+  await chooseTradeRecipient(trade, "Benjamin Alexander");
   await submit.click();
   await trade.getByRole("button", { name: /^Eigene Angebote/ }).click();
   await trade.getByRole("button", { name: "Ändern", exact: true }).click();
@@ -278,7 +281,8 @@ async function assertTradeEditor() {
     await visibleInViewport(submit, width, height);
     assert.ok(await trade.locator(".catan-screen-body").evaluate((body) => body.scrollWidth <= body.clientWidth + 1), "Trade editor fits horizontally at 200% text");
     await qa(tradePage, () => tradePage.getByRole("button", { name: "Bestand leeren", exact: true }).click());
-    if (!await trade.isVisible()) await nav(tradePage, "handel").click();
+    await nav(tradePage, "handel").click();
+    await chooseTradeRecipient(trade, "An alle schicken");
     await expect(submit).toBeDisabled();
     await expect(tradeAmount(trade, "Holz")).toHaveText("−1");
     await woodPlus.click();
@@ -417,11 +421,20 @@ try {
           assert.ok(hand.y + hand.height <= sheet.y + 1, "Fullscreen resources must clear the menu");
         }
         await page.screenshot({ path: `${output}${width}x${height}-${expanded ? "expanded" : "normal"}-${id}.png` });
+        if (id === "handel") {
+          await panel.getByRole("button", { name: /^Hafen & Bank/ }).click();
+          await expect(panel.getByRole("heading", { name: "Hafen & Bank", exact: true })).toBeVisible();
+        }
         await panel.getByRole("button", { name: "Menü schließen", exact: true }).click();
         await expect(panel).toBeHidden();
         await expect(endTurn).toBeVisible();
         await expect(fullscreenToggle).toBeVisible();
         await expect(nav(page, id)).toBeFocused();
+        if (id === "handel") {
+          await nav(page, id).click();
+          await expect(panel.getByRole("heading", { name: "Handeln", exact: true })).toBeVisible();
+          await nav(page, id).click();
+        }
       }
     }
     await scenario(page, "rich");
