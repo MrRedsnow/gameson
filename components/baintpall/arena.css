@@ -28,7 +28,7 @@
 .baintpall-minimap {
   position: absolute;
   z-index: 2;
-  top: 0.75rem;
+  top: var(--bp-corner-control-top, .75rem);
   left: max(0.75rem, env(safe-area-inset-left));
   box-sizing: content-box;
   width: clamp(4.75rem, 13vw, 8rem);
@@ -221,7 +221,7 @@
 
   .baintpall-touch-look small {
     position: absolute;
-    top: 0.85rem;
+    top: var(--bp-corner-control-top, .85rem);
     right: max(1rem, env(safe-area-inset-right));
     pointer-events: none;
   }

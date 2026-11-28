@@ -74,6 +74,42 @@ async function centerOf(locator) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+async function checkMatchHud(page) {
+  const match = page.locator(".baintpall-match");
+  const header = match.locator(".baintpall-match-header");
+  const canvas = match.locator(".baintpall-arena canvas");
+  const [viewport, hud, arena] = await Promise.all([match.boundingBox(), header.boundingBox(), canvas.boundingBox()]);
+  assert.ok(viewport && hud && arena, "The viewport, HUD, and canvas are visible");
+  for (const dimension of ["x", "y", "width", "height"]) {
+    assert.ok(Math.abs(viewport[dimension] - arena[dimension]) <= 1, "The canvas fills the viewport beneath the HUD");
+  }
+  assert.ok(Math.abs(hud.x + hud.width / 2 - viewport.x - viewport.width / 2) <= 1, "The HUD is horizontally centered");
+  assert.ok(hud.x >= viewport.x && hud.x + hud.width <= viewport.x + viewport.width &&
+    hud.y >= viewport.y && hud.y + hud.height <= viewport.y + viewport.height, "The HUD fits inside the viewport");
+  const shape = await header.evaluate((element) => {
+    const background = getComputedStyle(element, "::before");
+    return { content: background.content, clipPath: background.clipPath };
+  });
+  assert.notEqual(shape.content, "none", "The HUD has a visible background pseudo-element");
+  assert.match(shape.clipPath, /^polygon\(/, "The HUD background uses a polygon clip path");
+  return { viewport, hud };
+}
+
+async function checkMobileMatchHud(page) {
+  const { hud } = await checkMatchHud(page);
+  for (const control of [
+    page.getByRole("img", { name: "Minikarte", exact: true }),
+    page.getByRole("group", { name: "Bewegungsjoystick", exact: true }),
+    page.getByRole("button", { name: "Feuern", exact: true }),
+  ]) {
+    await expect(control).toBeInViewport({ ratio: 0.99 });
+    const rect = await control.boundingBox();
+    assert.ok(rect, `${control} is visible`);
+    assert.ok(rect.x + rect.width <= hud.x || hud.x + hud.width <= rect.x ||
+      rect.y + rect.height <= hud.y || hud.y + hud.height <= rect.y, `The HUD leaves ${control} unobstructed`);
+  }
+}
+
 async function turn(page, pointer, radians) {
   pointer.x += Math.round(-radians / mouseSensitivity);
   await page.mouse.move(pointer.x, pointer.y);
@@ -179,15 +215,19 @@ try {
     await expect(marker).toHaveCount(1);
     await expect(marker).toHaveAttribute("data-player-id", player(device, name).id);
   }
-  await expect(mobile.page.getByRole("group", { name: "Bewegungsjoystick" })).toBeVisible();
   await expect(desktop.page.getByTestId("baintpall-joystick")).toBeHidden();
+  const desktopLayout = await checkMatchHud(desktop.page);
+  assert.ok(desktopLayout.hud.width < desktopLayout.viewport.width * 0.75, "The desktop HUD uses less than three quarters of the viewport width");
+  await checkMobileMatchHud(mobile.page);
 
   const desktopMatch = desktop.page.locator(".baintpall-match");
   const mobileMatch = mobile.page.locator(".baintpall-match");
-  const desktopMaximize = desktop.page.getByRole("button", { name: "Spielansicht maximieren", exact: true });
-  const mobileMaximize = mobile.page.getByRole("button", { name: "Spielansicht maximieren", exact: true });
-  const desktopRestore = desktop.page.getByRole("button", { name: "Maximierte Spielansicht verlassen", exact: true });
-  const mobileRestore = mobile.page.getByRole("button", { name: "Maximierte Spielansicht verlassen", exact: true });
+  const desktopMenu = desktop.page.getByRole("group", { name: "Spielmenü", exact: true });
+  const mobileMenu = mobile.page.getByRole("group", { name: "Spielmenü", exact: true });
+  const desktopMaximize = desktopMenu.getByRole("button", { name: "Spielansicht maximieren", exact: true });
+  const mobileMaximize = mobileMenu.getByRole("button", { name: "Spielansicht maximieren", exact: true });
+  const desktopRestore = desktopMenu.getByRole("button", { name: "Maximierte Spielansicht verlassen", exact: true });
+  const mobileRestore = mobileMenu.getByRole("button", { name: "Maximierte Spielansicht verlassen", exact: true });
   const expandedClass = /\bbaintpall-match--expanded\b/;
   await expect(mobileMaximize).toHaveAttribute("aria-pressed", "false");
   await mobileMaximize.tap();
@@ -196,8 +236,10 @@ try {
   assert.equal(await mobile.page.evaluate(() => document.fullscreenElement), null, "The mobile layout expands without native fullscreen");
   await expect(desktopMaximize).toHaveAttribute("aria-pressed", "false");
   await expect(desktopMatch).not.toHaveClass(expandedClass);
+  await checkMobileMatchHud(mobile.page);
 
   await mobile.page.setViewportSize({ width: 844, height: 390 });
+  await checkMobileMatchHud(mobile.page);
   const touchSession = await mobile.context.newCDPSession(mobile.page);
   const touch = (type, touchPoints) => touchSession.send("Input.dispatchTouchEvent", { type, touchPoints });
   const mobileArena = mobile.page.locator(".baintpall-arena");

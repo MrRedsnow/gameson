@@ -465,15 +465,24 @@ function BaintpallMatch({ state, playerId, onLeave, children }: {
   children: ReactNode;
 }) {
   const matchRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
   const fullscreenRef = useRef<ElementFullscreenController>(null);
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     const match = matchRef.current;
-    if (!match) return;
+    const header = headerRef.current;
+    if (!match || !header) return;
+
+    const measureHeader = () => match.style.setProperty("--bp-hud-height", `${header.offsetHeight}px`);
+    measureHeader();
+    const observer = new ResizeObserver(measureHeader);
+    observer.observe(header);
+
     const fullscreen = new ElementFullscreenController(match.ownerDocument, match, setExpanded);
     fullscreenRef.current = fullscreen;
     return () => {
+      observer.disconnect();
       fullscreenRef.current = null;
       fullscreen.dispose();
     };
@@ -488,13 +497,13 @@ function BaintpallMatch({ state, playerId, onLeave, children }: {
   const FullscreenIcon = expanded ? Minimize2 : Maximize2;
 
   return <main ref={matchRef} className={expanded ? "baintpall-match baintpall-match--expanded" : "baintpall-match"}>
-    <header className="baintpall-match-header">
+    <header ref={headerRef} className="baintpall-match-header">
       <div className="baintpall-match-caption">
         <strong className="baintpall-match-title">{BAINTPALL_MAPS[state.mapId].name}</strong>
         <span>Ziel {state.target}</span>
       </div>
       <Scoreboard state={state} playerId={playerId} compact />
-      <div className="baintpall-match-actions">
+      <div className="baintpall-match-actions" role="group" aria-label="Spielmenü">
         <button className="baintpall-match-button" type="button" onClick={toggleFullscreen}
           aria-pressed={expanded} aria-label={fullscreenLabel} title={fullscreenLabel}>
           <FullscreenIcon aria-hidden="true" />
