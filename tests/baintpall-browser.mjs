@@ -18,7 +18,7 @@ const mouseSensitivity = 0.0025;
 async function device(options, name) {
   const context = await browser.newContext({ ...options, serviceWorkers: "block" });
   const page = await context.newPage();
-  const device = { context, page, state: null };
+  const device = { context, page, state: null, shots: [] };
   page.on("pageerror", (error) => pageErrors.push(`${name}: ${error.message}`));
   page.on("websocket", (socket) => {
     if (!/^\/api\/baintpall\/rooms\/[^/]+\/live$/.test(new URL(socket.url()).pathname)) return;
@@ -26,6 +26,7 @@ async function device(options, name) {
       try {
         const message = JSON.parse(payload);
         if (message.type === "snapshot") device.state = message.state;
+        if (message.type === "shot") device.shots.push(message);
       } catch {
         // Only JSON snapshots from the game are relevant here.
       }
@@ -138,8 +139,15 @@ try {
   await expect.poll(() => [desktop.state?.phase, mobile.state?.phase]).toEqual(["playing", "playing"]);
   await expect(listedRoom(observer.page, desktopName)).toHaveCount(0, { timeout: discoveryTimeout });
   assert.equal(desktop.state.target, 2);
-  for (const { page } of [desktop, mobile]) {
+  for (const [device, name] of [[desktop, desktopName], [mobile, "Handy"]]) {
+    const { page } = device;
     await expect(page.locator(".baintpall-arena canvas")).toBeVisible();
+    const minimap = page.getByTestId("baintpall-minimap");
+    await expect(minimap).toBeVisible();
+    await expect(minimap).toHaveAttribute("data-map-id", "kistenhof");
+    const marker = minimap.getByTestId("baintpall-minimap-marker");
+    await expect(marker).toHaveCount(1);
+    await expect(marker).toHaveAttribute("data-player-id", player(device, name).id);
   }
 
   await mobile.page.setViewportSize({ width: 844, height: 390 });
@@ -235,9 +243,21 @@ try {
 
   const settings = observer.page.getByRole("form", { name: "Lobby-Einstellungen" });
   await settings.getByLabel("Spielmodus").selectOption({ label: "Zwei Teams" });
+  const mapChoice = settings.getByLabel("Karte", { exact: true });
+  await expect(mapChoice.locator("option")).toHaveCount(4);
+  await mapChoice.selectOption("lagerhalle");
   await settings.getByRole("button", { name: "Einstellungen übernehmen", exact: true }).click();
   await expect.poll(() => mobile.state?.mode).toBe("teams");
+  await expect(mobile.page.getByTestId("baintpall-lobby-map")).toHaveAttribute("data-map-id", "lagerhalle");
   await expect(mobile.page.getByRole("form", { name: "Lobby-Einstellungen" })).toHaveCount(0);
+
+  const markerControls = mobile.page.getByRole("group", { name: "Farbmarkierer" });
+  await expect(markerControls.getByRole("radio")).toHaveCount(3);
+  const rapid = markerControls.getByRole("radio", { name: "Schnellfeuer", exact: true });
+  await rapid.focus();
+  await rapid.press("Space");
+  await expect(rapid).toBeChecked();
+  await expect.poll(() => player(observer, "Handy")?.markerId).toBe("rapid");
 
   await desktop.page.getByRole("button", { name: "Raum verlassen", exact: true }).click();
   await joinByInvitation(desktop, invitation, privateCode, desktopName);
@@ -258,9 +278,28 @@ try {
   await expect.poll(() => [observer.state?.phase, mobile.state?.phase]).toEqual(["playing", "playing"]);
   assert.deepEqual(teamSizes(observer), unevenLineup, "A manual uneven lineup survives start");
   await expect(mobile.page.getByTestId("baintpall-team-score")).toHaveCount(2);
+  const teamMinimap = mobile.page.getByTestId("baintpall-minimap");
+  await expect(teamMinimap).toHaveAttribute("data-map-id", "lagerhalle");
+  const teamMarkers = teamMinimap.getByTestId("baintpall-minimap-marker");
+  await expect(teamMarkers).toHaveCount(3);
+  const mappedIds = await teamMarkers.evaluateAll(markers => markers.map(marker => marker.dataset.playerId).sort());
+  const mobileSquad = mobile.state.players.filter(entry => entry.team === player(mobile, "Handy").team);
+  assert.deepEqual(mappedIds, mobileSquad.map(entry => entry.id).sort(), "Only the player and their teammates appear on the minimap");
+
+  const rapidSession = await mobile.context.newCDPSession(mobile.page);
+  const rapidFire = { ...await centerOf(mobile.page.getByRole("button", { name: "Feuern", exact: true })), id: 1 };
+  const rapidShotCount = () => mobile.shots.filter(shot => shot.markerId === "rapid").length;
+  const shotsBeforeHold = rapidShotCount();
+  try {
+    await rapidSession.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [rapidFire] });
+    await expect.poll(rapidShotCount).toBeGreaterThan(shotsBeforeHold + 1);
+  } finally {
+    await rapidSession.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await rapidSession.detach();
+  }
 
   assert.deepEqual(pageErrors, [], "No browser has an uncaught page error");
-  console.log("PASS Baintpall: lobby discovery, private invitations, touch and desktop duel, shared result, team selection and uneven start");
+  console.log("PASS Baintpall: lobby discovery, touch and desktop duel, uneven teams, map and marker selection, private minimap and rapid fire");
 } finally {
   await browser.close();
 }

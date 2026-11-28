@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
+import { BAINTPALL_MAPS, BAINTPALL_MARKERS, BAINTPALL_PLAYER_RADIUS } from "../lib/baintpall.ts";
 
 const roomsUrl = "https://gameson.test/api/baintpall/rooms";
 const { outputFiles: [{ text: script }] } = await build({
@@ -268,6 +269,148 @@ test("Baintpall keeps the free-for-all result when the winning host leaves", asy
   await until(() => guestClient.state.phase === "lobby", "new host reopened the lobby");
   assert.equal(guestClient.state.winnerName, null);
 });
+
+test("Baintpall maps have connected paths and enough clear starting positions", () => {
+  for (const [id, map] of Object.entries(BAINTPALL_MAPS)) {
+    const allTeamSpawns = [...map.teamSpawns.orange, ...map.teamSpawns.blue];
+    assert.equal(map.spawns.length, 8);
+    assert.equal(map.teamSpawns.orange.length, 7);
+    assert.equal(map.teamSpawns.blue.length, 7);
+    for (const spawns of [map.spawns, allTeamSpawns]) {
+      for (const [index, spawn] of spawns.entries()) {
+        assert.ok(walkable(map, spawn), `Clear spawn on ${id}`);
+        assert.ok(spawns.slice(index + 1).every(other =>
+          Math.hypot(other.x - spawn.x, other.z - spawn.z) > 2 * BAINTPALL_PLAYER_RADIUS), `Separate spawns on ${id}`);
+      }
+    }
+
+    const key = (x, z) => `${x}:${z}`;
+    const reachable = new Set([key(0, Math.round(map.spawns[0].z * 2))]);
+    const queue = [[0, Math.round(map.spawns[0].z * 2)]];
+    for (let index = 0; index < queue.length; index++) {
+      const [x, z] = queue[index];
+      for (const [nx, nz] of [[x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]]) {
+        const point = key(nx, nz);
+        if (reachable.has(point) || !walkable(map, { x: nx / 2, z: nz / 2 })) continue;
+        reachable.add(point);
+        queue.push([nx, nz]);
+      }
+    }
+    for (const spawn of [...map.spawns, ...allTeamSpawns]) {
+      assert.ok(reachable.has(key(Math.round(spawn.x * 2), Math.round(spawn.z * 2))), `Reachable spawn on ${id}`);
+    }
+  }
+});
+
+test("Baintpall starts both modes on all maps, including four and eight players on the larger maps", async (t) => {
+  const { post, connect } = createServer(t);
+  for (const [mapId, map] of Object.entries(BAINTPALL_MAPS)) {
+    for (const mode of ["ffa", "teams"]) {
+      const count = map.recommendedPlayers[0] === 4 ? (mode === "ffa" ? 4 : 8) : 2;
+      const host = await post("", { name: "Map host", mode, mapId });
+      const hostClient = await connect(host);
+      const guests = await Promise.all(Array.from({ length: count - 1 }, (_, index) =>
+        post(`/${host.code}/join`, { name: `Map guest ${index + 1}` })));
+      const clients = await Promise.all(guests.map(connect));
+      await until(() => hostClient.state.players.filter(({ connected }) => connected).length === count, `${count} players on ${mapId}`);
+      hostClient.send({ type: "start" });
+      await until(() => hostClient.state.phase === "playing", `start ${mode} on ${mapId}`);
+      assert.equal(hostClient.state.mapId, mapId);
+      assert.equal(hostClient.state.mode, mode);
+      assert.equal(new Set(hostClient.state.players.map(({ x, z }) => `${x}:${z}`)).size, count);
+      assert.ok(hostClient.state.players.every(entry => walkable(map, entry)));
+      for (const { socket } of [hostClient, ...clients]) socket.close();
+    }
+  }
+});
+
+test("Baintpall locks the active map and marker and uses the selected cover for movement and shots", async (t) => {
+  const { request, post, connect } = createServer(t);
+  assert.equal((await request("", { name: "Map host", mapId: "missing" })).status, 400);
+  const host = await post("", { name: "Map host", target: 2 });
+  const hostClient = await connect(host);
+  const guest = await post(`/${host.code}/join`, { name: "Map guest" });
+  const guestClient = await connect(guest);
+  guestClient.send({ type: "settings", mode: "ffa", manualTarget: 2, mapId: "doppelhof" });
+  hostClient.send({ type: "settings", mode: "ffa", manualTarget: 2, mapId: "gaenge" });
+  await until(() => guestClient.state.mapId === "gaenge", "host switched to Gänge");
+  hostClient.send({ type: "start" });
+  await until(() => hostClient.state.phase === "playing", "Gänge started");
+  hostClient.send({ type: "settings", mode: "ffa", manualTarget: 2, mapId: "kistenhof" });
+  hostClient.send({ type: "marker", markerId: "spread" });
+  hostClient.send({ type: "fire", ...aimAt(player(hostClient.state, host), player(hostClient.state, guest)) });
+  const shot = await until(() => hostClient.received.findLast(message => message.type === "shot"), "wall intercepts the shot");
+  assert.equal(shot.hit, null);
+  assert.ok(Math.abs(shot.to.z - 5.05) < 0.01);
+  assert.equal(hostClient.state.mapId, "gaenge");
+  assert.equal(player(hostClient.state, host).markerId, "single");
+
+  const movement = setInterval(() => hostClient.send({ type: "input", yaw: 0, pitch: 0, forward: 1, strafe: 0 }), 60);
+  try {
+    await until(() => player(hostClient.state, host).z < 5.8, "host reaches the selected map's wall");
+    await delay(250);
+    assert.ok(player(hostClient.state, host).z >= 5.05 + BAINTPALL_PLAYER_RADIUS - 0.001);
+  } finally {
+    clearInterval(movement);
+  }
+});
+
+test("Baintpall enforces marker range and cooldown and scores each player only once per spread", async (t) => {
+  const { post, connect } = createServer(t);
+  const host = await post("", { name: "Streu", target: 2 });
+  const hostClient = await connect(host);
+  const guest = await post(`/${host.code}/join`, { name: "Schnellfeuer" });
+  const guestClient = await connect(guest);
+  hostClient.send({ type: "marker", markerId: "spread" });
+  guestClient.send({ type: "marker", markerId: "rapid" });
+  await until(() => player(hostClient.state, host).markerId === "spread" && player(hostClient.state, guest).markerId === "rapid", "selected markers synced");
+  hostClient.send({ type: "start" });
+  await until(() => hostClient.state.phase === "playing", "marker test started");
+
+  hostClient.send({ type: "fire", yaw: 0, pitch: 0 });
+  const miss = await until(() => hostClient.received.findLast(message => message.type === "shot" && message.markerId === "spread"), "spread shot at long distance");
+  assert.equal(miss.hit, null);
+  assert.equal(miss.trails.length, BAINTPALL_MARKERS.spread.rays.length - 1);
+  assert.ok(miss.trails.every(trail => trail.hit === null));
+  assert.ok(Math.abs(miss.from.z - miss.to.z - BAINTPALL_MARKERS.spread.range) < 0.01);
+
+  const rapidShots = () => hostClient.received.filter(message => message.type === "shot" && message.markerId === "rapid");
+  guestClient.send({ type: "fire", yaw: Math.PI, pitch: 1.1 });
+  guestClient.send({ type: "fire", yaw: Math.PI, pitch: 1.1 });
+  await until(() => rapidShots().length > 0, "first rapid shot");
+  await delay(BAINTPALL_MARKERS.rapid.cooldownMs + 25);
+  assert.equal(rapidShots().length, 1, "immediate repeat was suppressed");
+  guestClient.send({ type: "fire", yaw: Math.PI, pitch: 1.1 });
+  await until(() => rapidShots().length === 2, "rapid shot after cooldown");
+
+  const approach = (forward) => {
+    hostClient.send({ type: "input", yaw: 0, pitch: 0, forward, strafe: 0 });
+    guestClient.send({ type: "input", yaw: Math.PI, pitch: 0, forward, strafe: 0 });
+  };
+  const movement = setInterval(() => approach(1), 60);
+  try {
+    await until(() => player(hostClient.state, host).z - player(hostClient.state, guest).z < 1.9, "players reach spread range");
+  } finally {
+    clearInterval(movement);
+    approach(0);
+  }
+  hostClient.send({ type: "fire", ...aimAt(player(hostClient.state, host), player(hostClient.state, guest)) });
+  await until(() => player(hostClient.state, host).score === 1, "exactly one point for the close spread shot");
+  const hit = hostClient.received.findLast(message => message.type === "shot" && message.markerId === "spread");
+  assert.equal([hit, ...hit.trails].filter(trail => trail.hit === guest.playerId).length, 1);
+  assert.equal(hostClient.state.phase, "playing");
+  await until(() => player(hostClient.state, guest).alive, "guest respawned");
+  assert.equal(player(hostClient.state, guest).markerId, "rapid");
+});
+
+function walkable(map, { x, z }) {
+  const radius = BAINTPALL_PLAYER_RADIUS;
+  return Math.abs(x) + radius < map.width / 2 && Math.abs(z) + radius < map.depth / 2 &&
+    map.cover.every(block => Math.hypot(
+      Math.max(0, Math.abs(block.x - x) - block.width / 2),
+      Math.max(0, Math.abs(block.z - z) - block.depth / 2),
+    ) >= radius);
+}
 
 function player(state, session) {
   return state.players.find(({ id }) => id === session.playerId);

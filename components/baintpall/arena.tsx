@@ -3,13 +3,19 @@
 import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import * as THREE from "three";
 import {
-  BAINTPALL_ARENA,
+  BAINTPALL_DEFAULT_MAP_ID,
+  BAINTPALL_DEFAULT_MARKER_ID,
   BAINTPALL_EYE_HEIGHT,
+  BAINTPALL_MAPS,
+  BAINTPALL_MARKERS,
   BAINTPALL_MAX_PITCH,
   BAINTPALL_PLAYER_HEIGHT,
   BAINTPALL_PLAYER_RADIUS,
   getBaintpallPlayerColor,
   type BaintpallInput,
+  type BaintpallMap,
+  type BaintpallMapId,
+  type BaintpallPlayer,
   type BaintpallShot,
   type BaintpallState,
 } from "@/lib/baintpall";
@@ -36,9 +42,11 @@ type AimPointer = {
 const MOVEMENT_KEYS = new Set(["KeyW", "KeyS", "KeyA", "KeyD"]);
 const MOUSE_SENSITIVITY = 0.0025;
 const TOUCH_SENSITIVITY = 0.005;
+const FIRE_INTERVAL_MARGIN_MS = 16;
+const MAX_SHOT_TRAILS = Math.max(...Object.values(BAINTPALL_MARKERS).map(({ rays }) => rays.length));
 
-function buildArena(scene: THREE.Scene) {
-  const { width, depth, wallHeight, cover } = BAINTPALL_ARENA;
+function buildArena(scene: THREE.Scene, map: BaintpallMap) {
+  const { width, depth, wallHeight, cover } = map;
   const floorMaterial = new THREE.MeshLambertMaterial({ color: 0xf1f2f3 });
   const wallMaterial = new THREE.MeshLambertMaterial({ color: 0xfafafa });
   const coverMaterial = new THREE.MeshLambertMaterial({ color: 0xdde1e4 });
@@ -58,7 +66,7 @@ function buildArena(scene: THREE.Scene) {
     box(block.x, block.height / 2, block.z, block.width, block.height, block.depth, coverMaterial);
   }
 
-  const grid = new THREE.GridHelper(depth, depth / 2, 0xdce1e5, 0xdce1e5);
+  const grid = new THREE.GridHelper(depth, Math.round(depth / 2), 0xdce1e5, 0xdce1e5);
   grid.scale.x = width / depth;
   grid.position.y = 0.012;
   scene.add(grid);
@@ -105,13 +113,57 @@ function capturePointer(element: Element, id: number) {
   }
 }
 
+function Minimap({ map, mapId, state, player }: {
+  map: BaintpallMap;
+  mapId: BaintpallMapId;
+  state: BaintpallState;
+  player: BaintpallPlayer;
+}) {
+  const { width, depth, cover } = map;
+  const horizontal = (x: number) => `${(x / width + 0.5) * 100}%`;
+  const vertical = (z: number) => `${(z / depth + 0.5) * 100}%`;
+  const teammates = state.mode === "teams" && player.team
+    ? state.players.filter((seat) => seat.id !== player.id && seat.team === player.team && seat.alive && seat.connected && !seat.waiting)
+    : [];
+
+  return (
+    <div className="baintpall-minimap" role="img" aria-label="Minikarte" data-testid="baintpall-minimap" data-map-id={mapId}
+      style={{ aspectRatio: `${width} / ${depth}` }}>
+      {cover.map(({ x, z, width: blockWidth, depth: blockDepth }, index) => (
+        <span key={index} className="baintpall-minimap-cover" data-testid="baintpall-minimap-cover" style={{
+          left: horizontal(x - blockWidth / 2),
+          top: vertical(z - blockDepth / 2),
+          width: `${blockWidth / width * 100}%`,
+          height: `${blockDepth / depth * 100}%`,
+        }} />
+      ))}
+      {[...teammates, player].map((seat) => {
+        const own = seat.id === player.id;
+        return (
+          <span key={seat.id} className="baintpall-minimap-marker" data-testid="baintpall-minimap-marker" data-player-id={seat.id}
+            data-marker={own ? "own" : "teammate"} style={{
+              left: horizontal(seat.x),
+              top: vertical(seat.z),
+              color: own ? undefined : getBaintpallPlayerColor(state.mode, seat.team, 0),
+            }}>
+            {own && <span className="baintpall-minimap-heading" style={{ rotate: `${-seat.yaw}rad` }} />}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export function BaintpallArena({ state, playerId, onInput, onFire, shot, disabled = false }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const player = state.players.find(({ id }) => id === playerId);
+  const mapId = state.mapId ?? BAINTPALL_DEFAULT_MAP_ID;
+  const map = BAINTPALL_MAPS[mapId];
+  const marker = BAINTPALL_MARKERS[player?.markerId ?? BAINTPALL_DEFAULT_MARKER_ID];
   const running = state.phase === "playing" && !disabled && player?.connected === true && !player.waiting;
   const canPlay = running && player?.alive === true;
-  const latest = useRef({ state, shot, canPlay, running, onInput, onFire });
+  const latest = useRef({ state, shot, canPlay, running, onInput, onFire, marker });
   const aim = useRef<Aim>({ yaw: player?.yaw ?? 0, pitch: player?.pitch ?? 0 });
   const keys = useRef(new Set<string>());
   const pad = useRef({ id: null as number | null, forward: 0, strafe: 0 });
@@ -119,6 +171,7 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
   const mouseDrag = useRef<AimPointer | null>(null);
   const mouseMode = useRef<"off" | "locked" | "drag">("off");
   const requestingLock = useRef(false);
+  const heldFire = useRef<{ pointerId: number; interval: number } | null>(null);
 
   const publishInput = useCallback(() => {
     const input: BaintpallInput = { ...aim.current, forward: 0, strafe: 0 };
@@ -135,13 +188,20 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
     latest.current.onInput(input);
   }, []);
 
+  const stopHeldFire = useCallback((pointerId?: number) => {
+    if (!heldFire.current || (pointerId !== undefined && heldFire.current.pointerId !== pointerId)) return;
+    window.clearInterval(heldFire.current.interval);
+    heldFire.current = null;
+  }, []);
+
   const clearInput = useCallback(() => {
     keys.current.clear();
     pad.current = { id: null, forward: 0, strafe: 0 };
     touchAim.current = null;
     mouseDrag.current = null;
+    stopHeldFire();
     publishInput();
-  }, [publishInput]);
+  }, [publishInput, stopHeldFire]);
 
   const look = useCallback((dx: number, dy: number, sensitivity: number) => {
     if (!latest.current.canPlay) return;
@@ -154,6 +214,16 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
     if (latest.current.canPlay) latest.current.onFire({ ...aim.current });
   }, []);
 
+  const beginFire = useCallback((pointerId: number) => {
+    if (!latest.current.canPlay || heldFire.current) return;
+    fire();
+    const { automatic, cooldownMs } = latest.current.marker;
+    if (automatic) {
+      // Leave one frame for browser scheduling and transport jitter.
+      heldFire.current = { pointerId, interval: window.setInterval(fire, cooldownMs + FIRE_INTERVAL_MARGIN_MS) };
+    }
+  }, [fire]);
+
   const setMouseMode = useCallback((mode: typeof mouseMode.current) => {
     mouseMode.current = mode;
     if (root.current) root.current.dataset.mouseMode = mode;
@@ -161,7 +231,7 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
 
   useEffect(() => {
     const previous = latest.current;
-    latest.current = { state, shot, canPlay, running, onInput, onFire };
+    latest.current = { state, shot, canPlay, running, onInput, onFire, marker };
     if (canPlay && !previous.canPlay && player) {
       aim.current = { yaw: player.yaw, pitch: player.pitch };
       publishInput();
@@ -171,7 +241,7 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
       if (root.current && document.pointerLockElement === root.current) document.exitPointerLock();
       setMouseMode("off");
     }
-  }, [canPlay, clearInput, onFire, onInput, player, publishInput, running, setMouseMode, shot, state]);
+  }, [canPlay, clearInput, marker, onFire, onInput, player, publishInput, running, setMouseMode, shot, state]);
 
   useEffect(() => {
     const element = root.current;
@@ -187,29 +257,34 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
     }
 
     const scene = new THREE.Scene();
+    const diagonal = Math.hypot(map.width, map.depth);
     scene.background = new THREE.Color(0xe6edf1);
-    scene.fog = new THREE.Fog(0xe6edf1, 21, 46);
+    scene.fog = new THREE.Fog(0xe6edf1, Math.max(21, diagonal * 0.5), Math.max(46, diagonal + 3));
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8d969f, 2.2));
     const sun = new THREE.DirectionalLight(0xffffff, 1.4);
     sun.position.set(-7, 12, 5);
     scene.add(sun);
-    buildArena(scene);
+    buildArena(scene, map);
 
-    const camera = new THREE.PerspectiveCamera(65, 1, 0.035, 55);
+    const camera = new THREE.PerspectiveCamera(65, 1, 0.035, Math.max(55, diagonal + 6));
     const avatars = new Map<string, ReturnType<typeof makeAvatar>>();
-    const trace = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+    const tracePositions = new THREE.BufferAttribute(new Float32Array(MAX_SHOT_TRAILS * 6), 3);
+    const trace = new THREE.LineSegments(
+      new THREE.BufferGeometry().setAttribute("position", tracePositions),
       new THREE.LineBasicMaterial({ color: 0xf36c44 }),
     );
     trace.visible = false;
     trace.frustumCulled = false;
     scene.add(trace);
-    const paint = new THREE.Mesh(
+    const paint = new THREE.InstancedMesh(
       new THREE.SphereGeometry(0.13, 8, 6),
       new THREE.MeshBasicMaterial({ color: 0xf36c44 }),
+      MAX_SHOT_TRAILS,
     );
     paint.visible = false;
+    paint.frustumCulled = false;
     scene.add(paint);
+    const impact = new THREE.Object3D();
 
     const resize = () => {
       const { clientWidth, clientHeight } = container;
@@ -292,13 +367,20 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
       if (shot && shot !== renderedShot) {
         renderedShot = shot;
         shotAt = now;
-        const { from, to } = shot;
-        const positions = trace.geometry.getAttribute("position");
-        positions.setXYZ(0, from.x, from.y, from.z);
-        positions.setXYZ(1, to.x, to.y, to.z);
-        positions.needsUpdate = true;
-        paint.position.set(to.x, to.y, to.z);
-        paint.scale.setScalar(shot.hit ? 1.65 : 0.68);
+        const { from } = shot;
+        const trails = [shot, ...(shot.trails ?? [])].slice(0, MAX_SHOT_TRAILS);
+        for (const [index, { to, hit }] of trails.entries()) {
+          tracePositions.setXYZ(index * 2, from.x, from.y, from.z);
+          tracePositions.setXYZ(index * 2 + 1, to.x, to.y, to.z);
+          impact.position.set(to.x, to.y, to.z);
+          impact.scale.setScalar(hit ? 1.65 : 0.68);
+          impact.updateMatrix();
+          paint.setMatrixAt(index, impact.matrix);
+        }
+        tracePositions.needsUpdate = true;
+        trace.geometry.setDrawRange(0, trails.length * 2);
+        paint.count = trails.length;
+        paint.instanceMatrix.needsUpdate = true;
       }
       trace.visible = now - shotAt < 95;
       paint.visible = now - shotAt < 225;
@@ -313,10 +395,11 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
       renderer.domElement.removeEventListener("webglcontextlost", unavailable);
       renderer.domElement.removeEventListener("webglcontextrestored", ready);
       renderer.domElement.remove();
+      paint.dispose();
       disposeScene(scene);
       renderer.dispose();
     };
-  }, [clearInput, playerId, setMouseMode]);
+  }, [clearInput, map, playerId, setMouseMode]);
 
   useEffect(() => {
     const element = root.current;
@@ -362,7 +445,11 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
     }
 
     function handleMouseDown(event: PointerEvent) {
-      if (document.pointerLockElement === element && event.pointerType === "mouse" && event.button === 0) fire();
+      if (document.pointerLockElement === element && event.pointerType === "mouse" && event.button === 0) beginFire(event.pointerId);
+    }
+
+    function handlePointerRelease(event: PointerEvent) {
+      stopHeldFire(event.pointerId);
     }
 
     function handleVisibility() {
@@ -373,6 +460,8 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
     document.addEventListener("pointerlockerror", handleLockError);
     document.addEventListener("mousemove", handleMouseMove);
     document.addEventListener("pointerdown", handleMouseDown);
+    document.addEventListener("pointerup", handlePointerRelease);
+    document.addEventListener("pointercancel", handlePointerRelease);
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
@@ -383,6 +472,8 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
       document.removeEventListener("pointerlockerror", handleLockError);
       document.removeEventListener("mousemove", handleMouseMove);
       document.removeEventListener("pointerdown", handleMouseDown);
+      document.removeEventListener("pointerup", handlePointerRelease);
+      document.removeEventListener("pointercancel", handlePointerRelease);
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
@@ -391,7 +482,7 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
       if (document.pointerLockElement === element) document.exitPointerLock();
       clearInput();
     };
-  }, [clearInput, fire, look, publishInput, setMouseMode]);
+  }, [beginFire, clearInput, look, publishInput, setMouseMode, stopHeldFire]);
 
   function enableMouse() {
     const element = root.current;
@@ -444,7 +535,7 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
     if (!canPlay || touchAim.current || event.button !== 0) return;
     touchAim.current = { id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0 };
     capturePointer(event.currentTarget, event.pointerId);
-    if (shoot) fire();
+    if (shoot) beginFire(event.pointerId);
   }
 
   function moveAimPointer(event: ReactPointerEvent<HTMLElement>, pointer: AimPointer | null, sensitivity: number) {
@@ -458,20 +549,24 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
   }
 
   function releaseTouchAim(event: ReactPointerEvent<HTMLElement>) {
-    if (touchAim.current?.id === event.pointerId) touchAim.current = null;
+    if (touchAim.current?.id !== event.pointerId) return;
+    touchAim.current = null;
+    stopHeldFire(event.pointerId);
   }
 
   function beginMouseDrag(event: ReactPointerEvent<HTMLDivElement>) {
     if (!canPlay || mouseMode.current !== "drag" || event.pointerType !== "mouse" || event.button !== 0) return;
     mouseDrag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0 };
     capturePointer(event.currentTarget, event.pointerId);
+    if (marker.automatic) beginFire(event.pointerId);
   }
 
   function releaseMouseDrag(event: ReactPointerEvent<HTMLDivElement>) {
     if (mouseDrag.current?.id !== event.pointerId) return;
     const click = event.type === "pointerup" && mouseDrag.current.distance < 5;
     mouseDrag.current = null;
-    if (click) fire();
+    stopHeldFire(event.pointerId);
+    if (click && !marker.automatic) fire();
   }
 
   return (
@@ -493,6 +588,7 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
         onLostPointerCapture={releaseMouseDrag}
       />
       <div className="baintpall-reticle" aria-hidden="true" />
+      {player && <Minimap map={map} mapId={mapId} state={state} player={player} />}
       <div className="baintpall-graphics-error" role="status">
         Die 3D-Ansicht benötigt WebGL 2. Öffne Baintpall in einem Browser mit verfügbarer Grafikbeschleunigung.
       </div>

@@ -261,7 +261,8 @@
 }
 
 .baintpall-room-heading,
-.baintpall-room-details {
+.baintpall-room-details,
+.baintpall-room-map {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -282,6 +283,108 @@
 
 .baintpall-room-count {
   font-variant-numeric: tabular-nums;
+}
+
+.baintpall-room-map {
+  padding: 9px 12px;
+  border: 1px solid var(--bp-line);
+  border-radius: 9px;
+  background: #191f29;
+  font-size: .87rem;
+}
+
+.baintpall-room-map strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.baintpall-room-map svg {
+  width: 17px;
+  height: 17px;
+  color: var(--bp-orange);
+}
+
+.baintpall-room-map > span,
+.baintpall-map-picker p,
+.baintpall-marker-option small {
+  color: var(--bp-muted);
+  font-size: .8rem;
+}
+
+.baintpall-map-picker {
+  display: grid;
+  gap: 6px;
+}
+
+.baintpall-map-picker p {
+  margin: 0;
+}
+
+.baintpall-markers {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.baintpall-markers legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: .9rem;
+  font-weight: 750;
+}
+
+.baintpall-markers:disabled {
+  opacity: .65;
+}
+
+.baintpall-marker-list {
+  display: grid;
+  gap: 6px;
+}
+
+.baintpall-panel .baintpall-marker-option {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 7px 9px;
+  border: 1px solid var(--bp-line);
+  border-radius: 8px;
+  background: #191f29;
+  cursor: pointer;
+}
+
+.baintpall-panel .baintpall-marker-option[data-selected="true"] {
+  border-color: var(--bp-orange);
+  background: #3a2e34;
+}
+
+.baintpall-panel .baintpall-marker-option input {
+  appearance: auto;
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--bp-orange);
+}
+
+.baintpall-marker-option > span {
+  display: grid;
+  gap: 2px;
+}
+
+.baintpall-marker-option small {
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+@media (min-width: 480px) {
+  .baintpall-marker-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .baintpall-invite {
@@ -384,7 +487,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .baintpall-settings :is(h3, p, button) {
+  .baintpall-settings :is(h3, p, button, .baintpall-map-picker) {
     grid-column: 1 / -1;
   }
 }

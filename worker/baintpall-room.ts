@@ -1,9 +1,10 @@
 import {
-  BAINTPALL_ARENA, BAINTPALL_EYE_HEIGHT,
+  BAINTPALL_DEFAULT_MAP_ID, BAINTPALL_DEFAULT_MARKER_ID, BAINTPALL_EYE_HEIGHT, BAINTPALL_MAPS, BAINTPALL_MARKERS,
   BAINTPALL_MAX_NAME_LENGTH, BAINTPALL_MAX_PITCH, BAINTPALL_MAX_PLAYERS, BAINTPALL_MAX_TARGET,
   BAINTPALL_MIN_TARGET, BAINTPALL_MOVE_SPEED, BAINTPALL_PLAYER_HEIGHT,
   BAINTPALL_PLAYER_RADIUS, automaticBaintpallTarget,
-  type BaintpallAim, type BaintpallInput, type BaintpallLobbySummary, type BaintpallMode, type BaintpallPlayer,
+  type BaintpallAim, type BaintpallInput, type BaintpallLobbySummary, type BaintpallMapId, type BaintpallMarkerId,
+  type BaintpallMode, type BaintpallPlayer,
   type BaintpallServerMessage, type BaintpallSession, type BaintpallShot,
   type BaintpallState, type BaintpallTeam,
 } from "../lib/baintpall";
@@ -35,6 +36,7 @@ type Room = Omit<BaintpallState, "players"> & { seats: Seat[]; discoverable?: bo
 type LobbyPublication = { code: string; lobby: BaintpallLobbySummary | null };
 type Point = BaintpallShot["from"];
 type Box = { min: Point; max: Point };
+type ArenaCollision = { boundary: Box; cover: Box[] };
 
 const ROOM_PATH = "/api/baintpall/rooms";
 const DIRECTORY_PATH = "/baintpall-lobby-directory";
@@ -48,18 +50,23 @@ const SEAT_RESERVATION_MS = 20_000;
 const AUTH_TIMEOUT_MS = 10_000;
 const INPUT_TIMEOUT_MS = 350;
 const TICK_MS = 50;
-const FIRE_COOLDOWN_MS = 650;
 const RESPAWN_MS = 2000;
-const HALF_WIDTH = BAINTPALL_ARENA.width / 2;
-const HALF_DEPTH = BAINTPALL_ARENA.depth / 2;
-const ARENA_BOX: Box = {
-  min: { x: -HALF_WIDTH, y: 0, z: -HALF_DEPTH },
-  max: { x: HALF_WIDTH, y: BAINTPALL_ARENA.wallHeight, z: HALF_DEPTH },
-};
-const COVER_BOXES: Box[] = BAINTPALL_ARENA.cover.map(({ x, z, width, depth, height }) => ({
-  min: { x: x - width / 2, y: 0, z: z - depth / 2 },
-  max: { x: x + width / 2, y: height, z: z + depth / 2 },
-}));
+
+const ARENA_COLLISION = Object.fromEntries(Object.entries(BAINTPALL_MAPS).map(([id, map]) => {
+  const halfWidth = map.width / 2;
+  const halfDepth = map.depth / 2;
+  const geometry: ArenaCollision = {
+    boundary: {
+      min: { x: -halfWidth, y: 0, z: -halfDepth },
+      max: { x: halfWidth, y: map.wallHeight, z: halfDepth },
+    },
+    cover: map.cover.map(({ x, z, width, depth, height }) => ({
+      min: { x: x - width / 2, y: 0, z: z - depth / 2 },
+      max: { x: x + width / 2, y: height, z: z + depth / 2 },
+    })),
+  };
+  return [id, geometry];
+})) as Record<BaintpallMapId, ArenaCollision>;
 
 const failure = (error: string, status: number) =>
   Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
@@ -68,6 +75,8 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const isMode = (value: unknown): value is BaintpallMode => value === "ffa" || value === "teams";
 const isTeam = (value: unknown): value is BaintpallTeam => value === "orange" || value === "blue";
+const isMapId = (value: unknown): value is BaintpallMapId => typeof value === "string" && Object.hasOwn(BAINTPALL_MAPS, value);
+const isMarkerId = (value: unknown): value is BaintpallMarkerId => typeof value === "string" && Object.hasOwn(BAINTPALL_MARKERS, value);
 const isTarget = (value: unknown): value is number => isNumber(value) && Number.isInteger(value) &&
   value >= BAINTPALL_MIN_TARGET && value <= BAINTPALL_MAX_TARGET;
 const emptyTeamScores = () => ({ orange: 0, blue: 0 });
@@ -111,7 +120,8 @@ function directoryRequest(binding: BaintpallRoomNamespace, publication?: LobbyPu
 }
 
 function resetSpawn(room: Room, seat: Seat, respawning = false) {
-  const spawns = room.mode === "teams" && seat.player.team ? BAINTPALL_ARENA.teamSpawns[seat.player.team] : BAINTPALL_ARENA.spawns;
+  const map = BAINTPALL_MAPS[room.mapId];
+  const spawns = room.mode === "teams" && seat.player.team ? map.teamSpawns[seat.player.team] : map.spawns;
   let spawn = spawns[seat.spawnIndex ?? room.seats.indexOf(seat)] ?? spawns[0];
   if (respawning) {
     const available = ({ x, z }: { x: number; z: number }) => room.seats.every((other) => {
@@ -126,11 +136,14 @@ function resetSpawn(room: Room, seat: Seat, respawning = false) {
   clearMovement(seat);
 }
 
-function makeSeat(name: string, waiting = false): Seat {
+function makeSeat(name: string, mapId: BaintpallMapId, waiting = false): Seat {
   const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
-  const spawn = BAINTPALL_ARENA.spawns[0];
+  const spawn = BAINTPALL_MAPS[mapId].spawns[0];
   return {
-    player: { id: crypto.randomUUID(), name, ...spawn, pitch: 0, score: 0, alive: !waiting, connected: false, respawnAt: null, team: null, waiting },
+    player: {
+      id: crypto.randomUUID(), name, ...spawn, pitch: 0, score: 0, alive: !waiting, connected: false,
+      respawnAt: null, team: null, waiting, markerId: BAINTPALL_DEFAULT_MARKER_ID,
+    },
     token,
     reservedUntil: Date.now() + SEAT_RESERVATION_MS,
     input: { yaw: spawn.yaw, pitch: 0, forward: 0, strafe: 0 },
@@ -164,24 +177,25 @@ function hasConnectedOpponents(room: Room) {
   return canPlayRound(room.mode, room.seats.filter(({ player }) => player.connected && !player.waiting));
 }
 
-function clearPath(x: number, z: number): boolean {
-  return COVER_BOXES.every(({ min, max }) => {
+function clearPath(cover: Box[], x: number, z: number): boolean {
+  return cover.every(({ min, max }) => {
     const nearestX = clamp(x, min.x, max.x);
     const nearestZ = clamp(z, min.z, max.z);
     return (x - nearestX) ** 2 + (z - nearestZ) ** 2 >= BAINTPALL_PLAYER_RADIUS ** 2;
   });
 }
 
-function advancePlayer(seat: Seat, delta: number) {
+function advancePlayer(seat: Seat, delta: number, geometry: ArenaCollision) {
   const { forward, strafe, yaw } = seat.input;
   const distance = BAINTPALL_MOVE_SPEED * delta / Math.max(1, Math.hypot(forward, strafe));
   const player = seat.player;
+  const { min, max } = geometry.boundary;
   const x = clamp(player.x + (strafe * Math.cos(yaw) - forward * Math.sin(yaw)) * distance,
-    -HALF_WIDTH + BAINTPALL_PLAYER_RADIUS, HALF_WIDTH - BAINTPALL_PLAYER_RADIUS);
-  if (clearPath(x, player.z)) player.x = x;
+    min.x + BAINTPALL_PLAYER_RADIUS, max.x - BAINTPALL_PLAYER_RADIUS);
+  if (clearPath(geometry.cover, x, player.z)) player.x = x;
   const z = clamp(player.z - (forward * Math.cos(yaw) + strafe * Math.sin(yaw)) * distance,
-    -HALF_DEPTH + BAINTPALL_PLAYER_RADIUS, HALF_DEPTH - BAINTPALL_PLAYER_RADIUS);
-  if (clearPath(player.x, z)) player.z = z;
+    min.z + BAINTPALL_PLAYER_RADIUS, max.z - BAINTPALL_PLAYER_RADIUS);
+  if (clearPath(geometry.cover, player.x, z)) player.z = z;
 }
 
 function boxDistance(origin: Point, ray: Point, box: Box): number {
@@ -202,11 +216,20 @@ function boxDistance(origin: Point, ray: Point, box: Box): number {
 }
 
 function traceShot(room: Room, seat: Seat): BaintpallShot {
-  const { x, z, yaw, pitch } = seat.player;
+  const { x, z, yaw, pitch, markerId } = seat.player;
   const from = { x, y: BAINTPALL_EYE_HEIGHT, z };
+  const marker = BAINTPALL_MARKERS[markerId];
+  const [center, ...trails] = marker.rays.map(({ yawOffset, pitchOffset }) => traceRay(
+    room, seat, from, yaw + yawOffset, clamp(pitch + pitchOffset, -BAINTPALL_MAX_PITCH, BAINTPALL_MAX_PITCH), marker.range,
+  ));
+  return { from, ...center, markerId, ...(trails.length > 0 ? { trails } : {}) };
+}
+
+function traceRay(room: Room, seat: Seat, from: Point, yaw: number, pitch: number, range: number) {
   const ray = { x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
-  let distance = Math.min(40, boxDistance(from, ray, ARENA_BOX));
-  for (const box of COVER_BOXES) distance = Math.min(distance, boxDistance(from, ray, box));
+  const geometry = ARENA_COLLISION[room.mapId];
+  let distance = Math.min(range, boxDistance(from, ray, geometry.boundary));
+  for (const box of geometry.cover) distance = Math.min(distance, boxDistance(from, ray, box));
   let hit: string | null = null;
   for (const target of room.seats) {
     const other = target.player;
@@ -221,7 +244,7 @@ function traceShot(room: Room, seat: Seat): BaintpallShot {
       hit = room.mode === "teams" && other.team === seat.player.team ? null : other.id;
     }
   }
-  return { from, to: { x: from.x + ray.x * distance, y: from.y + ray.y * distance, z: from.z + ray.z * distance }, hit };
+  return { to: { x: from.x + ray.x * distance, y: from.y + ray.y * distance, z: from.z + ray.z * distance }, hit };
 }
 
 export class BaintpallRoom {
@@ -243,6 +266,7 @@ export class BaintpallRoom {
       this.room = saved ?? null;
       if (!saved) return;
       saved.mode ??= "ffa";
+      if (!isMapId(saved.mapId)) saved.mapId = BAINTPALL_DEFAULT_MAP_ID;
       if (saved.manualTarget === undefined) saved.manualTarget = saved.target;
       saved.teamScores ??= emptyTeamScores();
       saved.winnerTeam ??= null;
@@ -250,6 +274,7 @@ export class BaintpallRoom {
       for (const seat of saved.seats) {
         seat.player.team ??= null;
         seat.player.waiting ??= false;
+        if (!isMarkerId(seat.player.markerId)) seat.player.markerId = BAINTPALL_DEFAULT_MARKER_ID;
         if (seat.player.connected) seat.reservedUntil = Date.now() + SEAT_RESERVATION_MS;
         seat.player.connected = false;
         clearMovement(seat);
@@ -270,7 +295,7 @@ export class BaintpallRoom {
       return this.upgrade();
     }
 
-    let data: { name?: unknown; target?: unknown; mode?: unknown; discoverable?: unknown } | null;
+    let data: { name?: unknown; target?: unknown; mode?: unknown; discoverable?: unknown; mapId?: unknown } | null;
     try {
       const body = await request.text();
       if (body.length > 1024) return failure("Die Anfrage ist zu groß.", 413);
@@ -286,13 +311,15 @@ export class BaintpallRoom {
       }
       const mode = data?.mode ?? "ffa";
       if (!isMode(mode)) return failure("Wähle einen gültigen Spielmodus.", 400);
+      const mapId = data?.mapId === undefined ? BAINTPALL_DEFAULT_MAP_ID : data.mapId;
+      if (!isMapId(mapId)) return failure("Wähle eine gültige Karte.", 400);
       const manualTarget = data?.target ?? null;
       if (manualTarget !== null && !isTarget(manualTarget)) {
         return failure(`Wähle ein Punkteziel von ${BAINTPALL_MIN_TARGET} bis ${BAINTPALL_MAX_TARGET}.`, 400);
       }
-      const seat = makeSeat(name);
+      const seat = makeSeat(name, mapId);
       this.room = {
-        code, hostId: seat.player.id, phase: "lobby", mode, manualTarget,
+        code, hostId: seat.player.id, phase: "lobby", mode, manualTarget, mapId,
         target: manualTarget ?? automaticBaintpallTarget(mode, 1), winnerId: null, winnerName: null, winnerTeam: null,
         teamScores: emptyTeamScores(), seats: [seat], discoverable: data?.discoverable === true,
       };
@@ -305,7 +332,7 @@ export class BaintpallRoom {
     const room = this.room;
     if (!room || room.code !== code) return failure("Dieser Raum ist abgelaufen oder unbekannt.", 404);
     if (room.seats.length >= BAINTPALL_MAX_PLAYERS) return failure("Dieser Raum ist voll.", 409);
-    const seat = makeSeat(name, room.phase !== "lobby");
+    const seat = makeSeat(name, room.mapId, room.phase !== "lobby");
     room.seats.push(seat);
     if (room.phase === "lobby") {
       assignMissingTeams(room);
@@ -441,7 +468,7 @@ export class BaintpallRoom {
     if (!room) return;
     this.broadcast({ type: "snapshot", state: {
       code: room.code, hostId: room.hostId, phase: room.phase, target: room.target,
-      mode: room.mode, manualTarget: room.manualTarget, teamScores: room.teamScores,
+      mode: room.mode, manualTarget: room.manualTarget, mapId: room.mapId, teamScores: room.teamScores,
       winnerId: room.winnerId, winnerName: room.winnerName, winnerTeam: room.winnerTeam, players: room.seats.map(({ player }) => player),
     } });
   }
@@ -483,8 +510,14 @@ export class BaintpallRoom {
         this.send(socket, { type: "error", message: "Wähle einen gültigen Spielmodus und ein gültiges Punkteziel." });
         return;
       }
+      const mapId = message.mapId === undefined ? room.mapId : message.mapId;
+      if (!isMapId(mapId)) {
+        this.send(socket, { type: "error", message: "Wähle eine gültige Karte." });
+        return;
+      }
       room.mode = message.mode;
       room.manualTarget = message.manualTarget;
+      room.mapId = mapId;
       assignMissingTeams(room);
       updateTarget(room);
       this.checkpoint();
@@ -495,6 +528,17 @@ export class BaintpallRoom {
     if (message.type === "team") {
       if (room.phase !== "lobby" || room.mode !== "teams" || !isTeam(message.team) || seat.player.team === message.team) return;
       seat.player.team = message.team;
+      this.checkpoint();
+      this.snapshot();
+      return;
+    }
+    if (message.type === "marker") {
+      if (room.phase !== "lobby" || seat.player.markerId === message.markerId) return;
+      if (!isMarkerId(message.markerId)) {
+        this.send(socket, { type: "error", message: "Wähle einen gültigen Farbmarkierer." });
+        return;
+      }
+      seat.player.markerId = message.markerId;
       this.checkpoint();
       this.snapshot();
       return;
@@ -598,27 +642,35 @@ export class BaintpallRoom {
   private fire(room: Room, seat: Seat, aim: BaintpallAim) {
     const now = Date.now();
     if (now < seat.fireAt) return;
-    seat.fireAt = now + FIRE_COOLDOWN_MS;
+    seat.fireAt = now + BAINTPALL_MARKERS[seat.player.markerId].cooldownMs;
     Object.assign(seat.player, aim);
     const shot = traceShot(room, seat);
-    this.broadcast({ type: "shot", ...shot });
-    const target = room.seats.find(entry => entry.player.id === shot.hit);
-    if (!target) return;
-
-    target.player.alive = false;
-    target.player.respawnAt = now + RESPAWN_MS;
-    clearMovement(target);
-    seat.player.score++;
     const team = room.mode === "teams" ? seat.player.team : null;
-    const score = team ? ++room.teamScores[team] : seat.player.score;
-    if (score >= room.target) {
-      room.winnerId = team ? null : seat.player.id;
-      room.winnerName = team ? null : seat.player.name;
-      room.winnerTeam = team;
-      room.phase = "finished";
-      target.player.respawnAt = null;
-      this.schedule();
+    let scored = false;
+    for (const trace of [shot, ...(shot.trails ?? [])]) {
+      if (!trace.hit) continue;
+      const target = room.seats.find(entry => entry.player.id === trace.hit);
+      if (!target?.player.alive || room.phase === "finished") {
+        trace.hit = null;
+        continue;
+      }
+      target.player.alive = false;
+      target.player.respawnAt = now + RESPAWN_MS;
+      clearMovement(target);
+      seat.player.score++;
+      const score = team ? ++room.teamScores[team] : seat.player.score;
+      scored = true;
+      if (score >= room.target) {
+        room.winnerId = team ? null : seat.player.id;
+        room.winnerName = team ? null : seat.player.name;
+        room.winnerTeam = team;
+        room.phase = "finished";
+        target.player.respawnAt = null;
+      }
     }
+    this.broadcast({ type: "shot", ...shot });
+    if (!scored) return;
+    if (room.phase === "finished") this.schedule();
     this.checkpoint();
     this.snapshot();
   }
@@ -662,11 +714,12 @@ export class BaintpallRoom {
     if (room?.phase === "playing" && hasConnectedOpponents(room)) {
       const delta = clamp((now - this.previousTick) / 1000, 0, 0.08);
       this.previousTick = now;
+      const geometry = ARENA_COLLISION[room.mapId];
       room.seats.forEach((seat) => {
         const player = seat.player;
         if (!player.connected || player.waiting) return;
         if (player.respawnAt !== null && now >= player.respawnAt) resetSpawn(room, seat, true);
-        if (player.alive && now - seat.inputAt < INPUT_TIMEOUT_MS) advancePlayer(seat, delta);
+        if (player.alive && now - seat.inputAt < INPUT_TIMEOUT_MS) advancePlayer(seat, delta, geometry);
       });
       this.snapshot();
     }

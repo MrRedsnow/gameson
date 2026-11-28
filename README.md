@@ -38,6 +38,11 @@ assigns newcomers to the smaller team. Players can switch their own team in
 the lobby, including for uneven matches. Once a round starts, the roster and
 settings are fixed for the round. Guests can wait in the room for the next round.
 
+Kistenhof and Gänge suit 2–4 players. Lagerhalle and Doppelhof offer more space
+and routes for 4–8. Players choose Einzelschuss, Schnellfeuer or Streu in the
+lobby. Schnellfeuer keeps firing while the fire control is held. The minimap
+shows the arena, your position and your teammates in team mode.
+
 ### CORE BALL
 
 Tap to attach a ball to a rotating circle without touching an existing ball.
@@ -271,8 +276,9 @@ development URL.
 
 With the development server running and Playwright's Chromium installed, run
 `node tests/baintpall-browser.mjs`. The check covers lobby discovery, a live
-desktop and touch duel, and team selection in a four-player lobby. Pass a local
-URL as the first argument to use a different port.
+desktop and touch duel, and a four-player lobby with map and marker selection,
+minimap visibility and held rapid fire. Pass a local URL as the first argument
+to use a different port.
 
 ### Live Catan browser demo
 

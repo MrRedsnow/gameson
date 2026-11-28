@@ -25,6 +25,63 @@
   height: 100%;
 }
 
+.baintpall-minimap {
+  position: absolute;
+  z-index: 2;
+  top: 0.75rem;
+  left: max(0.75rem, env(safe-area-inset-left));
+  box-sizing: content-box;
+  width: clamp(4.75rem, 13vw, 8rem);
+  border: 2px solid #c6cfd6;
+  border-radius: 0.2rem;
+  background: #27323bef;
+  box-shadow: 0 2px 8px #12181d45;
+  pointer-events: none;
+}
+
+.baintpall-minimap-cover {
+  position: absolute;
+  background: #8c99a3;
+}
+
+.baintpall-minimap-marker {
+  position: absolute;
+  display: block;
+  width: 0.36rem;
+  height: 0.36rem;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 1px #192027;
+  transform: translate(-50%, -50%);
+}
+
+.baintpall-minimap-marker[data-marker="own"] {
+  color: #fffaf3;
+}
+
+.baintpall-minimap-heading {
+  position: absolute;
+  inset: -0.31rem;
+}
+
+.baintpall-minimap-heading::before {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 0.37rem;
+  height: 0.28rem;
+  background: currentColor;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  transform: translateX(-50%);
+  content: "";
+}
+
+@media (max-height: 480px) {
+  .baintpall-minimap {
+    width: clamp(3.25rem, 18dvh, 5rem);
+  }
+}
+
 .baintpall-reticle {
   position: absolute;
   top: 50%;

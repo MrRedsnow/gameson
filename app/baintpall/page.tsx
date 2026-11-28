@@ -1,9 +1,13 @@
 "use client";
 
-import { Suspense, lazy, type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Copy, Crosshair, Link2, LogOut, Trophy, Users } from "lucide-react";
+import { Suspense, lazy, type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, Copy, Crosshair, Link2, LogOut, Map, Trophy, Users } from "lucide-react";
 import { GameBackLink } from "@/components/game-entry";
 import {
+  BAINTPALL_DEFAULT_MAP_ID,
+  BAINTPALL_DEFAULT_MARKER_ID,
+  BAINTPALL_MAPS,
+  BAINTPALL_MARKERS,
   BAINTPALL_MAX_NAME_LENGTH,
   BAINTPALL_MAX_PLAYERS,
   BAINTPALL_MAX_TARGET,
@@ -15,6 +19,8 @@ import {
   type BaintpallClientMessage,
   type BaintpallInput,
   type BaintpallLobbySummary,
+  type BaintpallMapId,
+  type BaintpallMarkerId,
   type BaintpallMode,
   type BaintpallPlayer,
   type BaintpallServerMessage,
@@ -33,6 +39,7 @@ const LOBBY_REFRESH_MS = 5000;
 const LOBBY_REQUEST_TIMEOUT_MS = 8000;
 const TEAMS: BaintpallTeam[] = ["orange", "blue"];
 const MODES = { ffa: "Alle gegen alle", teams: "Zwei Teams" } as const;
+const MARKER_IDS = Object.keys(BAINTPALL_MARKERS) as BaintpallMarkerId[];
 
 function roomCode(input: string) {
   return input.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, ROOM_CODE_LENGTH);
@@ -61,10 +68,19 @@ function invitationPath(code: string) {
   return `/baintpall?code=${encodeURIComponent(code)}`;
 }
 
+function mapIdFromValue(value: FormDataEntryValue | null): BaintpallMapId {
+  return typeof value === "string" && Object.hasOwn(BAINTPALL_MAPS, value)
+    ? value as BaintpallMapId : BAINTPALL_DEFAULT_MAP_ID;
+}
+
 function readRoomSettings(form: FormData) {
   const target = form.get("target");
   const mode: BaintpallMode = form.get("mode") === "teams" ? "teams" : "ffa";
-  return { mode, manualTarget: typeof target === "string" && target !== "" ? Number(target) : null };
+  return {
+    mode,
+    mapId: mapIdFromValue(form.get("mapId")),
+    manualTarget: typeof target === "string" && target !== "" ? Number(target) : null,
+  };
 }
 
 function hasConnectedOpponent(state: BaintpallState, own: BaintpallPlayer) {
@@ -218,13 +234,14 @@ export default function BaintpallPage() {
     setBusy(true);
     try {
       const url = joining ? `${ROOM_ENDPOINT}/${requestedCode}/join` : ROOM_ENDPOINT;
-      const { mode, manualTarget } = readRoomSettings(form);
+      const { mode, mapId, manualTarget } = readRoomSettings(form);
       const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(joining ? { name } : {
           name,
           mode,
+          mapId,
           target: manualTarget,
           discoverable: form.has("discoverable"),
         }),
@@ -270,12 +287,14 @@ export default function BaintpallPage() {
   };
 
   const own = state?.players.find((player) => player.id === session?.playerId);
+  const mapId = state?.mapId ?? BAINTPALL_DEFAULT_MAP_ID;
+  const map = BAINTPALL_MAPS[mapId];
   if (session && state?.phase === "playing" && own && !own.waiting) {
     const canPlay = hasConnectedOpponent(state, own);
     return <main className="baintpall-match">
       <header className="baintpall-match-header">
         <div className="baintpall-match-caption">
-          <strong className="baintpall-match-title">Baintpall</strong>
+          <strong className="baintpall-match-title">{map.name}</strong>
           <span>Ziel {state.target}</span>
         </div>
         <Scoreboard state={state} playerId={session.playerId} compact />
@@ -321,7 +340,7 @@ export default function BaintpallPage() {
         <form className="baintpall-panel" aria-label="Raum erstellen" onSubmit={(event) => void enterRoom(event, false)}>
           <h2>Raum erstellen</h2>
           <label>Name<input name="name" autoComplete="nickname" maxLength={BAINTPALL_MAX_NAME_LENGTH} required /></label>
-          <RoomSettingsFields mode="ffa" manualTarget={null} />
+          <RoomSettingsFields mode="ffa" mapId={BAINTPALL_DEFAULT_MAP_ID} manualTarget={null} />
           <label className="baintpall-visibility"><input name="discoverable" type="checkbox" defaultChecked />In der Lobby-Liste anzeigen</label>
           <button className="baintpall-primary" type="submit" disabled={busy}>Raum erstellen<ArrowRight aria-hidden="true" /></button>
         </form>
@@ -359,12 +378,20 @@ export default function BaintpallPage() {
               <strong>{MODES[state.mode]}</strong>
               <span>Punkteziel: {state.target} ({state.manualTarget === null ? "automatisch" : "fest"})</span>
             </p>
+            <div className="baintpall-room-map" data-testid="baintpall-lobby-map" data-map-id={mapId}>
+              <strong><Map aria-hidden="true" />{map.name}</strong>
+              <span>{map.recommendedPlayers.join("–")} Personen empfohlen</span>
+            </div>
+            {lobby && own && <MarkerPicker selected={own.markerId ?? BAINTPALL_DEFAULT_MARKER_ID} disabled={!connected} onSelect={(markerId) => {
+              setError("");
+              send({ type: "marker", markerId });
+            }} />}
             <LobbyRoster state={state} playerId={session.playerId} disabled={!connected || !lobby} onTeam={(team) => {
               setError("");
               send({ type: "team", team });
             }} />
             {isHost && lobby && <form
-              key={`${state.mode}:${state.manualTarget}`}
+              key={`${state.mode}:${state.manualTarget}:${mapId}`}
               className="baintpall-settings"
               aria-label="Lobby-Einstellungen"
               onSubmit={(event) => {
@@ -374,7 +401,7 @@ export default function BaintpallPage() {
               }}
             >
               <h3>Lobby-Einstellungen</h3>
-              <RoomSettingsFields mode={state.mode} manualTarget={state.manualTarget} disabled={!connected} />
+              <RoomSettingsFields mode={state.mode} mapId={mapId} manualTarget={state.manualTarget} disabled={!connected} />
               <button className="baintpall-secondary" type="submit" disabled={!connected}>Einstellungen übernehmen</button>
             </form>}
           </>}
@@ -391,8 +418,9 @@ export default function BaintpallPage() {
   </main>;
 }
 
-function RoomSettingsFields({ mode, manualTarget, disabled = false }: {
+function RoomSettingsFields({ mode, mapId, manualTarget, disabled = false }: {
   mode: BaintpallMode;
+  mapId: BaintpallMapId;
   manualTarget: number | null;
   disabled?: boolean;
 }) {
@@ -403,7 +431,47 @@ function RoomSettingsFields({ mode, manualTarget, disabled = false }: {
     </select></label>
     <label>Punkteziel<input name="target" type="number" inputMode="numeric" min={BAINTPALL_MIN_TARGET} max={BAINTPALL_MAX_TARGET} defaultValue={manualTarget ?? ""} placeholder="Automatisch" disabled={disabled} /></label>
     <p className="baintpall-room-status">Lass das Punkteziel frei, damit es sich an Modus und Spielerzahl anpasst.</p>
+    <MapPicker initialMapId={mapId} disabled={disabled} />
   </>;
+}
+
+function MapPicker({ initialMapId, disabled }: { initialMapId: BaintpallMapId; disabled: boolean }) {
+  const [mapId, setMapId] = useState(initialMapId);
+  const selectId = useId();
+  const descriptionId = `${selectId}-description`;
+
+  return <div className="baintpall-map-picker">
+    <label htmlFor={selectId}>Karte</label>
+    <select id={selectId} name="mapId" value={mapId} aria-describedby={descriptionId} disabled={disabled} onChange={(event) => setMapId(mapIdFromValue(event.target.value))}>
+      {Object.entries(BAINTPALL_MAPS).map(([id, map]) => <option key={id} value={id}>
+        {map.name} · {map.recommendedPlayers.join("–")} empfohlen
+      </option>)}
+    </select>
+    <p id={descriptionId}>{BAINTPALL_MAPS[mapId].description}</p>
+  </div>;
+}
+
+function MarkerPicker({ selected, disabled, onSelect }: {
+  selected: BaintpallMarkerId;
+  disabled: boolean;
+  onSelect: (markerId: BaintpallMarkerId) => void;
+}) {
+  const descriptionPrefix = useId();
+
+  return <fieldset className="baintpall-markers" disabled={disabled}>
+    <legend>Farbmarkierer</legend>
+    <div className="baintpall-marker-list">
+      {MARKER_IDS.map((markerId) => {
+        const marker = BAINTPALL_MARKERS[markerId];
+        const descriptionId = `${descriptionPrefix}-${markerId}`;
+        return <label className="baintpall-marker-option" key={markerId} data-selected={selected === markerId}>
+          <input type="radio" name="markerId" value={markerId} checked={selected === markerId}
+            aria-label={marker.name} aria-describedby={descriptionId} onChange={() => onSelect(markerId)} />
+          <span><strong>{marker.name}</strong><small id={descriptionId}>{marker.description}</small></span>
+        </label>;
+      })}
+    </div>
+  </fieldset>;
 }
 
 function teamName(team: BaintpallTeam) {
