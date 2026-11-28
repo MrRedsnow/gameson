@@ -216,15 +216,10 @@ test("sichtbare Catan-Partie mit echter Zufallskarte und hörbaren Sounds", asyn
     // Other players act in their own sessions with audio disabled.
     await reference.page.bringToFront();
     // The authoritative API can be ahead of a tab's WebSocket/React update.
-    // Consume the previous move while still muted, before unlocking audio.
     await expect(seat.page.locator(".catan-play")).toHaveAttribute("data-catan-sequence", String(game.sequence));
     await expect(reference.page.locator(".catan-play")).toHaveAttribute("data-catan-sequence", String(game.sequence));
     await reference.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await tab(reference.page, "Insel");
-    const enable = reference.page.getByRole("button", { name: "Soundeffekte einschalten", exact: true });
-    if (await enable.count()) await enable.click();
-    await expect(reference.page.getByRole("button", { name: "Soundeffekte ausschalten", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(() => reference.page.evaluate(() => window.__catanDemoAudio.decoded)).toBe(Object.keys(rules.CATAN_SOUND_FILES).length);
   }
 
   try {
@@ -250,7 +245,16 @@ test("sichtbare Catan-Partie mit echter Zufallskarte und hörbaren Sounds", asyn
     await host.page.bringToFront();
     await host.page.getByRole("button", { name: "Partie starten", exact: true }).click();
     reference = seats.find((seat) => seat.name === viewerName);
+    for (const seat of seats) {
+      const mute = button(seat.page, "Soundeffekte ausschalten");
+      await expect(mute).toHaveAttribute("aria-pressed", "true");
+      if (seat === reference) continue;
+      await mute.click();
+      await expect(button(seat.page, "Soundeffekte einschalten")).toHaveAttribute("aria-pressed", "false");
+    }
     await reference.page.bringToFront();
+    await reference.page.keyboard.press("Tab");
+    await expect.poll(() => reference.page.evaluate(() => window.__catanDemoAudio.decoded)).toBe(Object.keys(rules.CATAN_SOUND_FILES).length);
     const voteControls = host.page.getByRole("region", { name: "Eure Karte prüfen", exact: true });
     await expect(voteControls.getByRole("button", { name: "Akzeptieren", exact: true })).toBeVisible();
     await expect(voteControls.getByRole("button", { name: "Ablehnen", exact: true })).toBeVisible();

@@ -254,7 +254,12 @@ async function hookHarness(t, initial, options = {}) {
   const document = new HostNode(null, 9, "#document"); document.ownerDocument = document; document.hidden = false;
   document.createElement = (name) => new HostNode(document, 1, name.toUpperCase());
   document.documentElement = document.createElement("html"); document.body = document.createElement("body"); document.activeElement = document.body;
-  const window = { document, HTMLElement: HostNode, HTMLIFrameElement: class {} }; document.defaultView = window;
+  const storage = new Map();
+  const window = Object.assign(new EventTarget(), {
+    document, navigator: {}, HTMLElement: HostNode, HTMLIFrameElement: class {},
+    localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
+  });
+  document.defaultView = window;
   const globals = { document, window, IS_REACT_ACT_ENVIRONMENT: true,
     requestAnimationFrame(callback) { const id = ++nextFrame; frames.set(id, callback); return id; },
     cancelAnimationFrame(id) { frames.delete(id); },
@@ -274,14 +279,32 @@ async function hookHarness(t, initial, options = {}) {
   return { ...audio, document, frames, render, unmount,
     get current() { return current; },
     async toggle() { await act(async () => { await current.toggle(); await flush(); }); },
+    async gesture() { await act(async () => { document.listeners.get("pointerup")?.forEach((callback) => callback({ isTrusted: true })); await flush(); }); },
+    async remount(game) { await act(() => reactRoot.render(null)); await render(game); },
     async frame() { await act(async () => { const queued = [...frames.values()]; frames.clear(); queued.forEach((callback) => callback()); await flush(); }); },
     async hide() { await act(() => { document.hidden = true; document.listeners.get("visibilitychange").forEach((callback) => callback()); }); },
   };
 }
 
+test("sound is enabled by default and the first play gesture can also trigger a cue", async (t) => {
+  const env = await hookHarness(t, view(game()), { holdResume: true });
+  assert.equal(env.current.enabled, true);
+  assert.equal(env.contexts.length, 0);
+  await env.gesture();
+  await act(async () => { env.current.preview("wood"); await flush(); });
+  assert.equal(env.sources.length, 0);
+  await act(async () => { env.resume(); await flush(); });
+  assert.match(env.sources.at(-1).buffer.id, /resource-wood/);
+});
+
 test("the hook skips muted history and waits for the actual dice overlay before resource cues", async (t) => {
   const before = harvestGame(); const earned = apply(before, { type: "roll" });
   const env = await hookHarness(t, view(before));
+  await env.toggle();
+  await env.remount(view(before));
+  assert.equal(env.current.enabled, false);
+  await env.gesture();
+  assert.equal(env.contexts.length, 0);
   await env.render(view(earned)); await env.toggle();
   assert.equal(env.current.enabled, true);
   assert.equal(env.sources.length, 0, "Enabling sounds stays silent and never replays muted history.");
@@ -299,7 +322,7 @@ test("the hook skips muted history and waits for the actual dice overlay before 
 
 test("hidden documents and local handoffs stop both pending and active audio", async (t) => {
   const before = harvestGame(); const earned = apply(before, { type: "roll" });
-  const env = await hookHarness(t, view(before)); await env.toggle();
+  const env = await hookHarness(t, view(before)); await env.gesture();
   env.document.documentElement.classList.add("catan-dice-rolling"); await env.render(view(earned));
   assert.equal(env.frames.size, 1); await env.hide();
   assert.equal(env.frames.size, 0); assert.ok(env.sources.every((source) => source.disconnected));
@@ -311,20 +334,21 @@ test("hidden documents and local handoffs stop both pending and active audio", a
   assert.ok(env.sources.every((source) => source.disconnected), "Passing the device cancels the previous player's field preview.");
   await env.unmount(); assert.equal(env.contexts[0].closeCalls, 1);
   assert.equal(env.document.listeners.get("visibilitychange").size, 0);
+  assert.equal(env.document.listeners.get("pointerup").size, 0);
 });
 
 test("switching off during audio unlock cannot enable sound again when resume finishes", async (t) => {
   const env = await hookHarness(t, view(game()), { holdResume: true });
-  let unlocking;
-  await act(() => { unlocking = env.current.toggle(); });
+  await env.gesture();
+  await act(async () => { env.current.cue("ui_cancel"); await flush(); });
   await env.toggle(); assert.equal(env.current.enabled, false);
-  await act(async () => { env.resume(); await unlocking; await flush(); });
+  await act(async () => { env.resume(); await flush(); });
   assert.equal(env.current.enabled, false); assert.equal(env.sources.length, 0);
 });
 
 test("reconnection baselines and delayed older snapshots never replay already consumed gains", async (t) => {
   const before = harvestGame(); const earned = apply(before, { type: "roll" });
-  const env = await hookHarness(t, view(before)); await env.toggle();
+  const env = await hookHarness(t, view(before)); await env.gesture();
   const count = env.sources.length;
   await env.render(view(earned), 1); await env.render(view(before), 1); await env.render(view(earned), 1);
   assert.equal(env.sources.length, count);

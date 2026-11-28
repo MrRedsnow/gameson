@@ -44,11 +44,14 @@ export class CatanSoundPlayer {
   private generation = 0;
   private previewGeneration = 0;
   private closed = false;
+  private resuming: Promise<void> | null = null;
 
   constructor() {
     this.output.gain.value = .75;
     this.output.connect(this.context.destination);
   }
+
+  get running() { return this.context.state === "running"; }
 
   private load(id: CatanSoundId) {
     const cached = this.buffers.get(id);
@@ -63,21 +66,30 @@ export class CatanSoundPlayer {
 
   async resume() {
     if (this.closed) return;
-    await this.context.resume();
-    if (!this.closed) {
-      for (const id of Object.keys(CATAN_SOUND_FILES) as CatanSoundId[]) void this.load(id);
+    const resuming = this.context.resume();
+    this.resuming = resuming;
+    try {
+      await resuming;
+      if (!this.closed) {
+        for (const id of Object.keys(CATAN_SOUND_FILES) as CatanSoundId[]) void this.load(id);
+      }
+    } finally {
+      if (this.resuming === resuming) this.resuming = null;
     }
   }
 
   play(effects: readonly CatanSoundId[], channel: SoundChannel = "game") {
-    if (this.closed || this.context.state !== "running" || !effects.length) return Promise.resolve();
+    const running = this.running;
+    const resuming = running ? null : this.resuming;
+    if (this.closed || (!running && !resuming) || !effects.length) return Promise.resolve();
     const generation = this.generation;
     const previewGeneration = channel === "preview" ? ++this.previewGeneration : this.previewGeneration;
     if (channel === "preview") this.stopVoices("preview");
     const prepared = Promise.all(effects.map((id) => this.load(id)));
     const run = async () => {
       const buffers = await prepared;
-      if (this.closed || this.generation !== generation || this.context.state !== "running" ||
+      if (resuming) await resuming.catch(() => {});
+      if (this.closed || this.generation !== generation || !this.running ||
         (channel === "preview" && previewGeneration !== this.previewGeneration)) return;
       let at = channel === "game" ? Math.max(this.context.currentTime + .02, this.scheduledUntil) : this.context.currentTime + .01;
       for (const buffer of buffers) {
