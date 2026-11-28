@@ -44,6 +44,35 @@ async function visibleInViewport(locator, width, height) {
   const box = await locator.boundingBox();
   assert.ok(box.x >= -1 && box.y >= -1 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1, `Control clipped: ${JSON.stringify(box)} at ${width}×${height}`);
 }
+async function assertSlidingHighlight(page, reducedMotion) {
+  await page.emulateMedia({ reducedMotion });
+  const highlight = page.locator(".catan-nav-highlight");
+  for (const destination of ["uebersicht", "insel"]) {
+    const { start, middle, end, target } = await highlight.evaluate(async (element, id) => {
+      const button = element.parentElement.querySelector(`[data-catan-menu-trigger="${id}"]`);
+      const start = element.getBoundingClientRect().left;
+      button.click();
+      await new Promise(requestAnimationFrame);
+      const slide = element.getAnimations().find((animation) => animation.transitionProperty === "transform");
+      let middle = null;
+      if (slide) {
+        slide.pause();
+        slide.currentTime = slide.effect.getTiming().duration / 2;
+        middle = element.getBoundingClientRect().left;
+        slide.finish();
+      }
+      return { start, middle, end: element.getBoundingClientRect().toJSON(), target: button.getBoundingClientRect().toJSON() };
+    }, destination);
+    for (const edge of ["top", "right", "bottom", "left"]) {
+      assert.ok(Math.abs(end[edge] - target[edge]) < 1, `Highlight aligns with the selected tab at its ${edge} edge`);
+    }
+    if (reducedMotion === "reduce") {
+      assert.equal(middle, null, "Reduced motion switches the highlight immediately");
+    } else {
+      assert.ok(middle !== null && middle > Math.min(start, end.left) && middle < Math.max(start, end.left), "The highlight passes through an intermediate position");
+    }
+  }
+}
 async function assertResourceHand(page, { expanded, mobile }) {
   const hand = page.getByRole("group", { name: /^Deine Rohstoffe:/ });
   await expect(hand).toHaveAccessibleName(/5 Holz, 5 Lehm, 5 Wolle, 5 Getreide, 5 Erz/);
@@ -221,6 +250,8 @@ try {
         await expect(page.getByRole("button", { name: "Insel verkleinern", exact: true })).toBeVisible();
         await expect(page.locator(".catan-status-roll").getByText("6", { exact: true })).toBeVisible();
       }
+      await assertSlidingHighlight(page, "no-preference");
+      await assertSlidingHighlight(page, "reduce");
       await assertResourceHand(page, { expanded, mobile: width < 900 });
       const activeName = page.locator(".catan-status-copy > strong");
       await expect(activeName).toBeVisible();
