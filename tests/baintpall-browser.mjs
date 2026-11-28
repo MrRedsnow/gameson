@@ -115,13 +115,26 @@ async function turn(page, pointer, radians) {
   await page.mouse.move(pointer.x, pointer.y);
 }
 
-async function faceMobile(desktop, pointer) {
+async function facePoint(desktop, pointer, target) {
   const shooter = player(desktop, desktopName);
-  const opponent = player(desktop, "Handy");
-  const targetYaw = Math.atan2(shooter.x - opponent.x, shooter.z - opponent.z);
+  const targetYaw = Math.atan2(shooter.x - target.x, shooter.z - target.z);
   const correction = angleBetween(shooter.yaw, targetYaw);
   if (Math.abs(correction) > mouseSensitivity) await turn(desktop.page, pointer, correction);
   await expect.poll(() => Math.abs(angleBetween(player(desktop, desktopName).yaw, targetYaw))).toBeLessThan(0.006);
+}
+
+async function walkToward(desktop, pointer, target) {
+  const start = player(desktop, desktopName);
+  const travel = distance(start, target);
+  if (travel < 0.45) return;
+  await facePoint(desktop, pointer, target);
+  await desktop.page.keyboard.down("w");
+  try {
+    await expect.poll(() => distance(start, player(desktop, desktopName)), { intervals: [50], timeout: 8000 })
+      .toBeGreaterThan(travel - 0.35);
+  } finally {
+    await desktop.page.keyboard.up("w");
+  }
 }
 
 try {
@@ -143,7 +156,7 @@ try {
   };
   observer.page.on("request", countDiscovery);
   await observer.page.bringToFront();
-  await observer.page.goto(gameURL);
+  await observer.page.goto(gameURL, { waitUntil: "networkidle" });
   const observerCreateChoice = observer.page.getByRole("button", { name: "Lobby erstellen", exact: true });
   const observerJoinChoice = observer.page.getByRole("button", { name: "Lobby beitreten", exact: true });
   const observerCreateForm = observer.page.getByRole("form", { name: "Lobby erstellen", exact: true });
@@ -166,6 +179,7 @@ try {
   await desktop.page.goto(baseURL);
   await desktop.page.getByRole("link", { name: /baintpall/i }).click();
   await expect(desktop.page.getByRole("heading", { name: "Baintpall", exact: true })).toBeVisible();
+  await desktop.page.waitForLoadState("networkidle");
   await desktop.page.getByRole("button", { name: "Lobby erstellen", exact: true }).click();
   const createForm = desktop.page.getByRole("form", { name: "Lobby erstellen", exact: true });
   await expect(createForm.getByRole("checkbox", { name: /In der Lobby-Liste anzeigen/ })).toBeChecked();
@@ -177,7 +191,7 @@ try {
   assert.ok(roomCode, "Room code is shown in the lobby");
 
   await expect(listedRoom(observer.page, desktopName)).toBeVisible({ timeout: discoveryTimeout });
-  await mobile.page.goto(gameURL);
+  await mobile.page.goto(gameURL, { waitUntil: "networkidle" });
   await mobile.page.bringToFront();
   await mobile.page.getByRole("button", { name: "Lobby beitreten", exact: true }).click();
   const joinForm = mobile.page.getByRole("form", { name: "Lobby beitreten", exact: true });
@@ -314,7 +328,7 @@ try {
 
   const shotsBeforeWall = desktop.shots.length;
   await turn(desktop.page, pointer, 0.35);
-  await expect.poll(() => Math.abs(angleBetween(player(mobile, desktopName).yaw, 0.5))).toBeLessThan(0.01);
+  await expect.poll(() => Math.abs(angleBetween(player(mobile, desktopName).yaw, desktopSpawn.yaw + 0.5))).toBeLessThan(0.01);
   await desktop.page.mouse.down();
   await desktop.page.mouse.up();
   await expect.poll(() => desktop.shots.slice(shotsBeforeWall).some(shot => shot.wallSplash)).toBe(true);
@@ -322,14 +336,18 @@ try {
   await expect(mobile.page.locator(".baintpall-arena")).toHaveAttribute("data-wall-splash-count", "1");
   await delay(BAINTPALL_MARKERS.single.cooldownMs + 25);
 
-  await faceMobile(desktop, pointer);
+  // Follow the open center lane to get a clear shot after spawning behind cover.
+  await walkToward(desktop, pointer, { x: 0, z: player(desktop, desktopName).z });
+  await facePoint(desktop, pointer, player(desktop, "Handy"));
   await desktop.page.mouse.down();
   await desktop.page.mouse.up();
   await expect.poll(() => player(mobile, desktopName).score).toBe(1);
   await expect(mobile.page.getByTestId("baintpall-respawn")).toBeVisible();
   await expect.poll(() => player(desktop, "Handy").alive).toBe(true);
 
-  await faceMobile(desktop, pointer);
+  const mobileRespawn = player(desktop, "Handy");
+  await walkToward(desktop, pointer, { x: 0, z: mobileRespawn.z });
+  await facePoint(desktop, pointer, mobileRespawn);
   await desktop.page.waitForFunction(() => document.fullscreenElement?.matches(".baintpall-match") &&
     document.pointerLockElement?.matches(".baintpall-arena"));
   await desktop.page.mouse.down();

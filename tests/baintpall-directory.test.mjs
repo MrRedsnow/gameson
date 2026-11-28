@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
-import { BAINTPALL_MAPS, BAINTPALL_MARKERS, BAINTPALL_PLAYER_RADIUS, BAINTPALL_WALL_PAINT_LIMIT, getBaintpallPlayerColor } from "../lib/baintpall.ts";
+import { BAINTPALL_MAPS, BAINTPALL_MARKERS, BAINTPALL_MAX_PLAYERS, BAINTPALL_PLAYER_RADIUS, BAINTPALL_WALL_PAINT_LIMIT, getBaintpallPlayerColor } from "../lib/baintpall.ts";
 
 const roomsUrl = "https://gameson.test/api/baintpall/rooms";
 const { outputFiles: [{ text: script }] } = await build({
@@ -271,13 +271,14 @@ test("Baintpall keeps the free-for-all result when the winning host leaves", asy
   assert.equal(guestClient.state.winnerName, null);
 });
 
-test("Baintpall maps have connected paths and enough clear starting positions", () => {
+test("Baintpall maps have connected paths and enough clear spawn positions", () => {
   for (const [id, map] of Object.entries(BAINTPALL_MAPS)) {
     const allTeamSpawns = [...map.teamSpawns.orange, ...map.teamSpawns.blue];
     assert.equal(map.spawns.length, 8);
     assert.equal(map.teamSpawns.orange.length, 7);
     assert.equal(map.teamSpawns.blue.length, 7);
-    for (const spawns of [map.spawns, allTeamSpawns]) {
+    assert.ok(map.respawnSpawns.length >= BAINTPALL_MAX_PLAYERS);
+    for (const spawns of [map.spawns, allTeamSpawns, map.respawnSpawns]) {
       for (const [index, spawn] of spawns.entries()) {
         assert.ok(walkable(map, spawn), `Clear spawn on ${id}`);
         assert.ok(spawns.slice(index + 1).every(other =>
@@ -297,7 +298,7 @@ test("Baintpall maps have connected paths and enough clear starting positions", 
         queue.push([nx, nz]);
       }
     }
-    for (const spawn of [...map.spawns, ...allTeamSpawns]) {
+    for (const spawn of [...map.spawns, ...allTeamSpawns, ...map.respawnSpawns]) {
       assert.ok(reachable.has(key(Math.round(spawn.x * 2), Math.round(spawn.z * 2))), `Reachable spawn on ${id}`);
     }
   }
@@ -323,6 +324,73 @@ test("Baintpall starts both modes on all maps, including four and eight players 
       for (const { socket } of [hostClient, ...clients]) socket.close();
     }
   }
+});
+
+test("Baintpall waits for a covered respawn and uses the current connected opponents", async (t) => {
+  const { post, connect } = createServer(t);
+  const host = await post("", { name: "Host", mapId: "kistenhof" });
+  const hostClient = await connect(host);
+  const victim = await post(`/${host.code}/join`, { name: "Victim" });
+  await connect(victim);
+  const flankers = [];
+  for (const name of ["Left flank", "Right flank"]) {
+    flankers.push(await connect(await post(`/${host.code}/join`, { name })));
+  }
+  hostClient.send({ type: "start" });
+  await until(() => hostClient.state.phase === "playing", "four-player round started");
+  const victimState = () => player(hostClient.state, victim);
+  const fireAtVictim = () => hostClient.send({ type: "fire", ...aimAt(player(hostClient.state, host), victimState()) });
+  fireAtVictim();
+  const deadline = await until(() => victimState().respawnAt, "target eliminated");
+  await delay(Math.max(0, deadline - Date.now()) + 150);
+  assert.equal(victimState().alive, false, "no spawn is covered from all three opponents");
+
+  for (const { socket } of flankers) socket.close();
+  await until(() => victimState().alive, "flankers are gone and a spawn becomes safe");
+  assert.deepEqual([victimState().x, victimState().z], [10, -10.5], "covered spawn farthest from the remaining opponent");
+  const shotsBefore = hostClient.received.length;
+  fireAtVictim();
+  const shot = await until(() => hostClient.received.slice(shotsBefore).find(message => message.type === "shot"), "shot at respawn point");
+  assert.equal(shot.hit, null);
+  assert.ok(shot.wallSplash, "the opponent's direct shot hits cover");
+});
+
+test("Baintpall team respawns avoid occupied positions while allowing teammates to see the spawn", async (t) => {
+  const { post, connect } = createServer(t);
+  const host = await post("", { name: "Orange host", mode: "teams", mapId: "kistenhof" });
+  const hostClient = await connect(host);
+  const victim = await post(`/${host.code}/join`, { name: "Blue victim" });
+  await connect(victim);
+  await connect(await post(`/${host.code}/join`, { name: "Orange teammate" }));
+  const ally = await post(`/${host.code}/join`, { name: "Blue teammate" });
+  const allyClient = await connect(ally);
+  hostClient.send({ type: "start" });
+  await until(() => hostClient.state.phase === "playing", "team round started");
+
+  const occupied = { x: 10, z: -10.5 };
+  const allyState = () => player(allyClient.state, ally);
+  const allyDistance = () => Math.hypot(allyState().x - occupied.x, allyState().z - occupied.z);
+  const movement = setInterval(() => {
+    allyClient.send({ type: "input", ...aimAt(allyState(), occupied), forward: Math.min(1, allyDistance()), strafe: 0 });
+  }, 60);
+  try {
+    await until(() => allyDistance() < 0.35, "ally occupies the safest spawn point");
+  } finally {
+    clearInterval(movement);
+    allyClient.send({ type: "input", yaw: allyState().yaw, pitch: 0, forward: 0, strafe: 0 });
+  }
+
+  const victimState = () => player(hostClient.state, victim);
+  hostClient.send({ type: "fire", ...aimAt(player(hostClient.state, host), victimState()) });
+  await until(() => !victimState().alive, "blue player eliminated");
+  await until(() => victimState().alive, "blue player respawned");
+  assert.deepEqual([victimState().x, victimState().z], [8, -8.5], "next safest point is free and covered from both opponents");
+
+  allyClient.send({ type: "fire", ...aimAt(allyState(), victimState()) });
+  const shot = await until(() => allyClient.received.filter(message => message.type === "shot").at(1), "direct shot between teammates");
+  assert.equal(shot.hit, null);
+  assert.equal(shot.wallSplash, undefined);
+  assert.ok(Math.hypot(shot.to.x - victimState().x, shot.to.z - victimState().z) <= Math.SQRT2 * BAINTPALL_PLAYER_RADIUS);
 });
 
 test("Baintpall locks the active map and marker and uses the selected cover for movement and shots", async (t) => {

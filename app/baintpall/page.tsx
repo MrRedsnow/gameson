@@ -335,7 +335,7 @@ export default function BaintpallPage() {
       </Suspense>
       {!connected ? <p className="baintpall-stage-notice" role="status">Verbindung wird wiederhergestellt …</p>
         : !canPlay ? <p className="baintpall-stage-notice" role="status">Warte auf die Rückkehr der Gegenseite …</p>
-          : !own.alive ? <p className="baintpall-stage-notice" data-testid="baintpall-respawn" role="status">Wiedereinstieg …</p> : null}
+          : !own.alive ? <p className="baintpall-stage-notice" data-testid="baintpall-respawn" role="status">Warte auf einen Spawnpunkt in Deckung …</p> : null}
     </BaintpallMatch>;
   }
 

@@ -4,7 +4,7 @@ import {
   BAINTPALL_MIN_TARGET, BAINTPALL_MOVE_SPEED, BAINTPALL_PLAYER_HEIGHT,
   BAINTPALL_PLAYER_RADIUS, BAINTPALL_WALL_PAINT_LIMIT, automaticBaintpallTarget, getBaintpallPlayerColor,
   type BaintpallAim, type BaintpallInput, type BaintpallLobbySummary, type BaintpallMapId, type BaintpallMarkerId,
-  type BaintpallMode, type BaintpallPlayer,
+  type BaintpallMode, type BaintpallPlayer, type BaintpallSpawn,
   type BaintpallServerMessage, type BaintpallSession, type BaintpallShot,
   type BaintpallState, type BaintpallTeam, type BaintpallWallNormal, type BaintpallWallSplash,
 } from "../lib/baintpall";
@@ -30,7 +30,6 @@ type Seat = {
   input: BaintpallInput;
   inputAt: number;
   fireAt: number;
-  spawnIndex?: number;
 };
 type Room = Omit<BaintpallState, "players"> & { seats: Seat[]; discoverable?: boolean; wallPaint: BaintpallWallSplash[] };
 type LobbyPublication = { code: string; lobby: BaintpallLobbySummary | null };
@@ -52,6 +51,7 @@ const AUTH_TIMEOUT_MS = 10_000;
 const INPUT_TIMEOUT_MS = 350;
 const TICK_MS = 50;
 const RESPAWN_MS = 2000;
+const RESPAWN_NEARBY_RADIUS = 8;
 
 const ARENA_COLLISION = Object.fromEntries(Object.entries(BAINTPALL_MAPS).map(([id, map]) => {
   const halfWidth = map.width / 2;
@@ -120,18 +120,7 @@ function directoryRequest(binding: BaintpallRoomNamespace, publication?: LobbyPu
   } : undefined));
 }
 
-function resetSpawn(room: Room, seat: Seat, respawning = false) {
-  const map = BAINTPALL_MAPS[room.mapId];
-  const spawns = room.mode === "teams" && seat.player.team ? map.teamSpawns[seat.player.team] : map.spawns;
-  let spawn = spawns[seat.spawnIndex ?? room.seats.indexOf(seat)] ?? spawns[0];
-  if (respawning) {
-    const available = ({ x, z }: { x: number; z: number }) => room.seats.every((other) => {
-      const player = other.player;
-      return seat === other || !player.connected || !player.alive || player.waiting ||
-        Math.hypot(player.x - x, player.z - z) >= BAINTPALL_PLAYER_RADIUS * 2;
-    });
-    if (!available(spawn)) spawn = spawns.find(available) ?? spawn;
-  }
+function placePlayerAtSpawn(seat: Seat, spawn: BaintpallSpawn) {
   Object.assign(seat.player, spawn, { pitch: 0, alive: true, respawnAt: null });
   seat.fireAt = 0;
   clearMovement(seat);
@@ -214,6 +203,45 @@ function boxDistance(origin: Point, ray: Point, box: Box): number {
     if (near > far || far < 0) return Infinity;
   }
   return near >= 0 ? near : far;
+}
+
+function chooseRespawn(room: Room, seat: Seat): BaintpallSpawn | undefined {
+  const active = room.seats.map(({ player }) => player).filter(player => player.connected && player.alive && !player.waiting);
+  const opponents = active.filter(player => room.mode === "ffa" || player.team !== seat.player.team);
+  const { cover } = ARENA_COLLISION[room.mapId];
+  let bestSpawn: BaintpallSpawn | undefined;
+  let fewestNearbyOpponents = Infinity;
+  let bestNearestDistance = -Infinity;
+
+  for (const spawn of BAINTPALL_MAPS[room.mapId].respawnSpawns) {
+    const { x, z } = spawn;
+    if (active.some(player => Math.hypot(player.x - x, player.z - z) < 2 * BAINTPALL_PLAYER_RADIUS)) continue;
+
+    const origin = { x, y: BAINTPALL_EYE_HEIGHT, z };
+    let nearbyOpponents = 0;
+    let nearestDistance = Infinity;
+    let visible = false;
+    for (const opponent of opponents) {
+      const ray = { x: opponent.x - x, y: 0, z: opponent.z - z };
+      // The ray reaches the opponent at 1, so cover farther away cannot hide the spawn.
+      if (cover.every(box => boxDistance(origin, ray, box) >= 1)) {
+        visible = true;
+        break;
+      }
+      const distance = Math.hypot(ray.x, ray.z);
+      if (distance < RESPAWN_NEARBY_RADIUS) nearbyOpponents++;
+      nearestDistance = Math.min(nearestDistance, distance);
+    }
+    if (visible) continue;
+
+    if (nearbyOpponents < fewestNearbyOpponents ||
+      (nearbyOpponents === fewestNearbyOpponents && nearestDistance > bestNearestDistance)) {
+      bestSpawn = spawn;
+      fewestNearbyOpponents = nearbyOpponents;
+      bestNearestDistance = nearestDistance;
+    }
+  }
+  return bestSpawn;
 }
 
 function traceShot(room: Room, seat: Seat): BaintpallShot {
@@ -634,12 +662,13 @@ export class BaintpallRoom {
       return;
     }
     room.seats = seats;
+    const map = BAINTPALL_MAPS[room.mapId];
     const teamSlots = emptyTeamScores();
     starters.forEach((entry, index) => {
       const team = room.mode === "teams" ? entry.player.team : null;
-      entry.spawnIndex = team ? teamSlots[team]++ : index;
+      const spawn = team ? map.teamSpawns[team][teamSlots[team]++] : map.spawns[index];
       entry.player.waiting = false;
-      resetSpawn(room, entry);
+      placePlayerAtSpawn(entry, spawn);
     });
     for (const entry of room.seats) {
       if (!entry.player.connected) Object.assign(entry.player, { waiting: true, alive: false, respawnAt: null });
@@ -756,10 +785,17 @@ export class BaintpallRoom {
       const geometry = ARENA_COLLISION[room.mapId];
       room.seats.forEach((seat) => {
         const player = seat.player;
-        if (!player.connected || player.waiting) return;
-        if (player.respawnAt !== null && now >= player.respawnAt) resetSpawn(room, seat, true);
-        if (player.alive && now - seat.inputAt < INPUT_TIMEOUT_MS) advancePlayer(seat, delta, geometry);
+        if (player.connected && !player.waiting && player.alive && now - seat.inputAt < INPUT_TIMEOUT_MS) {
+          advancePlayer(seat, delta, geometry);
+        }
       });
+      for (const seat of room.seats) {
+        const { connected, waiting, respawnAt } = seat.player;
+        if (!connected || waiting || respawnAt === null || now < respawnAt) continue;
+        // If every free spawn is visible, retry after players have had another tick to move.
+        const spawn = chooseRespawn(room, seat);
+        if (spawn) placePlayerAtSpawn(seat, spawn);
+      }
       this.snapshot();
     }
     this.schedule();

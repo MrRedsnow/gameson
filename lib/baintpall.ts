@@ -4,7 +4,7 @@ export type BaintpallMapId = "kistenhof" | "gaenge" | "lagerhalle" | "doppelhof"
 export type BaintpallMarkerId = "single" | "rapid" | "spread";
 
 type BaintpallCover = Readonly<{ x: number; z: number; width: number; depth: number; height: number }>;
-type BaintpallSpawn = Readonly<{ x: number; z: number; yaw: number }>;
+export type BaintpallSpawn = Readonly<{ x: number; z: number; yaw: number }>;
 
 export type BaintpallMap = Readonly<{
   name: string;
@@ -16,6 +16,7 @@ export type BaintpallMap = Readonly<{
   cover: readonly BaintpallCover[];
   spawns: readonly BaintpallSpawn[];
   teamSpawns: Readonly<Record<BaintpallTeam, readonly BaintpallSpawn[]>>;
+  respawnSpawns: readonly BaintpallSpawn[];
 }>;
 
 export const BAINTPALL_DEFAULT_MAP_ID: BaintpallMapId = "kistenhof";
@@ -37,6 +38,10 @@ const perimeterSpawns = (end: number, cornerX: number, cornerZ: number, sideX: n
   spawnFacingCenter(sideX, 0),
 ];
 
+const symmetricRespawns = (positions: readonly (readonly [number, number])[]) => positions.flatMap(([x, z]) => [
+  spawnFacingCenter(x, z), spawnFacingCenter(-x, -z),
+]);
+
 const kistenhof: BaintpallMap = {
   name: "Kistenhof",
   description: "Offene Flächen und Kisten als Deckung.",
@@ -57,6 +62,11 @@ const kistenhof: BaintpallMap = {
     orange: [spawnFacingCenter(0, 9), ...[-2.5, 2.5, -4.8, 4.8, -7.2, 7.2].map(x => spawnFacingCenter(x, 11))],
     blue: [spawnFacingCenter(0, -9), ...[2.5, -2.5, 4.8, -4.8, 7.2, -7.2].map(x => spawnFacingCenter(x, -11))],
   },
+  respawnSpawns: symmetricRespawns([
+    [3.5, -3.5], [3.5, 1.5], [1.5, -1], [5.5, -1],
+    [9.5, -6], [6.5, -6], [8, -8.5], [8, -3.5],
+    [9.5, -7.5], [6.5, -4.5], [10, -10.5], [4, -6],
+  ]),
 };
 
 export const BAINTPALL_MAPS: Readonly<Record<BaintpallMapId, BaintpallMap>> = {
@@ -79,6 +89,11 @@ export const BAINTPALL_MAPS: Readonly<Record<BaintpallMapId, BaintpallMap>> = {
     ],
     spawns: perimeterSpawns(9.25, 9.75, 8.8, 10.9),
     teamSpawns: teamSpawnsAtEnds(9.25, 10.4, 2.2),
+    respawnSpawns: symmetricRespawns([
+      [2, -2.5], [2, 0], [3.5, 3], [6, 4],
+      [4.5, 10], [2, -3.5], [2, -5.5], [6, -5.5],
+      [7.5, -1.5], [9.5, -1.5], [7, 2.5], [10, 4],
+    ]),
   },
   lagerhalle: {
     name: "Lagerhalle",
@@ -98,6 +113,11 @@ export const BAINTPALL_MAPS: Readonly<Record<BaintpallMapId, BaintpallMap>> = {
     ],
     spawns: perimeterSpawns(14, 16.3, 13.4, 17.2),
     teamSpawns: teamSpawnsAtEnds(14, 14.5, 4),
+    respawnSpawns: symmetricRespawns([
+      [3.5, 0], [3.5, -1], [0, -3], [1.5, -7], [3, -7.5],
+      [7, -1], [11, 0], [9, 5.5], [9, -5.5],
+      [15.5, 9.5], [13, 12], [13, 7],
+    ]),
   },
   doppelhof: {
     name: "Doppelhof",
@@ -119,6 +139,11 @@ export const BAINTPALL_MAPS: Readonly<Record<BaintpallMapId, BaintpallMap>> = {
     ],
     spawns: perimeterSpawns(14, 18, 12.8, 19),
     teamSpawns: teamSpawnsAtEnds(14, 14.5, 4.1),
+    respawnSpawns: symmetricRespawns([
+      [2, -3.5], [1.5, -2], [2.5, -4.5], [13, 1.5],
+      [11, -1.5], [7, 1.5], [16, 1.5], [13.5, 8],
+      [7.5, 8], [10.5, 11], [2.5, -10], [5, -8],
+    ]),
   },
 };
 

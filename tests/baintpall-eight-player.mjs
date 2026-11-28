@@ -57,7 +57,7 @@ async function join(player, code, invitation) {
   const { page } = player;
   await page.bringToFront();
   const discovery = page.waitForResponse(response => response.url() === roomsURL && response.request().method() === "GET");
-  await page.goto(invitation ? new URL(invitation, baseURL).href : gameURL);
+  await page.goto(invitation ? new URL(invitation, baseURL).href : gameURL, { waitUntil: "networkidle" });
   if (!invitation) await page.getByRole("button", { name: "Lobby beitreten", exact: true }).click();
   assert.ok((await discovery).ok(), "The join form has hydrated and loaded its lobby directory");
   const form = page.getByRole("form", { name: "Lobby beitreten", exact: true });
@@ -134,7 +134,7 @@ async function aimAndFire(host, target, pointer) {
   await host.page.mouse.up();
 }
 
-async function finishRound(host, players, target, pointer) {
+async function finishRound(host, players, target, nextTarget, pointer) {
   const victimId = member(host, target).id;
   await aimAndFire(host, target, pointer);
   await expect.poll(() => member(host).score, { timeout }).toBe(1);
@@ -142,7 +142,7 @@ async function finishRound(host, players, target, pointer) {
   await expect(target.page.getByTestId("baintpall-respawn")).toBeVisible({ timeout });
   await expect.poll(() => member(host, target).alive, { timeout }).toBe(true);
   assert.equal(member(host, target).id, victimId);
-  await aimAndFire(host, target, pointer);
+  await aimAndFire(host, nextTarget, pointer);
   await expect.poll(() => players.every(({ state }) => state?.phase === "finished"), { timeout }).toBe(true);
   const winnerId = member(host).id;
   const scores = host.state.players.map(({ id, score }) => [id, score]);
@@ -166,9 +166,11 @@ try {
     openPlayer("Touch Vier", phone),
   ]);
   const [host, mobile, reconnecting, target] = players;
+  const nextTarget = players[5];
   await host.page.goto(baseURL);
   await host.page.getByRole("link", { name: /Baintpall/i }).click();
   await expect(host.page).toHaveURL(gameURL, { timeout });
+  await host.page.waitForLoadState("networkidle");
   await host.page.getByRole("button", { name: "Lobby erstellen", exact: true }).click();
   const create = host.page.getByRole("form", { name: "Lobby erstellen", exact: true });
   await create.getByLabel("Name", { exact: true }).fill(host.name);
@@ -181,7 +183,7 @@ try {
   const invite = await host.page.getByRole("link", { name: "Einladungslink", exact: true }).getAttribute("href");
   assert.ok(code && invite, "A room has both a manual code and an invitation");
 
-  // Keep join order so the test target starts at the clear end of the arena.
+  // Keep join order so both targets start in the host's half of the arena.
   for (const [index, participant] of players.slice(1).entries()) {
     await join(participant, code, index % 2 === 0 ? invite : null);
     await expect(participant.page.getByRole("heading", { name: "Lobby", exact: true })).toBeVisible({ timeout });
@@ -205,14 +207,14 @@ try {
 
   const warehousePointer = await activateMouse(host);
   await moveAndFireTogether(host, mobile);
-  await finishRound(host, players, target, warehousePointer);
+  await finishRound(host, players, target, nextTarget, warehousePointer);
 
   await host.page.getByRole("button", { name: "Zurück zur Lobby", exact: true }).click();
   await expect.poll(() => players.every(({ state }) => state?.phase === "lobby"), { timeout }).toBe(true);
   await selectMap(host, "doppelhof");
   await startRound(host, players, "doppelhof");
   const courtyardPointer = await activateMouse(host);
-  await finishRound(host, players, target, courtyardPointer);
+  await finishRound(host, players, target, nextTarget, courtyardPointer);
 
   assert.deepEqual(errors, [], "No participant has an uncaught browser error");
   console.log("PASS Baintpall: 8 mixed browser clients, denied ninth seat, touch/desktop input, reload and two synchronized results");
