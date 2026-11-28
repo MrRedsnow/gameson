@@ -93,7 +93,7 @@ export class BoardEffectsPlayback {
       duration: this.motion.matches ? 450 : BOARD_ROLL_HIGHLIGHT_MS, started: null, waitForDice: true,
       paint: (progress) => {
         if (!appended) { this.layer.append(...nodes); numbers.forEach((node) => node.classList.add("is-roll-hit")); appended = true; }
-        const opacity = this.motion.matches ? .85 : Math.sin(Math.PI * progress) * .58 + .3;
+        const opacity = this.motion.matches ? .95 : Math.min(1, .65 + progress * 3, (1 - progress) * 3);
         nodes.forEach((node) => node.setAttribute("opacity", String(opacity)));
       },
       dispose: () => { nodes.forEach((node) => node.remove()); numbers.forEach((node) => node.classList.remove("is-roll-hit")); },
