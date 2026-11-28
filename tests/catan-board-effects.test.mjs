@@ -141,6 +141,40 @@ test("a road built during a roll joins the fade and is restored if the board bec
   assert.equal(road.getAttribute("opacity"), null);
 });
 
+test("battery saver keeps running and subsequent field highlights while suppressing other board effects", (t) => {
+  const before = initial();
+  const hex = before.board.hexes.find((hex) => hex.number);
+  const robberTargets = before.board.hexes.filter((hex) => hex.id !== before.robberHex);
+  const first = rolled(before, hex.id);
+  first.robberHex = robberTargets[0].id;
+  const env = environment(t, before);
+  env.setRobberPosition(first.robberHex);
+  env.playback.update(first);
+  env.frameAt(0); env.frameAt(150);
+  const [highlight] = env.rollLayer.children;
+  assert.ok(highlight);
+  assert.equal(env.layer.children.length, 1, "The robber is still traveling when battery saver is enabled.");
+
+  const next = { ...first, sequence: first.sequence + 1, robberHex: robberTargets[1].id };
+  env.setRobberPosition(next.robberHex);
+  const destination = env.traveller.getAttribute("transform");
+  env.playback.update(next, true, 0, false);
+  assert.deepEqual(env.rollLayer.children, [highlight]);
+  assert.equal(env.layer.children.length, 0);
+  assert.equal(env.traveller.getAttribute("transform"), destination);
+  env.frameAt(900);
+  assert.equal(env.frames.size, 0);
+
+  const laterRoll = { ...next, sequence: next.sequence + 1, turn: next.turn + 1 };
+  env.playback.update(laterRoll, true, 0, false);
+  env.frameAt(1000);
+  assert.ok(env.rollLayer.children.length);
+  assert.equal(env.numbers[hex.id].classList.contains("is-roll-hit"), true);
+  env.frameAt(1900);
+  assert.equal(env.rollLayer.children.length, 0);
+  assert.equal(env.frames.size, 0);
+});
+
 test("reduced motion shows a static outline and halo", (t) => {
   const before = initial(); const hex = before.board.hexes.find((hex) => hex.number);
   const edge = before.board.edges.find((edge) => edge.hexes.includes(hex.id)); edge.owner = "a";

@@ -39,7 +39,7 @@ export class BoardEffectsPlayback {
     this.motion.addEventListener("change", this.onMotion);
   }
 
-  update(game: CatanView, visible = true, baseline = 0) {
+  update(game: CatanView, visible = true, baseline = 0, animateOtherEffects = true) {
     if (this.disposed) return;
     this.visible = visible;
     const previous = this.seen;
@@ -48,8 +48,9 @@ export class BoardEffectsPlayback {
     if (reset) { this.clear(game); this.seen = game; this.baseline = baseline; return; }
     if (game.sequence > previous.sequence) this.seen = game;
     if (!visible || document.hidden) { this.clear(); return; }
-    if (game.sequence > previous.sequence && constructionBatch(previous, game)) this.begin("construction-gate", { duration: CONSTRUCTION_HANDOFF_MS, started: null, paint: () => {}, dispose: () => {} });
     if (batch?.roll) this.roll(batch.roll, game);
+    if (!animateOtherEffects) { this.clear(this.seen, true); return; }
+    if (game.sequence > previous.sequence && constructionBatch(previous, game)) this.begin("construction-gate", { duration: CONSTRUCTION_HANDOFF_MS, started: null, paint: () => {}, dispose: () => {} });
     if (batch?.robber) this.robber(batch.robber, game);
     for (const harbor of game.sequence > previous.sequence ? game.board.harbors : []) {
       const before = harborOwners(previous.board, harbor.edge);
@@ -205,15 +206,21 @@ export class BoardEffectsPlayback {
     }
     this.schedule();
   };
-  private clear(target = this.seen) {
-    cancelAnimationFrame(this.frame); this.frame = 0;
-    for (const effect of this.effects.values()) effect.dispose();
+  private clear(target = this.seen, keepRoll = false) {
+    const resetRobber = !keepRoll || this.effects.has("robber");
+    for (const [key, effect] of this.effects) {
+      if (keepRoll && key === "roll") continue;
+      effect.dispose(); this.effects.delete(key);
+    }
     // React may have already painted a newer destination before this layout
     // update cancels the previous journey. Never restore its obsolete target.
-    const hex = target.board.hexes.find((item) => item.id === target.robberHex);
-    const traveller = this.svg.querySelector<SVGElement>("[data-catan-robber-traveller]");
-    if (hex && traveller) traveller.setAttribute("transform", `translate(${hex.x} ${hex.y})`);
-    this.effects.clear(); this.schedule();
+    if (resetRobber) {
+      const hex = target.board.hexes.find((item) => item.id === target.robberHex);
+      const traveller = this.svg.querySelector<SVGElement>("[data-catan-robber-traveller]");
+      if (hex && traveller) traveller.setAttribute("transform", `translate(${hex.x} ${hex.y})`);
+    }
+    if (!this.effects.size && this.frame) { cancelAnimationFrame(this.frame); this.frame = 0; }
+    this.schedule();
   }
   private onVisibility = () => { if (document.hidden) this.clear(); };
   private onMotion = () => { this.clear(); };

@@ -49,9 +49,8 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
 }) {
   const artId = `catan-${useId().replace(/:/g, "")}`;
   const batterySaver = !ambientEnabled && !waterEnabled;
-  const showEffects = islandVisible && !batterySaver;
-  const { svgRef, effectsRef } = useConstructionPlayback(game, showEffects, animationBaseline);
-  const { boardEffectsRef, rollEffectsRef, effectsBusy } = useBoardEffects(svgRef, game, showEffects, animationBaseline);
+  const { svgRef, effectsRef } = useConstructionPlayback(game, islandVisible && !batterySaver, animationBaseline);
+  const { boardEffectsRef, rollEffectsRef, effectsBusy } = useBoardEffects(svgRef, game, islandVisible, animationBaseline, !batterySaver);
   const [pastureReady, setPastureReady] = useState(false);
   useEffect(() => preloadAmbientArtwork(setPastureReady), []);
   const [size, setSize] = useState({ width: 360, height: 300, measured: false });
