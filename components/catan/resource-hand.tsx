@@ -227,7 +227,7 @@ export function playResourceLoss(hand: HTMLElement, previous: CatanView, game: C
   return { dispose };
 }
 
-export function CatanResourceHand({ game, islandVisible, compact = false, animationBaseline = 0 }: { game: CatanView; islandVisible: boolean; compact?: boolean; animationBaseline?: number }) {
+export function CatanResourceHand({ game, islandVisible, animationBaseline = 0 }: { game: CatanView; islandVisible: boolean; animationBaseline?: number }) {
   const hand = useRef<HTMLDivElement>(null);
   const seen = useRef(game);
   const playback = useRef<Playback | null>(null);
@@ -261,7 +261,7 @@ export function CatanResourceHand({ game, islandVisible, compact = false, animat
 
   return <div ref={hand} className={`catan-hand-bar ${needsDiscard ? "is-alert" : count > 7 ? "is-warn" : ""}`}>
     <div className="catan-hand-strip" role="group" aria-label={`Deine Rohstoffe: ${RESOURCES.map((resource) => `${resources[resource]} ${RESOURCE_INFO[resource].label}`).join(", ")}`}>
-      {RESOURCES.map((resource) => <span key={resource} className="catan-hand-resource" data-catan-resource={resource}><ResourceIcon resource={resource} /><b className="catan-hand-count">{resources[resource]}</b><small className={compact ? "sr-only" : undefined}>{RESOURCE_INFO[resource].label}</small><span className="catan-hand-feedback"><em className="catan-hand-gain" hidden aria-hidden="true" /><em className="catan-hand-loss" hidden aria-hidden="true" /></span></span>)}
+      {RESOURCES.map((resource) => <span key={resource} className="catan-hand-resource" data-catan-resource={resource}><ResourceIcon resource={resource} /><b className="catan-hand-count">{resources[resource]}</b><small>{RESOURCE_INFO[resource].label}</small><span className="catan-hand-feedback"><em className="catan-hand-gain" hidden aria-hidden="true" /><em className="catan-hand-loss" hidden aria-hidden="true" /></span></span>)}
     </div>
     <span className="sr-only" data-catan-gain-announcement role="status" aria-live="polite" aria-atomic="true" />
     <span className="sr-only" data-catan-loss-announcement role="status" aria-live="polite" aria-atomic="true" />

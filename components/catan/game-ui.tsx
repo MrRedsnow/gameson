@@ -327,7 +327,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     </div>
     <div className="catan-world">
     <div ref={setSeaTarget} className="catan-world-sea" aria-hidden="true" />
-    {(!voting || expanded) && <CatanResourceHand game={game} islandVisible compact={expanded} animationBaseline={animationBaseline} />}
+    {(!voting || expanded) && <CatanResourceHand game={game} islandVisible animationBaseline={animationBaseline} />}
     {!voting && <CatanEventNotice game={game} animationBaseline={animationBaseline} />}
 
     <div ref={menuBoardRef} className="catan-menu-stage">

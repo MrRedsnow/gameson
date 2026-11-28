@@ -44,7 +44,24 @@ async function visibleInViewport(locator, width, height) {
   const box = await locator.boundingBox();
   assert.ok(box.x >= -1 && box.y >= -1 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1, `Control clipped: ${JSON.stringify(box)} at ${width}×${height}`);
 }
-async function assertFullscreenChrome(page, width, height, normalHandHeight) {
+async function assertCompactHand(page, expanded) {
+  const hand = page.getByRole("group", { name: /^Deine Rohstoffe:/ });
+  await expect(hand).toHaveAccessibleName(/5 Holz, 5 Lehm, 5 Wolle, 5 Getreide, 5 Erz/);
+  await expect(hand.locator(".catan-hand-resource > svg")).toHaveCount(5);
+  await expect(hand.locator(".catan-hand-count")).toHaveText(["5", "5", "5", "5", "5"]);
+  const labels = hand.locator(".catan-hand-resource > small");
+  await expect(labels).toHaveText(["Holz", "Lehm", "Wolle", "Getreide", "Erz"]);
+  assert.ok(await labels.evaluateAll((entries) => entries.every((label) => {
+    const bounds = label.getBoundingClientRect();
+    const icon = label.parentElement.querySelector("svg").getBoundingClientRect();
+    const count = label.previousElementSibling.getBoundingClientRect();
+    const gap = bounds.top - Math.max(icon.bottom, count.bottom);
+    return getComputedStyle(label).visibility === "visible" && bounds.width > 1 && bounds.height > 1 && gap >= 0 && gap <= 3;
+  })), "Each resource name is visible directly beneath its icon and count");
+  const { width, height } = await hand.boundingBox();
+  assert.ok(width <= (expanded ? 360 : 400) && height <= 40, "The hand stays compact");
+}
+async function assertFullscreenChrome(page, width, height) {
   const exit = page.getByRole("button", { name: "Vollbild der Insel schließen", exact: true });
   await visibleInViewport(exit, width, height);
   await expect(exit).toBeFocused();
@@ -55,15 +72,6 @@ async function assertFullscreenChrome(page, width, height, normalHandHeight) {
   await expect(roll.getByRole("img", { name: "Würfel: 3 und 3, Summe 6", exact: true })).toBeVisible();
   await expect(roll.getByText("6", { exact: true })).toBeHidden();
   await expect(roll.getByText("Wurf", { exact: true })).toBeHidden();
-  const hand = page.getByRole("group", { name: /^Deine Rohstoffe:/ });
-  await expect(hand).toHaveAccessibleName(/5 Holz, 5 Lehm, 5 Wolle, 5 Getreide, 5 Erz/);
-  await expect(hand.locator(".catan-hand-resource > svg")).toHaveCount(5);
-  await expect(hand.locator(".catan-hand-count")).toHaveText(["5", "5", "5", "5", "5"]);
-  assert.ok(await hand.locator(".catan-hand-resource > small").evaluateAll((labels) => labels.every((label) => {
-    const { width, height } = label.getBoundingClientRect();
-    return getComputedStyle(label).visibility === "hidden" || width <= 1 || height <= 1;
-  })), "Fullscreen presents resource icons and counts without visible labels");
-  assert.ok((await hand.boundingBox()).height <= normalHandHeight + 1, "Fullscreen hand does not take more space than normal mode");
 }
 async function assertTradeEditor() {
   const tradePage = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
@@ -192,17 +200,17 @@ try {
       window.qaHand = document.querySelector(".catan-hand-bar");
       window.qaFullscreenToggle = document.querySelector(".catan-fullscreen-toggle");
     });
-    const normalHandHeight = (await page.locator(".catan-hand-strip").boundingBox()).height;
     for (const expanded of [false, true]) {
       if (expanded) {
         await page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
-        await assertFullscreenChrome(page, width, height, normalHandHeight);
+        await assertFullscreenChrome(page, width, height);
       } else {
         await visibleInViewport(page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }), width, height);
         await expect(page.getByRole("button", { name: "Insel vergrößern", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "Insel verkleinern", exact: true })).toBeVisible();
         await expect(page.locator(".catan-status-roll").getByText("6", { exact: true })).toBeVisible();
       }
+      await assertCompactHand(page, expanded);
       const activeName = page.locator(".catan-status-copy > strong");
       await expect(activeName).toBeVisible();
       await expect(activeName).toHaveText("Anna");
