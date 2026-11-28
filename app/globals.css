@@ -1920,6 +1920,11 @@ body, .gameson-home, .imposter-theme, .werewolf-theme {
 .hive-library-card { background:linear-gradient(145deg,#4a412b,#29291f); border-color:#74633c; }
 .core-ball-library-card { background:linear-gradient(145deg,#343051,#171925); border-color:#74699e; }
 .core-ball-library-card .library-eyebrow { color:#c8b7ff; }
+.baintpall-library-card { background:linear-gradient(145deg,#384256,#20212b); border-color:#596782; }
+.baintpall-library-card .library-eyebrow { color:#ffab90; }
+.baintpall-library-art { display:grid; place-items:center; background:radial-gradient(ellipse at 50% 110%,#9a5142,transparent 65%); }
+.baintpall-library-art > svg { width:76px; height:76px; color:#ffc7b2; stroke-width:1.2; }
+@media(max-width:600px) { .gameson-home .baintpall-library-art > svg { width:36px; height:42px; } }
 .core-ball-library-art { display:grid; place-items:center; color:#ece6ff; }
 .core-ball-library-art>svg { width:74px; height:74px; stroke-width:1.2; }
 .core-ball-library-art>span { position:absolute; width:10px; height:10px; border-radius:50%; background:#bba6f4; }

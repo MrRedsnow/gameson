@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Bug, CircleDot, Hexagon, PencilLine } from "lucide-react";
+import { Bug, CircleDot, Crosshair, Hexagon, PencilLine } from "lucide-react";
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -93,6 +93,16 @@ export default function GamesonHome() {
       </section>
 
       <section className="game-library" aria-label="Spiel auswählen">
+        <a className="library-card baintpall-library-card" href="/baintpall">
+          <div className="library-card-art baintpall-library-art" aria-hidden="true"><Crosshair /></div>
+          <div className="library-card-copy">
+            <span className="library-eyebrow">3D-Paintball</span>
+            <h2>BAINTPALL</h2>
+            <p>Trefft euch in der Arena und spielt um Farbpunkte.</p>
+            <div><span>2 Personen</span><span>Handy &amp; PC</span></div>
+          </div>
+          <strong>Spielen <span>→</span></strong>
+        </a>
         <a className="library-card core-ball-library-card" href="/core-ball">
           <div className="library-card-art core-ball-library-art" aria-hidden="true"><CircleDot /><span /><span /><span /></div>
           <div className="library-card-copy">

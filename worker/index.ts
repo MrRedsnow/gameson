@@ -3,6 +3,8 @@ import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } fr
 import handler from "vinext/server/app-router-entry";
 import type { CatanLiveNamespace } from "../lib/catan-live-server";
 import type { CoreBallLiveNamespace } from "../lib/core-ball-live-server";
+import { routeBaintpallRoom, type BaintpallRoomNamespace } from "./baintpall-room";
+export { BaintpallRoom } from "./baintpall-room";
 export { CatanLobbyLive } from "./catan-lobby-live";
 export { CoreBallLobbyLive } from "./core-ball-lobby-live";
 
@@ -11,6 +13,7 @@ interface Env {
   DB: D1Database;
   CATAN_LIVE: CatanLiveNamespace;
   CORE_BALL_LIVE: CoreBallLiveNamespace;
+  BAINTPALL_ROOM: BaintpallRoomNamespace;
   IMAGES: {
     input(stream: ReadableStream): {
       transform(options: Record<string, unknown>): {
@@ -34,6 +37,11 @@ interface ExecutionContext {
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === "/api/baintpall/rooms" || url.pathname.startsWith("/api/baintpall/rooms/")) {
+      try { return await routeBaintpallRoom(request, env.BAINTPALL_ROOM); }
+      catch { return Response.json({ error: "Baintpall ist momentan nicht erreichbar." }, { status: 503, headers: { "Cache-Control": "no-store" } }); }
+    }
 
     if (url.pathname === "/api/core-ball/live") {
       try {

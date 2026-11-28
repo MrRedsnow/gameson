@@ -1,0 +1,248 @@
+.baintpall-arena {
+  --arena-control-ink: #fffaf3;
+  --arena-control-fill: #202426ee;
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #e6edf1;
+  overscroll-behavior: contain;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.baintpall-arena-surface {
+  position: absolute;
+  inset: 0;
+}
+
+.baintpall-arena-surface canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.baintpall-reticle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 17px;
+  height: 17px;
+  color: #263037;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.baintpall-reticle::before,
+.baintpall-reticle::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 1px 1px #ffffffcf;
+  content: "";
+}
+
+.baintpall-reticle::before {
+  width: 15px;
+  height: 2px;
+  transform: translate(-50%, -50%);
+}
+
+.baintpall-reticle::after {
+  width: 2px;
+  height: 15px;
+  transform: translate(-50%, -50%);
+}
+
+.baintpall-mouse-entry {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  gap: 0.4rem;
+  justify-items: center;
+  width: max-content;
+  max-width: 90%;
+  color: var(--arena-control-ink);
+  transform: translate(-50%, -50%);
+}
+
+.baintpall-mouse-entry button,
+.baintpall-touch-fire {
+  min-height: 44px;
+  padding: 0.7rem 1.1rem;
+  border: 1px solid #ffffff4d;
+  border-radius: 999px;
+  background: var(--arena-control-fill);
+  color: var(--arena-control-ink);
+  font-size: 0.85rem;
+  font-weight: 750;
+}
+
+.baintpall-mouse-entry button:hover,
+.baintpall-touch-fire:active {
+  background: #393d3e;
+}
+
+.baintpall-mouse-entry small,
+.baintpall-drag-hint,
+.baintpall-touch-look small {
+  padding: 0.35rem 0.65rem;
+  border-radius: 0.4rem;
+  background: var(--arena-control-fill);
+  color: var(--arena-control-ink);
+  font-size: 0.7rem;
+}
+
+.baintpall-drag-hint {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  display: none;
+  pointer-events: none;
+}
+
+.baintpall-arena[data-mouse-mode="locked"] .baintpall-mouse-entry,
+.baintpall-arena[data-mouse-mode="drag"] .baintpall-mouse-entry {
+  display: none;
+}
+
+.baintpall-arena[data-mouse-mode="drag"] .baintpall-drag-hint {
+  display: block;
+}
+
+.baintpall-touch-look,
+.baintpall-dpad,
+.baintpall-touch-fire,
+.baintpall-graphics-error {
+  display: none;
+}
+
+.baintpall-arena[data-graphics="unavailable"] .baintpall-graphics-error {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  left: 50%;
+  display: block;
+  width: min(22rem, 90%);
+  padding: 1rem;
+  border-radius: 0.75rem;
+  background: var(--arena-control-fill);
+  color: var(--arena-control-ink);
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+.baintpall-arena[data-graphics="unavailable"] :is(
+  .baintpall-mouse-entry, .baintpall-touch-fire, .baintpall-dpad, .baintpall-touch-look, .baintpall-reticle
+) {
+  display: none;
+}
+
+.baintpall-arena[data-playing="false"] :is(.baintpall-reticle, .baintpall-dpad, .baintpall-touch-fire) {
+  opacity: 0.38;
+}
+
+@media (pointer: coarse) {
+  .baintpall-arena .baintpall-mouse-entry {
+    display: none;
+  }
+
+  .baintpall-touch-look {
+    position: absolute;
+    z-index: 1;
+    inset: 0 0 0 35%;
+    display: block;
+    touch-action: none;
+  }
+
+  .baintpall-touch-look small {
+    position: absolute;
+    top: 0.85rem;
+    right: max(1rem, env(safe-area-inset-right));
+    pointer-events: none;
+  }
+
+  .baintpall-dpad {
+    position: absolute;
+    z-index: 2;
+    bottom: max(1rem, env(safe-area-inset-bottom));
+    left: max(1rem, env(safe-area-inset-left));
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    width: clamp(6.9rem, 30vw, 8.4rem);
+    aspect-ratio: 1;
+    padding: 0.2rem;
+    border: 1px solid #ffffff55;
+    border-radius: 1.1rem;
+    background: #202426bd;
+    color: var(--arena-control-ink);
+    touch-action: none;
+  }
+
+  .baintpall-dpad button {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid #ffffff28;
+    border-radius: 0.45rem;
+    background: var(--arena-control-fill);
+    font-size: 0.8rem;
+    touch-action: none;
+  }
+
+  .baintpall-dpad [data-direction="up"] {
+    grid-area: 1 / 2;
+  }
+
+  .baintpall-dpad [data-direction="left"] {
+    grid-area: 2 / 1;
+  }
+
+  .baintpall-dpad [data-direction="right"] {
+    grid-area: 2 / 3;
+  }
+
+  .baintpall-dpad [data-direction="down"] {
+    grid-area: 3 / 2;
+  }
+
+  .baintpall-dpad span {
+    grid-area: 2 / 2;
+    place-self: center;
+    width: 0.32rem;
+    height: 0.32rem;
+    border-radius: 50%;
+    background: #ffffff72;
+  }
+
+  .baintpall-arena[data-forward="1"] [data-direction="up"],
+  .baintpall-arena[data-forward="-1"] [data-direction="down"],
+  .baintpall-arena[data-strafe="1"] [data-direction="right"],
+  .baintpall-arena[data-strafe="-1"] [data-direction="left"] {
+    background: #fff5eb;
+    color: #282524;
+  }
+
+  .baintpall-touch-fire {
+    position: absolute;
+    z-index: 2;
+    right: max(1rem, env(safe-area-inset-right));
+    bottom: max(1.2rem, env(safe-area-inset-bottom));
+    display: grid;
+    place-items: center;
+    width: 4.75rem;
+    height: 4.75rem;
+    padding: 0;
+    border: 2px solid #ffffff9e;
+    background: #9e3d2c;
+    touch-action: none;
+  }
+}

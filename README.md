@@ -1,7 +1,7 @@
 # Gameson
 
-**Spieleabend. Sofort.** Six German games for your next games night, played on
-separate phones or one shared device. No accounts are required. Gameson is an
+**Spieleabend. Sofort.** German games for your next games night, played on
+phones, computers or one shared device. No accounts are required. Gameson is an
 installable web app with online lobbies, private player views and local play.
 
 [Games](#games) · [Run locally](#run-locally) · [Development](#development) · [Hosting](#ubuntu-hosting-with-https) · [Artwork](assets/catan/README.md)
@@ -12,6 +12,7 @@ installable web app with online lobbies, private player views and local play.
 
 | Game | Players | Modes | Route |
 | --- | --- | --- | --- |
+| **BAINTPALL** | 2 | Online 3D paintball duel on phone and desktop | `/baintpall` |
 | **CORE BALL** | 2–8 | Cooperative or competitive, online or one shared device | `/core-ball` |
 | **HIVE** | 2 | Online or one shared device | `/hive` |
 | **Imposter** | 3–22 | Online or one shared device | `/imposter` |
@@ -255,6 +256,13 @@ real UI handoffs, readiness, reloads, results, clock skew, added network latency
 and HTTP fallback when WebSockets are unavailable. Screenshots are saved under
 `.wrangler/core-ball-browser/`. `CORE_BALL_BROWSER_URL` selects another local
 development URL.
+
+### Baintpall browser check
+
+With the development server running and Playwright's Chromium installed, run
+`node tests/baintpall-browser.mjs`. The check plays a live duel from room creation
+to the shared result using one desktop browser and one emulated touch device.
+Pass a local URL as the first argument to use a different port.
 
 ### Live Catan browser demo
 

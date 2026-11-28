@@ -17,10 +17,12 @@ const localBindingConfig = {
   durable_objects: { bindings: [
     { name: "CATAN_LIVE", class_name: "CatanLobbyLive" },
     { name: "CORE_BALL_LIVE", class_name: "CoreBallLobbyLive" },
+    { name: "BAINTPALL_ROOM", class_name: "BaintpallRoom" },
   ] },
   migrations: [
     { tag: "catan-live-v1", new_sqlite_classes: ["CatanLobbyLive"] },
     { tag: "core-ball-live-v1", new_sqlite_classes: ["CoreBallLobbyLive"] },
+    { tag: "baintpall-room-v1", new_sqlite_classes: ["BaintpallRoom"] },
   ],
   d1_databases: d1
     ? [
