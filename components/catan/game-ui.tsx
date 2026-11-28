@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRightLeft, BookOpen, Castle, Check, ChevronRight, Dices, Flag, Hammer, Map as MapIcon, Maximize2, Minimize2, Route, Shield, Users, Volume2, VolumeX, WalletCards, WifiOff, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CatanBoard, ResourceIcon, boardAction, type BoardMode } from "./board";
@@ -88,6 +88,20 @@ export function resolveNavigation(game: CatanView, state: { task: string | null;
   return { task: task?.key ?? null, tab: task?.tab ?? state.tab };
 }
 
+function phaseHint(phase: CatanView["phase"], own: boolean, placement: BoardMode) {
+  switch (phase) {
+    case "setup_settlement": return own ? "Setze eine Siedlung." : "Setzt eine Siedlung.";
+    case "setup_road": return own ? "Setze eine Straße." : "Setzt eine Straße.";
+    case "roll": return own ? "Jetzt würfeln." : "Würfelt als Nächstes.";
+    case "main": return !own ? "Kann bauen und handeln." : placement ? "Bauplatz wählen." : "Bauen oder handeln.";
+    case "discard": return "Rohstoffe werden abgegeben.";
+    case "robber": return own ? "Räuberfeld wählen." : "Versetzt den Räuber.";
+    case "steal": return own ? "Person wählen." : "Stiehlt eine Karte.";
+    case "free_roads": return own ? "Kostenlose Straßen setzen." : "Platziert kostenlose Straßen.";
+    default: return null;
+  }
+}
+
 function BuildChoices({ game, busy, selected, onBuild }: { game: CatanView; busy: boolean; selected: BuildKind | null; onBuild: (kind: BuildKind) => void }) {
   const restriction = buildPhaseUnavailable(game);
   return <>
@@ -112,6 +126,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   animationBaseline?: number;
 }) {
   const playRef = useRef<HTMLDivElement>(null);
+  const focusPlacement = useRef(false);
   const pending = useRef(false);
   const [inFlight, setInFlight] = useState(false);
   const busy = externalBusy || inFlight;
@@ -169,7 +184,9 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     } catch (error) { sounds.cue("ui_error"); throw error; }
     finally { pending.current = false; setInFlight(false); }
   };
-  const finished = game.phase === "finished"; const needsDiscard = game.phase === "discard" && game.discards[me.id] > 0;
+  const finished = game.phase === "finished";
+  const discardCount = game.phase === "discard" ? game.discards[me.id] ?? 0 : 0;
+  const needsDiscard = discardCount > 0;
   const voted = voting && Object.hasOwn(game.mapVote!.votes, me.id);
   const voteTied = voting && mapVoteProgress(game).tied;
   const resolvesMapTie = voteTied && me.id === game.mapVote!.hostPlayerId;
@@ -190,6 +207,11 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const choices = mode === "road" ? legalRoads(game, me.id, game.phase === "setup_road" ? game.setupVertex : null) : mode === "settlement" ? legalSettlements(game, me.id, game.phase === "setup_settlement") : mode === "city" ? legalCities(game, me.id) : mode === "robber" ? game.board.hexes.filter((h) => h.id !== game.robberHex).map((h) => h.id) : [];
   const selected = selection && selection.mode === mode && selection.context === buildContext && choices.includes(selection.id) ? selection.id : null;
   if (selection && selected === null) setSelection(null);
+  useLayoutEffect(() => {
+    if (!focusPlacement.current || activeMenu || busy) return;
+    focusPlacement.current = false;
+    playRef.current?.querySelector<SVGElement>('[data-catan-build-target][tabindex="0"]')?.focus({ preventScroll: true });
+  }, [activeMenu, busy, mode]);
   const selectPlace = (id: number) => { if (!busy) setSelection({ mode, id, context: buildContext }); };
   const canBuild = game.phase !== "main" || (mode && mode !== "robber" && canAfford(me.resources, COSTS[mode]));
   const cancelBuild = () => {
@@ -197,11 +219,12 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     setBuild(null); setSelection(null);
     selectTab("bauen");
   };
-  const startBuild = async (kind: BuildKind) => {
+  const startBuild = async (kind: BuildKind, fromKeyboard: boolean) => {
     if (busy || buildUnavailable(game, kind)) return;
     if (kind === "development") {
       if (await send({ type: "buy_development" })) { setBuildChoice(null); selectTab("insel"); }
     } else {
+      focusPlacement.current = fromKeyboard;
       setBuildChoice(null);
       setBuild({ mode: kind, context: buildContext }); setSelection(null); selectTab("insel");
     }
@@ -211,13 +234,19 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const endTurn = <Button variant="outline" className="catan-end-turn" disabled={busy} onClick={async () => { if (await send({ type: "end_turn" })) { setBuild(null); setSelection(null); } }}><Check />Zug beenden</Button>;
   const canEndTurn = own && game.phase === "main" && !game.trade && !mode;
   const go = (target: CatanTab, text: string) => <Button className="catan-primary" onClick={() => selectTab(target)}>{text}</Button>;
+  const incomingTrade = isTradeRecipient(game.trade, me.id);
+  const outgoingTrade = game.trade?.fromId === me.id;
+  const statusHint = needsDiscard ? `Gib ${discardCount} ${discardCount === 1 ? "Rohstoffkarte" : "Rohstoffkarten"} ab.`
+    : incomingTrade ? "Handelsangebot offen."
+    : outgoingTrade ? "Dein Handelsangebot ist offen."
+    : phaseHint(game.phase, own, mode);
+  const points = victoryPoints(game, me);
   let turnActions: ReactNode;
   if (voting) turnActions = !voted || resolvesMapTie ? <MapVoteActions mapId={game.mapVote!.id} resolvesTie={resolvesMapTie} send={send} busy={busy} /> : undefined;
-  else if (needsDiscard) turnActions = go("karten", `${game.discards[me.id]} Karten abgeben`);
-  else if (mode && mode !== "robber") turnActions = go("insel", `${BUILDING_NAMES[mode]} auf der Insel setzen`);
-  else if (own && game.phase === "steal") turnActions = go("insel", "Person zum Bestehlen wählen");
+  else if (needsDiscard) turnActions = go("karten", `${discardCount} ${discardCount === 1 ? "Karte" : "Karten"} abgeben`);
   else if (own && game.phase === "roll") turnActions = <Button className="catan-primary catan-roll-button" disabled={busy} onClick={() => void send({ type: "roll" })}><Dices />Würfeln</Button>;
-  else if (own && game.phase === "main" && game.trade) turnActions = go("handel", "Offenen Handel ansehen");
+  else if (incomingTrade) turnActions = go("handel", "Handelsangebot ansehen");
+  else if (outgoingTrade || (own && game.phase === "main" && game.trade)) turnActions = go("handel", "Offenen Handel ansehen");
 
   let islandActions = canEndTurn ? endTurn : turnActions;
   if (mode) islandActions = <>{game.phase === "main" && <Button variant="outline" data-catan-sound="cancel" disabled={busy} onClick={cancelBuild}>Abbrechen</Button>}<Button className="catan-primary" disabled={busy || selected === null || !canBuild} onClick={() => void commit()}>{mode === "robber" ? "Räuber versetzen" : expanded ? "Bauen" : "Bauen bestätigen"}</Button></>;
@@ -229,12 +258,12 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const cardDescription = [
     `${cardCount} Rohstoffkarten`,
     me.development.length ? `${me.development.length} Entwicklungskarten` : null,
-    needsDiscard ? `${game.discards[me.id]} Rohstoffkarten abgeben` : cardCount > 7 ? `Mehr als sieben Karten: Bei einer 7 musst du ${Math.floor(cardCount / 2)} abgeben.` : null,
+    needsDiscard ? `${discardCount} ${discardCount === 1 ? "Rohstoffkarte" : "Rohstoffkarten"} abgeben` : cardCount > 7 ? `Mehr als sieben Karten: Bei einer 7 musst du ${Math.floor(cardCount / 2)} abgeben.` : null,
   ].filter(Boolean).join(", ");
   const badges: Partial<Record<CatanTab, { text?: string; tone: string; description: string }>> = {
     karten: voting ? undefined : { text: String(cardCount), tone: needsDiscard ? "is-alert" : cardCount > 7 ? "is-warn" : "", description: cardDescription },
     bauen: voting ? undefined : { text: String(buildCount), tone: buildCount ? "is-ready" : "", description: `${buildCount} ${buildCount === 1 ? "Bau- oder Kaufoption" : "Bau- oder Kaufoptionen"} mit deinen Rohstoffen verfügbar` },
-    handel: isTradeRecipient(game.trade, me.id) ? { text: "1", tone: "is-alert", description: "Ein Handelsangebot wartet auf deine Antwort" } : game.trade?.fromId === me.id ? { tone: "is-dot", description: "Dein Angebot ist noch offen" } : undefined,
+    handel: incomingTrade ? { text: "1", tone: "is-alert", description: "Ein Handelsangebot wartet auf deine Antwort" } : outgoingTrade ? { tone: "is-dot", description: "Dein Angebot ist noch offen" } : undefined,
     insel: mode || (own && game.phase === "steal") ? { tone: "is-dot", description: "Die Insel wartet auf deine Auswahl" } : undefined,
     uebersicht: activity.unread.length ? { text: String(activity.unread.length), tone: "", description: "Neue Meldungen" } : undefined,
   };
@@ -257,10 +286,16 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   }}>
     {/* Status stays display-only in every phase, including while a menu is open. */}
     <div className={`catan-status ${own ? "is-yours" : ""}`} style={{ "--player-color": PLAYER_COLORS[active.color] } as React.CSSProperties}>
-      <div className="catan-status-main" aria-live="polite" aria-atomic="true"><span className="catan-status-copy"><span><i className="catan-player-dot" aria-hidden="true" /><strong>{statusTitle}</strong></span></span></div>
-      {offline && <span className="catan-status-offline" role="status" aria-label="Verbindung unterbrochen"><WifiOff /></span>}
-      {!voting && <div className="catan-status-roll">{game.dice ? <CatanDice dice={game.dice} /> : <Dices aria-hidden="true" />}</div>}
-      {!voting && <div className="catan-status-points" role="status" aria-label={`Punktestand: Du hast ${victoryPoints(game, me)} von ${game.targetPoints} Siegpunkten`}><span>{victoryPoints(game, me)}<small> / {game.targetPoints}</small></span><span className="catan-status-points-label">Punkte</span></div>}
+      <div className="catan-status-main" aria-live="polite" aria-atomic="true">
+        <i className="catan-player-dot" aria-hidden="true" />
+        <span className="catan-status-copy"><strong>{statusTitle}</strong>{offline
+          ? <span className="catan-status-offline"><WifiOff aria-hidden="true" />Verbindung unterbrochen</span>
+          : statusHint && <span className="catan-status-hint">{statusHint}</span>}</span>
+      </div>
+      {!voting && <div className="catan-status-metrics">
+        <div className="catan-status-roll">{game.dice ? <div className="catan-status-dice"><CatanDice dice={game.dice} /><span aria-hidden="true">{game.dice[0] + game.dice[1]}</span></div> : <Dices aria-hidden="true" />}<span className="catan-status-metric-label">Wurf{game.dice ? "" : " offen"}</span></div>
+        <div className="catan-status-points" role="status" aria-label={`Punktestand: Du hast ${points} von ${game.targetPoints} Siegpunkten`}><span>{points}<small> / {game.targetPoints}</small></span><span className="catan-status-metric-label">Punkte</span></div>
+      </div>}
     </div>
     <div className="catan-world">
     <div ref={setSeaTarget} className="catan-world-sea" aria-hidden="true" />
@@ -302,7 +337,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
       </section>
     </div>
     <div className="catan-tab-panel is-game-menu" {...panelProps("karten")}><CardsPanel onClose={() => closeMenu(true)} game={game} send={send} busy={busy} /></div>
-    <div className="catan-tab-panel is-game-menu" {...panelProps("bauen")}><Screen onClose={() => closeMenu(true)} title="Bauen" subtitle="Wähle, was du errichten möchtest" headingIcon={<Hammer />} actions={<Button className="catan-primary" disabled={busy || chosenBuild === null} onClick={() => { if (chosenBuild) void startBuild(chosenBuild); }}><Hammer />Auswählen</Button>}>
+    <div className="catan-tab-panel is-game-menu" {...panelProps("bauen")}><Screen onClose={() => closeMenu(true)} title="Bauen" subtitle={chosenBuild === "development" ? "Du zahlst die angezeigten Rohstoffe." : chosenBuild ? "Danach auf der Insel platzieren." : "Baukosten und verfügbare Optionen"} headingIcon={<Hammer />} actions={<Button className="catan-primary" disabled={busy || chosenBuild === null} onClick={(event) => { if (chosenBuild) void startBuild(chosenBuild, event.detail === 0); }}><Hammer />Auswählen</Button>}>
       <BuildChoices game={game} busy={busy} selected={chosenBuild} onBuild={(kind) => setBuildChoice({ context: buildContext, kind })} />
     </Screen></div>
     <div className="catan-tab-panel is-game-menu" {...panelProps("handel")}><TradePanel onClose={() => closeMenu(true)} game={game} send={send} busy={busy} /></div>

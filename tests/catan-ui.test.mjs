@@ -129,7 +129,7 @@ test("zeigt fünf angeheftete Menübereiche mit sprechenden Gruppen", () => {
   assert.doesNotMatch(html, /catan-board-selection|Vorheriger Bauplatz|Nächster Bauplatz/);
 });
 
-test("zeigt oben nur die Person am Zug ohne ausklappbare Erklärung und behält Würfel und Punkte", () => {
+test("zeigt die Person am Zug, einen Phasenhinweis, Würfel und Punkte in der Statusleiste", () => {
   let game = foundedGame();
   const active = game.players[game.currentPlayer].id; const other = game.players.find((p) => p.id !== active).id;
   const waiting = ui(game, other);
@@ -137,16 +137,20 @@ test("zeigt oben nur die Person am Zug ohne ausklappbare Erklärung und behält 
   const status = statusRow(waiting);
   assert.ok(status, "Die Statuszeile fehlt.");
   assert.match(status, new RegExp(`${game.players[game.currentPlayer].name} ist am Zug`));
+  assert.match(status, /Würfelt als Nächstes/);
   assert.match(status, /Punktestand: Du hast 2 von 10 Siegpunkten/);
   assert.match(status, /<div class="catan-status-main" aria-live="polite" aria-atomic="true">/);
   assert.doesNotMatch(status, /<button[^>]*class="catan-status-main"|Zug erklären|aria-expanded|lucide-chevron-down|catan-phase-help|Warten auf den Würfelwurf/);
   const ownStatus = statusRow(ui(game, active));
   assert.match(ownStatus, /<strong>Du bist am Zug<\/strong>/);
-  assert.doesNotMatch(ownStatus, /Würfeln, bauen oder handeln/);
+  assert.match(ownStatus, /Jetzt würfeln/);
+  assert.match(ownStatus, /Wurf offen/);
   assert.match(ui(acceptedCatanGame(seats, 12, sequence([0])), seats[0].id), /Erste Siedlung setzen/);
   game = applyCatanAction(game, active, { type: "roll" }, sequence([1, 3]));
   // Nach dem Wurf steht das Ergebnis in derselben Zeile – auch für alle, die nicht am Zug sind.
-  assert.match(ui(game, other), /class="catan-status[^"]*"[\s\S]*?class="catan-dice"[^>]*aria-label="Würfel: 2 und 4, Summe 6"/);
+  const result = statusRow(ui(game, other));
+  assert.match(result, /class="catan-dice"[^>]*aria-label="Würfel: 2 und 4, Summe 6"/);
+  assert.match(result, /<span aria-hidden="true">6<\/span>/);
 });
 
 test("Statusleiste bleibt in jeder Phase auch lokal, beschäftigt und offline reine Anzeige", () => {
@@ -352,20 +356,27 @@ test("normale Pflichtmenüs überlagern dieselbe aktive Insel und behalten eine 
   }
 });
 
-test("Handel startet mit vier Filtern und drei Einstiegskarten", () => {
+test("Handel zeigt verfügbare Tauschwege und hebt das eigene offene Angebot hervor", () => {
   let game = foundedGame();
   const active = game.players[game.currentPlayer].id; const other = game.players.find((p) => p.id !== active).id;
   game = applyCatanAction(game, active, { type: "roll" }, sequence([1, 3]));
   const html = ui(game, active);
   const trade = menu(html, "handel");
-  assert.match(trade, /<h2>Handeln<\/h2>/);
-  assert.match(trade, /class="catan-trade-options">[\s\S]*?Hafen &amp; Bank[\s\S]*?Fester Kurs ab [234]:1[\s\S]*?Mitspielende[\s\S]*?Handle direkt mit einer anderen Person am Tisch[\s\S]*?Eigene Angebote/);
-  assert.equal((trade.match(/class="catan-trade-option\b/g) ?? []).length, 3);
-  assert.match(trade, /class="catan-trade-filters" role="group" aria-label="Handelsbereiche filtern"/);
-  for (const label of ["Alle", "Bank &amp; Hafen", "Mitspielende", "Meine Angebote"]) assert.match(trade, new RegExp(`<button[^>]*aria-pressed="${label === "Alle"}"[^>]*>${label}<\\/button>`));
-  // Erst nach der Wahl folgen die Fragen nach Person, Gabe und Wunsch.
-  assert.doesNotMatch(html, /Schritt \d von 3|catan-trade-partner|catan-resource-picker|catan-two-fields/);
-  assert.match(ui(game, other), new RegExp(`Angebot an ${game.players[game.currentPlayer].name} senden`));
+  assert.match(trade, /<h2\b[^>]*>Handeln<\/h2>/);
+  assert.match(trade, /Hafen &amp; Bank[\s\S]*?Fester Kurs ab [234]:1[\s\S]*?Mitspielende[\s\S]*?Ein Angebot an eine Person oder an alle schicken/);
+  assert.equal((trade.match(/class="catan-trade-option\b/g) ?? []).length, 2);
+  assert.doesNotMatch(trade, /Handelsbereiche filtern|Eigene Angebote/);
+
+  const guestTrade = menu(ui(game, other), "handel");
+  assert.match(guestTrade, /aria-disabled="true"[^>]*>[\s\S]*?Hafen &amp; Bank[\s\S]*?In deinem Zug verfügbar/);
+  assert.match(guestTrade, new RegExp(`Angebot an ${game.players[game.currentPlayer].name} senden`));
+
+  game.players[game.currentPlayer].resources.wood = 1;
+  game = applyCatanAction(game, active, { type: "offer_trade", toId: other, give: { wood: 1 }, receive: { ore: 1 } });
+  const outgoing = menu(ui(game, active), "handel");
+  assert.match(outgoing, /Dein Handelsangebot wartet auf eine Antwort/);
+  assert.match(outgoing, /Eigene Angebote/);
+  assert.equal((outgoing.match(/class="catan-trade-option\b/g) ?? []).length, 1);
 });
 
 test("stellt Holz als Holzstapel statt als Baum dar", () => {
@@ -647,7 +658,7 @@ test("Angebote an alle zeigen jedem Empfänger Antwortaktionen und lassen abgele
     assert.equal(suggestedTab(catanView(offered, id)), "handel");
     assert.deepEqual(navigationTask(catanView(offered, id)), { key: `offer:${offered.trade.id}`, tab: "handel" });
     const html = ui(offered, id); const trade = menu(html, "handel");
-    assert.match(trade, /<h2>Angebot von Robin<\/h2>/);
+    assert.match(trade, /<h2 tabindex="-1">Angebot von Robin<\/h2>/);
     assert.match(trade, /Ablehnen/); assert.match(trade, /Gegenangebot/); assert.match(trade, /Annehmen/);
     assert.match(trade, /Du gibst[\s\S]*1 Erz[\s\S]*Du erhältst[\s\S]*1 Holz/);
     assert.match(trade, /bleibt das Angebot für die anderen offen/);

@@ -107,7 +107,6 @@
 .catan-theme .catan-status-main { display:flex; align-items:center; gap:clamp(10px,1.8vw,22px); flex:1; min-width:0; min-height:44px; }
 .catan-island-mark { display:block; width:clamp(38px,6.6vw,70px); height:clamp(38px,6.6vw,70px); flex-shrink:0; }
 .catan-status-copy { display:grid; gap:4px; min-width:0; }
-.catan-status-copy>span { display:flex; align-items:center; gap:10px; min-width:0; }
 .catan-status-main .catan-player-dot { width:10px; height:10px; }
 .catan-status-main strong { min-width:0; font-size:clamp(.9375rem,2.7vw,1.75rem); line-height:1.2; overflow-wrap:anywhere; }
 .catan-status-roll { display:grid; place-items:center; flex:0 0 auto; width:clamp(44px,8.5vw,86px); height:clamp(44px,6.5vw,66px); color:#ffd477; }
@@ -115,9 +114,6 @@
 .catan-status .catan-dice { font-size:clamp(1.5rem,3.8vw,2.5rem); gap:2px; }
 .catan-theme .catan-status-points { flex-shrink:0; display:grid; justify-items:start; gap:3px; min-height:44px; padding:4px 2px; border:0; background:transparent; color:#f5d58d; font-weight:750; font-size:clamp(1.125rem,2.8vw,1.875rem); line-height:1.1; font-variant-numeric:tabular-nums; }
 .catan-status-points small { color:#b5cad4; font-weight:600; font-size:.68em; white-space:nowrap; }
-.catan-status-points .catan-status-points-label { color:#afc7d2; font-size:clamp(.6875rem,1.65vw,1rem); font-weight:400; }
-.catan-status-offline { display:grid; place-items:center; flex-shrink:0; color:#ffd29a; }
-.catan-status-offline svg { width:18px; height:18px; }
 .catan-theme .catan-hide-button { color:#d5bd87; border:1px solid #3e5762; }
 .catan-turn-details { flex:0 0 auto; padding:12px 14px; margin-bottom:8px; border:1px solid #3e5762; border-radius:12px; background:#142731; }
 .catan-turn-details .catan-kicker { margin-bottom:6px; font-size:.6875rem; letter-spacing:.1em; }
@@ -728,6 +724,8 @@
 .catan-screen-title { flex:1; min-width:0; }
 .catan-screen-title :is(h2,p) { overflow-wrap:anywhere; }
 .is-game-menu .catan-screen-heading h2 { font-size:1.125rem; line-height:1.3; color:#faf4e8; }
+.is-game-menu .catan-screen-title h2[tabindex="-1"] { width:fit-content; max-width:100%; }
+.is-game-menu .catan-screen-title h2[tabindex="-1"]:focus-visible { outline:2px solid #ffe2a0; outline-offset:2px; border-radius:3px; }
 .is-game-menu .catan-screen-heading>svg { flex:0 0 28px; width:28px; height:28px; margin-top:8px; color:#f1ce81; }
 .is-game-menu .catan-screen-heading:has(>button[aria-label="Einen Schritt zurück"])>svg { display:none; }
 .catan-world .is-game-menu .catan-screen-subtitle { margin-top:4px; color:var(--catan-glass-muted); font-size:.8125rem; line-height:1.4; }
@@ -741,15 +739,23 @@
 .catan-theme .catan-world :is(.is-game-menu,.catan-island-dock) .catan-screen-actions [data-slot=button]:disabled { opacity:1; border-color:var(--catan-glass-inner-edge); color:#c1d0d5; background:var(--catan-glass-inner); box-shadow:none; }
 .catan-theme .catan-world .is-game-menu .catan-screen-actions [data-slot=button] { min-width:0; min-height:44px; margin:0; padding:8px 12px; border-radius:var(--catan-glass-button-radius); }
 
-.catan-play>.catan-status { gap:8px; min-height:60px; padding:8px 12px; border-radius:16px; }
-.catan-theme .catan-status-main { gap:8px; }
-.catan-status-main strong { font-size:.9375rem; }
-.catan-status-copy>span { gap:8px; }
-.catan-status-roll { width:auto; min-width:44px; height:44px; }
-.catan-status-roll>svg { width:25px; height:25px; }
-.catan-status .catan-dice { font-size:40px; }
-.catan-theme .catan-status-points { font-size:1.125rem; }
-.catan-status-points .catan-status-points-label { font-size:.625rem; }
+.catan-play>.catan-status { flex-wrap:wrap; gap:clamp(6px,1.2vw,14px); min-height:60px; padding:6px clamp(8px,2vw,16px); border-radius:16px; }
+.catan-play>.catan-status.is-yours { border-color:#c69e527d; background:linear-gradient(105deg,#193c47,#0b2533 75%); }
+.catan-theme .catan-status-main { flex:1 1 min(100%,9rem); gap:9px; }
+.catan-status-main .catan-player-dot { flex:0 0 9px; width:9px; height:9px; }
+.catan-status-copy { gap:3px; }
+.catan-status-main strong { font-size:clamp(.9375rem,2vw,1.125rem); }
+.catan-status-copy :is(.catan-status-hint,.catan-status-offline) { display:block; font-size:.75rem; line-height:1.25; overflow-wrap:anywhere; }
+.catan-status-hint { color:#c1d5dc; }
+.catan-status-copy .catan-status-offline { display:flex; align-items:center; gap:5px; color:#ffd29a; }
+.catan-status-offline svg { flex:0 0 14px; width:14px; height:14px; }
+.catan-status-metrics { display:flex; gap:4px; max-width:100%; margin-inline-start:auto; }
+.catan-play .catan-status-roll, .catan-theme .catan-play .catan-status-points { display:grid; align-content:center; justify-items:center; gap:2px; min-width:46px; min-height:40px; width:auto; height:auto; padding:3px clamp(4px,1.1vw,12px); border:1px solid #6b9dae36; border-radius:10px; background:#061c2a75; line-height:1; }
+.catan-theme .catan-play .catan-status-points { font-size:1rem; }
+.catan-status-roll>svg { width:21px; height:21px; }
+.catan-status-dice { display:flex; align-items:center; gap:3px; font-size:.875rem; font-weight:750; font-variant-numeric:tabular-nums; }
+.catan-status .catan-dice { font-size:clamp(1.25rem,4vw,1.875rem); }
+.catan-status .catan-status-metric-label { color:#c1d5dc; font-size:.625rem; font-weight:500; line-height:1.15; text-align:center; }
 .catan-play .catan-hand-strip { grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
 .catan-world .catan-hand-strip>.catan-hand-resource { min-height:60px; padding:12px 4px 8px; gap:4px 8px; border-radius:var(--catan-glass-button-radius); }
 .catan-play .catan-hand-resource>svg { width:24px; height:24px; }
@@ -757,15 +763,21 @@
 .catan-play .catan-hand-strip small { font-size:.6875rem; }
 .catan-play>.catan-nav { position:relative; z-index:120; display:block; width:min(560px,100%); margin:0 auto; border:1px solid #3e697b66; border-radius:12px 12px 0 0; background:#0b2939; padding-bottom:env(safe-area-inset-bottom); }
 .catan-nav-list { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); width:100%; height:auto; padding:0 4px; }
-.catan-theme .catan-nav-tab { min-width:0; min-height:62px; gap:4px; padding:8px 2px; border:0; border-radius:8px; background:transparent; color:#bdd1dd; font-size:.6875rem; font-weight:500; }
+.catan-theme .catan-nav-tab { min-width:0; min-height:62px; gap:4px; padding:8px 2px; border:0; border-radius:8px; background:transparent; color:#c7dae3; font-size:.6875rem; font-weight:600; }
 .catan-nav-icon { width:34px; height:26px; }
 .catan-nav-icon>svg { width:23px; height:23px; }
 .catan-nav-tab::before { top:auto; bottom:0; height:3px; border-radius:3px; }
-.catan-theme .catan-nav-tab:is([aria-expanded=true],[aria-pressed=true]) { color:#f5d38c; background:#efd18a08; }
+.catan-theme .catan-nav-tab:is([aria-expanded=true],[aria-pressed=true]) { color:#ffe1a0; background:#efd18a17; box-shadow:inset 0 0 0 1px #efd18a32; }
 .catan-nav-tab:is([aria-expanded=true],[aria-pressed=true])::before { background:#edc366; }
 .catan-nav-tab:is([aria-expanded=true],[aria-pressed=true]) .catan-nav-icon { background:transparent; }
+.catan-theme .catan-nav-tab:focus-visible { outline:2px solid #ffe2a0; outline-offset:-3px; }
+@media(min-width:700px) {
+  .catan-theme .catan-nav-tab { flex-direction:row; min-height:54px; gap:5px; padding:8px 6px; font-size:.75rem; }
+  .catan-nav-icon { width:30px; flex:0 0 30px; }
+  .catan-nav-label { white-space:normal; }
+}
 
-.catan-world .is-game-menu .catan-build-list { gap:10px; }
+.catan-world .is-game-menu .catan-build-list { grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:10px; }
 .catan-world .is-game-menu .catan-build-choice { align-items:center; min-height:82px; gap:12px; padding:12px; border:1px solid var(--catan-glass-inner-edge); border-radius:var(--catan-glass-inner-radius); background:var(--catan-glass-inner); box-shadow:none; }
 .is-game-menu .catan-build-choice>svg { width:32px; height:32px; flex:0 0 32px; margin:0; color:#f1ca72; }
 .is-game-menu .catan-build-choice>svg:last-child { width:18px; height:18px; flex-basis:18px; }
@@ -785,9 +797,6 @@
 .catan-world .is-game-menu .catan-build-choice[aria-pressed=true] { border-color:#f4ce7a; background:var(--catan-glass-selected); box-shadow:inset 0 0 0 1px #efc86f55; }
 .catan-world .is-game-menu .catan-build-choice .is-unavailable { font-size:.75rem; color:#ffd0ad; }
 .catan-world .is-game-menu .catan-build-choice[aria-disabled=true] .is-unavailable { color:#ffd0ad; }
-.catan-trade-filters { display:flex; flex-wrap:wrap; gap:5px; }
-.catan-theme .catan-world .catan-trade-filters button { flex:1 1 auto; min-width:0; min-height:44px; padding:8px 12px; border:1px solid var(--catan-glass-inner-edge); border-radius:var(--catan-glass-button-radius); background:var(--catan-glass-inner); color:var(--catan-glass-muted); font-size:.75rem; font-weight:500; }
-.catan-theme .catan-world .catan-trade-filters button[aria-pressed=true] { border-color:#f1ce7a; background:var(--catan-glass-selected); color:#fff0cb; font-weight:650; }
 .catan-world .is-game-menu .catan-development-list { gap:10px; }
 .catan-theme .catan-world .catan-menu-choice { display:flex; align-items:center; justify-content:flex-start; gap:12px; width:100%; min-height:92px; padding:12px; border:1px solid var(--catan-glass-inner-edge); border-radius:var(--catan-glass-inner-radius); color:var(--catan-glass-text); background:var(--catan-glass-inner); text-align:left; }
 .catan-theme .catan-menu-choice>svg:first-child { width:35px; height:35px; flex:0 0 35px; color:#f1cd79; }
@@ -808,7 +817,7 @@
 @media(hover:hover) {
   .catan-theme .catan-nav-tab:hover { color:#ffe0a0; background:#efd18a0c; }
   .catan-world .is-game-menu .catan-build-choice:not([aria-disabled=true]):not([aria-pressed=true]):hover, .catan-theme .catan-world .catan-menu-choice:not(:disabled):not(.is-unavailable):hover { border-color:var(--catan-glass-edge); background:var(--catan-glass-hover); }
-  .catan-theme .catan-world :is(.catan-victim-choice,.catan-person-choice,.catan-overview-link,.catan-development-choice,.catan-trade-filters button,.catan-resource-choices button,.catan-board-controls button,.catan-island-tools button):not(:disabled):not([aria-disabled=true]):not([aria-pressed=true]):hover { border-color:var(--catan-glass-edge); background:var(--catan-glass-hover); }
+  .catan-theme .catan-world :is(.catan-victim-choice,.catan-person-choice,.catan-overview-link,.catan-development-choice,.catan-resource-choices button,.catan-board-controls button,.catan-island-tools button):not(:disabled):not([aria-disabled=true]):not([aria-pressed=true]):hover { border-color:var(--catan-glass-edge); background:var(--catan-glass-hover); }
   .catan-theme .catan-world :is(.is-game-menu,.catan-island-dock) .catan-screen-actions [data-slot=button]:not(:disabled):hover { background:var(--catan-glass-hover); }
   .catan-theme .catan-world :is(.is-game-menu,.catan-island-dock) .catan-screen-actions :is(.catan-primary,.catan-end-turn):not(:disabled):hover { background:#ffe2a1; }
 }
@@ -836,6 +845,11 @@
 .catan-world .is-game-menu .catan-trade-result .is-gain { background:rgba(58,113,80,var(--catan-glass-alpha)); }
 .catan-world .is-game-menu .catan-trade-result .is-loss { background:rgba(137,86,53,var(--catan-glass-alpha)); }
 .catan-world .is-game-menu .catan-inline-hint { color:var(--catan-glass-muted); }
+.catan-theme .catan-world .catan-trade-options .catan-trade-option { min-height:72px; }
+.catan-theme .catan-world .catan-trade-options .catan-trade-open-offer,
+.catan-theme .catan-world .is-game-menu .catan-trade-everyone { border-color:var(--catan-glass-edge); }
+.catan-trade-action-hint { flex:0 0 100%; margin:0; color:#f5d7aa; font-size:.8125rem; line-height:1.35; overflow-wrap:anywhere; }
+.catan-trade-action-hint:empty { position:absolute; }
 .catan-trade-compose .is-loss {
   --catan-trade-ink:#ffd0b5;
   --catan-trade-edge:rgba(234,151,108,.38);
@@ -907,23 +921,26 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
 .catan-theme .catan-play.is-board-expanded .catan-board-field-info { top:calc(var(--catan-hand-height,80px) + 16px); }
 @media(max-width:360px) {
   .catan-play>.catan-status { gap:4px; padding-inline:8px; }
+  .catan-theme .catan-status-main { flex-basis:min(100%,7rem); }
   .catan-status-main strong { font-size:.8125rem; }
+  .catan-status .catan-dice { font-size:24px; }
   .catan-play .catan-hand-strip { gap:4px; }
   .catan-play .catan-hand-strip>.catan-hand-resource { column-gap:4px; }
   .catan-play .catan-hand-resource>svg { width:20px; height:20px; }
   .catan-play .catan-hand-resource b { font-size:1.125rem; }
   .catan-theme .catan-nav-tab { font-size:.625rem; }
-  .is-game-menu>.catan-screen { padding:12px; }
+  .catan-world .is-game-menu>.catan-screen { padding:12px; }
 }
 @media(max-height:600px) {
   .catan-play,.catan-play.is-board-expanded { gap:4px; }
-  .catan-play>.catan-status { min-height:48px; padding-block:2px; }
+  .catan-play>.catan-status, .catan-play.is-board-expanded>.catan-status { min-height:48px; padding-block:2px; }
+  .catan-play .catan-status-roll, .catan-theme .catan-play .catan-status-points { display:flex; align-items:center; gap:5px; }
   .catan-play .catan-hand-strip>.catan-hand-resource { min-height:46px; padding:8px 4px 4px; }
   .catan-play .catan-hand-resource>svg { width:20px; height:20px; }
   .catan-play .catan-hand-resource b { font-size:1.125rem; }
   .catan-play .catan-hand-strip small { font-size:.625rem; }
   .catan-theme .catan-nav-tab { min-height:48px; padding-block:4px; }
-  .is-game-menu>.catan-screen { gap:8px; padding:12px; }
+  .catan-world .is-game-menu>.catan-screen { gap:8px; padding:12px; }
   .catan-card-illustration { width:110px; height:110px; margin:0 auto; }
   .catan-card-illustration-stack { width:100px; height:100px; }
   .catan-card-illustration-compass { top:56px; left:52px; width:27px; height:27px; }
@@ -934,7 +951,7 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
 }
 /* Wide, shallow screens keep enlarged HUD text in one row above the toolbar. */
 @media(min-width:600px) and (max-height:450px) {
-  .catan-play .catan-status-points { display:flex; align-items:center; gap:8px; }
+  .catan-status-copy { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 8px; }
   .catan-play .catan-hand-strip>.catan-hand-resource { grid-template-columns:20px minmax(0,auto) minmax(0,1fr); grid-template-rows:auto; column-gap:4px; padding:4px; }
   .catan-play .catan-hand-resource>svg { grid-column:1; grid-row:1; }
   .catan-play .catan-hand-resource b { grid-column:2; grid-row:1; }
@@ -946,6 +963,71 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
 .catan-menu-stage[data-catan-short-stage=true]>.is-game-menu>.catan-trade-compose { overflow:auto; overscroll-behavior:contain; scroll-padding-block:8px; }
 .catan-menu-stage[data-catan-tiny-stage=true]>.is-game-menu>.catan-screen>.catan-screen-body,
 .catan-menu-stage[data-catan-short-stage=true]>.is-game-menu>.catan-trade-compose>.catan-screen-body { flex:1 0 auto; min-height:44px; overflow:visible; }
+
+/* In-game overview, history and reference pages. */
+.catan-overview-players-heading {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:4px 12px;
+}
+.catan-theme .catan-overview-players-heading h3,
+.catan-overview-screen .catan-animation-preferences h4 {
+  margin:0;
+  color:#dfc58e;
+  font-size:.8125rem;
+  font-weight:700;
+  line-height:1.4;
+}
+.catan-overview-players-heading>span {
+  color:var(--catan-glass-muted,#c5d4d4);
+  font-size:.8125rem;
+  line-height:1.4;
+}
+.catan-world .is-game-menu .catan-overview-screen .catan-player-card[data-current-turn=true] {
+  border-color:#efd18a80;
+  background:var(--catan-glass-selected);
+}
+.catan-overview-current-turn {
+  display:block;
+  margin-top:2px;
+  color:#f5d58d;
+  font-size:.75rem;
+  font-weight:700;
+  line-height:1.3;
+}
+.catan-overview-link-copy { display:grid; gap:4px; line-height:1.3; }
+.catan-overview-link-copy small {
+  color:var(--catan-glass-muted,#c5d4d4);
+  font-size:.8125rem;
+  line-height:1.4;
+}
+.catan-overview-link-copy small>b { color:#f5d58d; }
+.catan-overview-screen .catan-animation-preferences { margin-top:8px; }
+.catan-overview-screen .catan-overview-exit { padding-top:8px; }
+.catan-overview-screen :is(.catan-overview-link,summary):focus-visible { outline-offset:-3px; }
+.catan-overview-screen h2:focus-visible { outline:2px solid #efd18a; outline-offset:4px; }
+.catan-overview-log {
+  display:grid;
+  margin:0;
+  padding:0 0 0 1.5rem;
+  border:1px solid var(--catan-glass-inner-edge,#48616b);
+  border-radius:var(--catan-glass-inner-radius,8px);
+  background:var(--catan-glass-inner,#182f3a);
+  list-style:disc outside;
+}
+.catan-world .is-game-menu .catan-overview-log>.catan-log-entry {
+  border:0;
+  border-radius:0;
+  padding-inline-start:0;
+  background:transparent;
+}
+.catan-overview-log>.catan-log-entry::marker { color:#dfc58e; }
+.catan-world .is-game-menu .catan-overview-log>.catan-log-entry+.catan-log-entry {
+  border-top:1px solid var(--catan-glass-inner-edge);
+}
+
 /* SVG construction feedback follows the map camera and never captures input. */
 .catan-construction-effects,
 .catan-construction-effect,

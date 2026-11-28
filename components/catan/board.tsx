@@ -303,7 +303,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         })}
         {mode === "road" && choices.map((id) => {
           const edge = board.edges[id]; const a = board.vertices[edge.a]; const b = board.vertices[edge.b];
-          return <g key={id} className="catan-map-target" {...interactive(id, `Straße auf Weg ${id + 1} bauen`)}>
+          return <g key={id} className="catan-map-target" data-catan-build-target="" {...interactive(id, `Straße auf Weg ${id + 1} bauen`)}>
             <circle cx={(a.x + b.x) / 2} cy={(a.y + b.y) / 2} r={Math.max(22, hitRadius)} fill="transparent" />
             <line className="catan-target-focus" x1={a.x * .8 + b.x * .2} y1={a.y * .8 + b.y * .2} x2={b.x * .8 + a.x * .2} y2={b.y * .8 + a.y * .2} fill="none" stroke="#fff5c3" strokeWidth={(selected === id ? 9 : 6) * scale + 6} strokeLinecap="round" vectorEffect="non-scaling-stroke" pointerEvents="none" />
             <line className="catan-road-target" x1={a.x * .8 + b.x * .2} y1={a.y * .8 + b.y * .2} x2={b.x * .8 + a.x * .2} y2={b.y * .8 + a.y * .2} stroke={selected === id ? "#ffe7a1" : "#ffe3a4a0"} strokeWidth={selected === id ? 9 : 6} strokeLinecap="round" />
@@ -312,7 +312,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         {(mode === "settlement" || mode === "city") && choices.map((id) => {
           const v = board.vertices[id];
           const radius = camera.zoom >= 2 || selected === id ? 18 : 7;
-          return <g key={id} className="catan-map-target" {...interactive(id, `${mode === "city" ? "Stadt" : "Siedlung"} auf Kreuzung ${id + 1} bauen`)}>
+          return <g key={id} className="catan-map-target" data-catan-build-target="" {...interactive(id, `${mode === "city" ? "Stadt" : "Siedlung"} auf Kreuzung ${id + 1} bauen`)}>
             <circle cx={v.x} cy={v.y} r={Math.max(22, hitRadius)} fill="transparent" />
             <circle className="catan-target-focus" cx={v.x} cy={v.y} r={radius + 5} fill="none" stroke="#fff5c3" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none" />
             <circle className="catan-vertex-target" cx={v.x} cy={v.y} r={radius} fill={buildingPreview?.id === id ? "transparent" : selected === id ? "#ffe7a1" : "#162b34"} stroke="#ffe7a1" strokeWidth="3" />

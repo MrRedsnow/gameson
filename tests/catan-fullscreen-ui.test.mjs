@@ -159,7 +159,7 @@ test("ein eingehendes Angebot öffnet Handel mit Antwortaktionen und eigenem Hin
   const html = ui(game, recipient, { busy: true });
   assertMountedIsland(html, "handel");
   const trade = panel(html, "handel");
-  assert.match(trade, /<h2>Angebot von Robin<\/h2>/);
+  assert.match(trade, /<h2 tabindex="-1">Angebot von Robin<\/h2>/);
   for (const label of ["Ablehnen", "Gegenangebot", "Annehmen"]) assert.match(trade, new RegExp(`<button[^>]*disabled=""[^>]*>${label}<\\/button>`));
   const trigger = (html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []).find((button) => attribute(button, "data-catan-fullscreen-trigger") === "handel");
   assert.match(trigger, /aria-expanded="true"/);

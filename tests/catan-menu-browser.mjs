@@ -236,8 +236,10 @@ try {
     await qa(page, () => page.getByLabel("Perspektive").selectOption("qa-3"));
     await nav(page, "handel").click();
     await trade.locator(".catan-trade-option").filter({ hasText: "Mitspielende" }).click();
-    await expect(trade.locator(".catan-person-choice")).toHaveCount(1);
-    await expect(trade.getByText("An alle schicken", { exact: true })).toHaveCount(0);
+    await expect(trade.getByRole("heading", { name: "Angebot an Anna", exact: true })).toBeFocused();
+    await expect(trade.locator(".catan-person-choice")).toHaveCount(0);
+    await trade.getByRole("button", { name: "Einen Schritt zurück", exact: true }).click();
+    await expect(trade.getByRole("heading", { name: "Handeln", exact: true })).toBeFocused();
     await page.close();
   }
 
@@ -319,8 +321,10 @@ try {
     if (expanded) await statusPage.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
     await nav(statusPage, "bauen").click();
     await menu(statusPage, "bauen").locator(".catan-build-choice").filter({ has: statusPage.locator("strong", { hasText: new RegExp(`^${building}$`) }) }).click();
-    await menu(statusPage, "bauen").getByRole("button", { name: "Auswählen", exact: true }).click();
-    await expect(statusPage.getByRole("button", { name: new RegExp(`^${building} auf (Weg|Kreuzung)`) }).first()).toBeVisible();
+    await menu(statusPage, "bauen").getByRole("button", { name: "Auswählen", exact: true }).press("Enter");
+    const firstPlacement = statusPage.getByRole("button", { name: new RegExp(`^${building} auf (Weg|Kreuzung)`) }).first();
+    await expect(firstPlacement).toBeVisible();
+    await expect(firstPlacement).toBeFocused();
     for (const id of ["karten", "bauen", "handel", "uebersicht"]) {
       await nav(statusPage, id).click();
       await assertDisplayOnlyStatus(statusPage);
@@ -416,12 +420,15 @@ try {
   await scenario(page, "rich");
   await nav(page, "handel").click();
   const trade = menu(page, "handel");
-  await expect(trade.locator(".catan-trade-option")).toHaveCount(3);
-  await trade.getByRole("button", { name: "Meine Angebote", exact: true }).click();
-  await expect(trade.locator(".catan-trade-option")).toHaveCount(1);
-  await trade.locator(".catan-trade-option").click();
-  await expect(trade.getByText("Keine offenen Angebote", { exact: true })).toBeVisible();
+  await expect(trade.locator(".catan-trade-option")).toHaveCount(2);
+  await expect(trade.getByRole("button", { name: /^Eigene Angebote/ })).toHaveCount(0);
+  await trade.getByRole("button", { name: /^Hafen & Bank/ }).press("Enter");
+  await expect(trade.getByRole("heading", { name: "Hafen & Bank", exact: true })).toBeFocused();
+  await expect(trade.getByRole("button", { name: /^Du gibst \d: Holz$/ })).toHaveAccessibleDescription(/in deiner Hand/);
+  await trade.getByRole("button", { name: "Einen Schritt zurück", exact: true }).press("Enter");
+  await expect(trade.getByRole("heading", { name: "Handeln", exact: true })).toBeFocused();
   await scenario(page, "outgoing");
+  await expect(trade.locator(".catan-trade-option")).toHaveCount(1);
   await trade.getByRole("button", { name: /^Eigene Angebote/ }).click();
   await expect(trade.getByRole("button", { name: "Zurückziehen", exact: true })).toBeVisible();
   await scenario(page, "incoming");

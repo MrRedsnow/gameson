@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, Minus, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RESOURCES, RESOURCE_INFO, type Resource, type Resources } from "@/lib/catan";
@@ -8,12 +8,12 @@ import { ResourceIcon } from "./board";
 
 export type Send = (action: import("@/lib/catan").CatanAction) => Promise<boolean>;
 
-export function Screen({ title, eyebrow, subtitle, headingIcon, back, children, actions, headingAction, onClose, className = "" }: {
-  title: string; eyebrow?: string; subtitle?: string; headingIcon?: ReactNode; back?: () => void; children: ReactNode; actions?: ReactNode; headingAction?: ReactNode; onClose?: () => void; className?: string;
+export function Screen({ title, eyebrow, subtitle, headingIcon, back, children, actions, headingAction, headingRef, bodyRef, onClose, className = "" }: {
+  title: string; eyebrow?: string; subtitle?: string; headingIcon?: ReactNode; back?: () => void; children: ReactNode; actions?: ReactNode; headingAction?: ReactNode; headingRef?: Ref<HTMLHeadingElement>; bodyRef?: Ref<HTMLDivElement>; onClose?: () => void; className?: string;
 }) {
   return <section className={`catan-screen ${className}`}>
-    <header className="catan-screen-heading">{back && <Button variant="ghost" size="icon" aria-label="Einen Schritt zurück" onClick={back}><ArrowLeft /></Button>}{headingIcon}<div className="catan-screen-title">{eyebrow && <span className="catan-eyebrow">{eyebrow}</span>}<h2>{title}</h2>{subtitle && <p className="catan-screen-subtitle">{subtitle}</p>}</div>{headingAction}{onClose && <Button type="button" variant="ghost" size="icon" className="catan-menu-close" data-catan-sound="cancel" aria-label="Menü schließen" onClick={onClose}><X /></Button>}</header>
-    <div className="catan-screen-body">{children}</div>
+    <header className="catan-screen-heading">{back && <Button variant="ghost" size="icon" aria-label="Einen Schritt zurück" onClick={back}><ArrowLeft /></Button>}{headingIcon}<div className="catan-screen-title">{eyebrow && <span className="catan-eyebrow">{eyebrow}</span>}<h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h2>{subtitle && <p className="catan-screen-subtitle">{subtitle}</p>}</div>{headingAction}{onClose && <Button type="button" variant="ghost" size="icon" className="catan-menu-close" data-catan-sound="cancel" aria-label="Menü schließen" onClick={onClose}><X /></Button>}</header>
+    <div className="catan-screen-body" ref={bodyRef}>{children}</div>
     {actions && <footer className="catan-screen-actions">{actions}</footer>}
   </section>;
 }
@@ -26,11 +26,12 @@ export function Pager({ index, total, onChange, label = "Seite" }: { index: numb
   </nav>;
 }
 
-export function ResourceChoices({ label, value, onChange, counts, disabled = false }: {
-  label: string; value: Resource; onChange: (value: Resource) => void; counts?: Partial<Resources>; disabled?: boolean;
+export function ResourceChoices({ label, value, onChange, counts, countsLabel, disabled = false }: {
+  label: string; value: Resource; onChange: (value: Resource) => void; counts?: Partial<Resources>; countsLabel?: string; disabled?: boolean;
 }) {
-  return <fieldset className="catan-resource-choices"><legend>{label}</legend><div>{RESOURCES.map((r) => <button type="button" key={r} aria-label={`${label}: ${RESOURCE_INFO[r].label}`} aria-pressed={value === r} disabled={disabled} onClick={() => onChange(r)}>
-    <ResourceIcon resource={r} /><span>{RESOURCE_INFO[r].label}</span>{counts && <strong>{counts[r] ?? 0}</strong>}
+  const countId = useId();
+  return <fieldset className="catan-resource-choices"><legend>{label}</legend><div>{RESOURCES.map((r) => <button type="button" key={r} aria-label={`${label}: ${RESOURCE_INFO[r].label}`} aria-describedby={counts && countsLabel ? `${countId}-${r}` : undefined} aria-pressed={value === r} disabled={disabled} onClick={() => onChange(r)}>
+    <ResourceIcon resource={r} /><span>{RESOURCE_INFO[r].label}</span>{counts && <strong id={countsLabel ? `${countId}-${r}` : undefined}>{counts[r] ?? 0}{countsLabel && <span className="sr-only"> {countsLabel}</span>}</strong>}
   </button>)}</div></fieldset>;
 }
 
