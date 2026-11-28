@@ -103,6 +103,11 @@ test("incoming offers notify the recipient; completed trades use private confirm
   assert.deepEqual(sounds(offered, traded), ["trade_complete", "resource_wood_gain"]);
   assert.deepEqual(sounds(offered, traded, "b"), ["trade_complete", "resource_grain_gain"]);
   assert.deepEqual(sounds(offered, traded, "c"), []);
+  const gift = apply(before, { type: "offer_trade", toId: "a", give: { wood: 1 }, receive: {} }, "b");
+  const received = apply(gift, { type: "accept_trade", offerId: gift.trade.id });
+  assert.deepEqual(sounds(gift, received), ["trade_complete", "resource_wood_gain"]);
+  assert.deepEqual(sounds(gift, received, "b"), ["trade_complete"]);
+  assert.deepEqual(sounds(gift, received, "c"), []);
   const bank = game(); fund(bank, "a", { wood: 4, grain: 1, wool: 1 });
   const exchanged = apply(bank, { type: "bank_trade", give: "wood", receive: "ore" });
   const bought = apply(exchanged, { type: "buy_development" });

@@ -10,8 +10,8 @@ import { BagText, ResourceChoices, Screen, type Send } from "./play-primitives";
 
 export function TradeInventoryPreview({ resources, give, receive, unavailable, showReason = true }: { resources: Resources; give: Partial<Resources>; receive: Partial<Resources>; unavailable?: string; showReason?: boolean }) {
   const reason = unavailable || missingResources(resources, give);
-  return <section className="catan-trade-result" aria-label="Dein Bestand nach dem Handel">
-    <h3>Nach dem Tausch</h3>
+  return <section className="catan-trade-result" aria-label="Rohstoffvorschau">
+    <h3>Dein Bestand danach</h3>
     <div>{RESOURCES.filter((r) => (receive[r] ?? 0) !== (give[r] ?? 0)).map((r) => {
       const change = (receive[r] ?? 0) - (give[r] ?? 0);
       return <span key={r} className={change > 0 ? "is-gain" : "is-loss"}><ResourceIcon resource={r} /><strong>{RESOURCE_INFO[r].label}</strong><b>{`${change > 0 ? "+" : "-"}${Math.abs(change)}`}</b><small>{reason ? "Danach —" : `Danach ${resources[r] + change}`}</small></span>;
@@ -21,6 +21,7 @@ export function TradeInventoryPreview({ resources, give, receive, unavailable, s
 }
 
 type View = "choice" | "offers" | "bank" | "who" | "compose";
+const firstAcceptanceHint = "Die erste Annahme schließt das Angebot ab.";
 
 function signedQuantity(quantity: number) {
   if (quantity === 0) return "0";
@@ -30,7 +31,7 @@ function signedQuantity(quantity: number) {
 function summarizeQuantities(quantities: Resources, sign: -1 | 1) {
   return RESOURCES.filter((resource) => quantities[resource] * sign > 0)
     .map((resource) => `${signedQuantity(quantities[resource])} ${RESOURCE_INFO[resource].label}`)
-    .join(", ") || "Noch nichts gewählt";
+    .join(", ") || "Keine Rohstoffe";
 }
 
 export function TradePanel({ game, send, busy, turnActions, onClose }: { game: CatanView; send: Send; busy: boolean; turnActions?: ReactNode; onClose?: () => void }) {
@@ -90,15 +91,19 @@ export function TradePanel({ game, send, busy, turnActions, onClose }: { game: C
     const waitingNames = game.players.filter((p) => isTradeRecipient(offer, p.id)).map((p) => p.name).join(", ");
     const payment = incoming ? offer.receive : offer.give; const receipt = incoming ? offer.give : offer.receive;
     const reason = incoming ? missingResources(me.resources, payment) : undefined;
-    return <Screen {...screenProps} title={incoming ? `Angebot von ${from.name}` : ownOffer ? `Angebot an ${toName}` : offer.toId === null ? `${from.name} bietet allen einen Handel an` : `${from.name} handelt mit ${toName}`} eyebrow="Offener Handel" subtitle={ownOffer ? "Warte auf eine Antwort oder passe dein Angebot an." : undefined} headingIcon={<ArrowRightLeft />} back={ownOffer ? () => navigate("choice") : undefined} actions={involved || isTurn ? <>
+    const isGift = resourceCount(offer.receive) === 0;
+    const isRequest = resourceCount(offer.give) === 0;
+    const offerType = isGift ? "Geschenk" : isRequest ? "Rohstoffanfrage" : "Offener Handel";
+    const acceptLabel = isGift ? "Geschenk annehmen" : isRequest ? "Rohstoffe geben" : "Annehmen";
+    return <Screen {...screenProps} title={incoming ? `Angebot von ${from.name}` : ownOffer ? `Angebot an ${toName}` : `Angebot von ${from.name} an ${toName}`} eyebrow={offerType} subtitle={ownOffer ? "Warte auf eine Antwort oder passe dein Angebot an." : undefined} headingIcon={<ArrowRightLeft />} back={ownOffer ? () => navigate("choice") : undefined} actions={involved || isTurn ? <>
       {incoming && tradeHint(reason)}
       <Button variant="outline" disabled={busy} onClick={async () => { if (await send({ type: "cancel_trade", offerId: offer.id })) reset(); }}>{ownOffer ? "Zurückziehen" : incoming ? "Ablehnen" : "Handel schließen"}</Button>
       {involved && <Button variant="outline" className={ownOffer ? "catan-primary" : undefined} disabled={busy} onClick={reviseOffer}>{incoming ? "Gegenangebot" : "Ändern"}</Button>}
-      {incoming && <Button className="catan-primary" aria-describedby={reason ? hintId : undefined} disabled={busy || Boolean(reason)} onClick={async () => { if (await send({ type: "accept_trade", offerId: offer.id })) reset(); }}>Annehmen</Button>}
+      {incoming && <Button className="catan-primary" aria-describedby={reason ? hintId : undefined} disabled={busy || Boolean(reason)} onClick={async () => { if (await send({ type: "accept_trade", offerId: offer.id })) reset(); }}>{acceptLabel}</Button>}
     </> : undefined}>
       <div className="catan-exchange"><p><span>{involved ? "Du gibst" : `${from.name} gibt`}</span><strong><BagText bag={payment} /></strong></p><p><span>{involved ? "Du erhältst" : `${from.name} erhält`}</span><strong><BagText bag={receipt} /></strong></p></div>
       {involved && <TradeInventoryPreview resources={me.resources} give={payment} receive={receipt} showReason={!incoming} />}
-      {offer.toId === null ? <p className="catan-inline-hint">{ownOffer ? `${waitingNames} können dein Angebot annehmen. Die erste Annahme schließt den Tausch ab.` : incoming ? "Die erste Annahme schließt den Tausch ab. Wenn du ablehnst, bleibt das Angebot für die anderen offen." : "Du hast dieses Angebot abgelehnt. Die anderen können weiterhin antworten."}</p> : !incoming && <p className="catan-inline-hint">{ownOffer ? `${toName} entscheidet über dein Angebot.` : "Dieser Handel muss zuerst abgeschlossen werden."}</p>}
+      {offer.toId === null ? <p className="catan-inline-hint">{ownOffer ? `${waitingNames} können dein Angebot annehmen. ${firstAcceptanceHint}` : incoming ? `${firstAcceptanceHint} Wenn du ablehnst, bleibt das Angebot für die anderen offen.` : "Du hast dieses Angebot abgelehnt. Die anderen können weiterhin antworten."}</p> : !incoming && <p className="catan-inline-hint">{ownOffer ? `${toName} entscheidet über dein Angebot.` : "Dieser Handel muss zuerst abgeschlossen werden."}</p>}
     </Screen>;
   }
 
@@ -126,7 +131,7 @@ export function TradePanel({ game, send, busy, turnActions, onClose }: { game: C
   }
 
   if (view === "who" || (view === "compose" && !recipientName)) return <Screen {...screenProps} title="Mit wem handelst du?" subtitle="Wähle, wer dein Angebot erhält." headingIcon={<Users />} back={() => navigate("choice")} actions={turnActions}>
-    {isTurn && <button type="button" className="catan-person-choice catan-trade-everyone" disabled={busy} onClick={() => selectPartner(null)}><Users aria-hidden="true" /><span><strong>An alle schicken</strong><small>Die erste Annahme schließt den Tausch ab.</small></span><ChevronRight aria-hidden="true" /></button>}
+    {isTurn && <button type="button" className="catan-person-choice catan-trade-everyone" disabled={busy} onClick={() => selectPartner(null)}><Users aria-hidden="true" /><span><strong>An alle schicken</strong><small>{firstAcceptanceHint}</small></span><ChevronRight aria-hidden="true" /></button>}
     {recipients.map((p) => <button type="button" className="catan-person-choice" key={p.id} style={{ "--player-color": PLAYER_COLORS[p.color] } as React.CSSProperties} disabled={busy} onClick={() => selectPartner(p.id)}><i className="catan-player-dot" aria-hidden="true" /><span><strong>{p.name}</strong><small>{p.resourceCount} {p.resourceCount === 1 ? "Rohstoffkarte" : "Rohstoffkarten"}</small></span><ChevronRight aria-hidden="true" /></button>)}
   </Screen>;
 
@@ -142,13 +147,11 @@ export function TradePanel({ game, send, busy, turnActions, onClose }: { game: C
     const blockedByOffer = offer && !ownOffer && !incoming;
     const hasOffered = resourceCount(offered) > 0;
     const hasWanted = resourceCount(wanted) > 0;
-    let incomplete: string | undefined;
-    if (!hasOffered && !hasWanted) incomplete = "Wähle, was du gibst und was du erhalten möchtest.";
-    else if (!hasOffered) incomplete = "Wähle mindestens einen Rohstoff zum Abgeben.";
-    else if (!hasWanted) incomplete = "Wähle mindestens einen Rohstoff zum Erhalten.";
+    const incomplete = !hasOffered && !hasWanted ? "Wähle mindestens einen Rohstoff zum Abgeben oder Erhalten." : undefined;
     const reason = blockedByOffer ? "Schließe zuerst das offene Handelsangebot ab." : missingResources(me.resources, offered) ?? incomplete;
-    const hint = reason ?? (toAll ? "Die erste Annahme schließt den Tausch ab." : undefined);
-    const submitLabel = incoming ? "Gegenangebot senden" : ownOffer ? "Änderung senden" : "Handel anbieten";
+    const hint = reason ?? (toAll ? firstAcceptanceHint : undefined);
+    const newOfferLabel = hasOffered === hasWanted ? "Handel anbieten" : hasOffered ? "Geschenk anbieten" : "Rohstoffe anfragen";
+    const submitLabel = incoming ? "Gegenangebot senden" : ownOffer ? "Änderung senden" : newOfferLabel;
     const changeQuantity = (resource: Resource, step: -1 | 1) => {
       setQuantities((current) => ({ ...current, [resource]: current[resource] + step }));
     };
@@ -160,7 +163,7 @@ export function TradePanel({ game, send, busy, turnActions, onClose }: { game: C
         <section className="is-loss"><h3>− Du gibst ab</h3><strong>{summarizeQuantities(quantities, -1)}</strong></section>
         <section className="is-gain"><h3>+ Du erhältst</h3><strong>{summarizeQuantities(quantities, 1)}</strong></section>
       </div>
-      <div className="catan-trade-quantities" role="group" aria-label="Rohstoffmengen für den Tausch">
+      <div className="catan-trade-quantities" role="group" aria-label="Rohstoffmengen für das Angebot">
         {RESOURCES.map((resource) => {
           const quantity = quantities[resource];
           const { label } = RESOURCE_INFO[resource];

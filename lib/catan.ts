@@ -1,6 +1,6 @@
 /** Rules engine shared by the authoritative online game and device-local play.
  * Reference: CATAN base rules & almanac (2020), including combined trade/build.
- * Gameson house rule: selectable victory target, default 12 instead of 10.
+ * Gameson house rules: selectable victory target (default 12) and gifts through player trade.
  */
 export const RESOURCES = ["wood", "brick", "wool", "grain", "ore"] as const;
 export const RESOURCE_CARDS_PER_TYPE = 19;
@@ -411,6 +411,11 @@ function resourceOriginsForGain(before: CatanGame, game: CatanGame, playerId: st
   });
 }
 
+function tradeGiftMessage(offer: TradeOffer, from: string, to: string): string | undefined {
+  if (!resourceCount(offer.receive)) return `${from} schenkt ${to} Rohstoffe.`;
+  if (!resourceCount(offer.give)) return `${to} schenkt ${from} Rohstoffe.`;
+}
+
 /** Record each confirmed action, so opposite changes between two polls cannot cancel out. */
 function recordNotifications(before: CatanGame, game: CatanGame, actorId: string, action: CatanAction) {
   const actor = before.players.find((p) => p.id === actorId)!;
@@ -432,7 +437,14 @@ function recordNotifications(before: CatanGame, game: CatanGame, actorId: string
     case "discard": source = "Räuber · Abgabe"; message = "Eine 7 wurde gewürfelt. Du gibst die Hälfte deiner Rohstoffkarten ab."; break;
     case "steal": source = "Räuber · Diebstahl"; message = `${actor.name} stiehlt ${game.players.find((p) => p.id === action.victimId)!.name} eine Rohstoffkarte.`; break;
     case "bank_trade": source = tradeRatio(before, actorId, action.give) < 4 ? "Hafenhandel" : "Bankhandel"; message = "Dein Tausch ist abgeschlossen."; break;
-    case "accept_trade": source = "Handel"; message = `${game.players.find((p) => p.id === before.trade!.fromId)!.name} und ${actor.name} haben getauscht.`; break;
+    case "accept_trade": {
+      const offer = before.trade!;
+      const from = before.players.find((p) => p.id === offer.fromId)!;
+      const gift = tradeGiftMessage(offer, from.name, actor.name);
+      source = gift ? "Geschenk" : "Handel";
+      message = gift ?? `${from.name} und ${actor.name} haben getauscht.`;
+      break;
+    }
     case "buy_development": {
       source = "Entwicklungskarte · Kauf"; message = "Du bezahlst eine Entwicklungskarte.";
       const card = game.players.find((p) => p.id === actorId)!.development.at(-1)!;
@@ -457,7 +469,7 @@ function recordNotifications(before: CatanGame, game: CatanGame, actorId: string
       gains[r] = Math.max(0, player.resources[r] - previous.resources[r]);
       losses[r] = Math.max(0, previous.resources[r] - player.resources[r]);
     }
-    // A trade has two receipts: its payment must stay visible alongside its gain.
+    // Record payments and gains separately when a player has both.
     for (const [tone, resources] of [["loss", losses], ["gain", gains]] as const) {
       if (resourceCount(resources)) {
         const resourceOrigins = tone === "gain" ? resourceOriginsForGain(before, game, player.id, action, gains) : undefined;
@@ -599,7 +611,7 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
       assert(action.toId === null ? active.id === actorId : to && to.id !== actorId && (active.id === actorId || active.id === to.id), "Ein Handel muss die Person am Zug einschließen.");
       assert(!game.trade || game.trade.fromId === actorId || isTradeRecipient(game.trade, actorId), "Warte, bis der laufende Handel beendet ist.");
       const give = readResources(action.give, game.playerTier); const receive = readResources(action.receive, game.playerTier);
-      assert(resourceCount(give) > 0 && resourceCount(receive) > 0, "Beide Seiten müssen Rohstoffe tauschen.");
+      assert(resourceCount(give) > 0 || resourceCount(receive) > 0, "Wähle mindestens einen Rohstoff zum Abgeben oder Erhalten.");
       assert(RESOURCES.every((r) => !give[r] || !receive[r]), "Gleiche Rohstoffarten dürfen nicht auf beiden Seiten stehen.");
       assert(canAfford(player.resources, give), "Du besitzt die angebotenen Rohstoffe nicht.");
       addLog(game, `${player.name} bietet ${to ? to.name : "allen Mitspielenden"} einen Handel an.`);
@@ -611,7 +623,8 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
       const from = game.players.find((p) => p.id === offer.fromId)!;
       assert(canAfford(from.resources, offer.give) && canAfford(player.resources, offer.receive), "Mindestens einer Seite fehlen inzwischen die Rohstoffe.");
       transfer(from.resources, player.resources, offer.give); transfer(player.resources, from.resources, offer.receive);
-      addLog(game, `${from.name} und ${player.name} handeln miteinander.`); game.trade = null; break;
+      addLog(game, tradeGiftMessage(offer, from.name, player.name) ?? `${from.name} und ${player.name} handeln miteinander.`);
+      game.trade = null; break;
     }
     case "cancel_trade": {
       main(); const offer = game.trade;

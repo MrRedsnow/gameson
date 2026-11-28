@@ -25,7 +25,7 @@ export function catanSoundEvents(previous: CatanView | null, current: CatanView)
       else if (notice.playerId === null && notice.tone === "info" && notice.title !== "Siegpunktkarten aufgedeckt") sounds.add("development_play");
     }
     if (notice.kind === "resources" && notice.playerId === me) {
-      if (["Handel", "Bankhandel", "Hafenhandel"].includes(notice.title)) sounds.add("trade_complete");
+      if (["Handel", "Geschenk", "Bankhandel", "Hafenhandel"].includes(notice.title)) sounds.add("trade_complete");
       if (notice.title === "Räuber · Diebstahl") sounds.add("resource_steal");
     }
   }

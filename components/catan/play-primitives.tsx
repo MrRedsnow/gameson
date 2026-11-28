@@ -50,5 +50,5 @@ export function ResourceAmounts({ label, value, maximum, onChange, disabled, lim
 }
 
 export function BagText({ bag }: { bag: Partial<Resources> }) {
-  return <span>{RESOURCES.filter((r) => bag[r]).map((r) => `${bag[r]} ${RESOURCE_INFO[r].label}`).join(", ") || "Noch nichts gewählt"}</span>;
+  return <span>{RESOURCES.filter((r) => bag[r]).map((r) => `${bag[r]} ${RESOURCE_INFO[r].label}`).join(", ") || "Keine Rohstoffe"}</span>;
 }

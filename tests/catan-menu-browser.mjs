@@ -122,6 +122,39 @@ async function assertTradeEditor() {
   }
   await tradePage.close();
 }
+
+async function assertOneSidedTrades() {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  page.on("pageerror", (error) => errors.push(error.message));
+  await loadPreview(page);
+  const trade = menu(page, "handel");
+  const hand = page.getByRole("group", { name: /^Deine Rohstoffe:/ });
+  await nav(page, "handel").click();
+  await chooseTradeRecipient(trade, "Benjamin Alexander");
+  await tradeStep(trade, "Holz", "Minus").click();
+  await trade.getByRole("button", { name: "Geschenk anbieten", exact: true }).click();
+  await qa(page, () => page.getByLabel("Perspektive").selectOption("qa-1"));
+  await expect(trade.getByText("Geschenk", { exact: true })).toBeVisible();
+  await expect(trade.locator(".catan-exchange")).toContainText(/Du gibst\s*Keine Rohstoffe/);
+  await expect(trade.locator(".catan-exchange")).toContainText(/Du erhältst\s*1 Holz/);
+  await trade.getByRole("button", { name: "Geschenk annehmen", exact: true }).click();
+  await expect(hand).toHaveAccessibleName(/2 Holz, 1 Lehm, 1 Wolle, 1 Getreide, 1 Erz/);
+
+  await qa(page, () => page.getByLabel("Perspektive").selectOption("qa-0"));
+  await nav(page, "handel").click();
+  await chooseTradeRecipient(trade, "Benjamin Alexander");
+  await tradeStep(trade, "Erz", "Plus").click();
+  await trade.getByRole("button", { name: "Rohstoffe anfragen", exact: true }).click();
+  await qa(page, () => page.getByLabel("Perspektive").selectOption("qa-1"));
+  await expect(trade.getByText("Rohstoffanfrage", { exact: true })).toBeVisible();
+  await expect(trade.locator(".catan-exchange")).toContainText(/Du gibst\s*1 Erz/);
+  await expect(trade.locator(".catan-exchange")).toContainText(/Du erhältst\s*Keine Rohstoffe/);
+  await trade.getByRole("button", { name: "Rohstoffe geben", exact: true }).click();
+  await expect(hand).toHaveAccessibleName(/2 Holz, 1 Lehm, 1 Wolle, 1 Getreide, 0 Erz/);
+  await qa(page, () => page.getByLabel("Perspektive").selectOption("qa-0"));
+  await expect(hand).toHaveAccessibleName(/4 Holz, 5 Lehm, 5 Wolle, 5 Getreide, 6 Erz/);
+  await page.close();
+}
 try {
   for (const [width, height] of sizes) {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
@@ -212,7 +245,7 @@ try {
     await expect(submit).toBeDisabled();
     await tradeStep(trade, "Holz", "Minus").click();
     await expect(tradeAmount(trade, "Holz")).toHaveText("−1");
-    await expect(submit).toBeDisabled();
+    await expect(trade.getByRole("button", { name: "Geschenk anbieten", exact: true })).toBeEnabled();
     await tradeStep(trade, "Erz", "Plus").click();
     await expect(tradeAmount(trade, "Erz")).toHaveText("+1");
     await expect(trade.getByText("−1 Holz", { exact: true })).toBeVisible();
@@ -244,6 +277,7 @@ try {
   }
 
   await assertTradeEditor();
+  await assertOneSidedTrades();
 
   const desktop = await browser.newPage({ viewport:{width:1440,height:1000}, reducedMotion:"reduce" });
   desktop.on("pageerror", (error) => errors.push(error.message));

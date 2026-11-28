@@ -276,11 +276,10 @@ test("Bank und Häfen erlauben 4:1, 3:1 und passende 2:1-Tausche", () => {
   assert.throws(() => act(g, { type: "bank_trade", give: "ore", receive: "ore" }), /unterschiedliche/);
 });
 
-test("Spielerhandel braucht beide Seiten, kann gekontert werden und erlaubt keine Geschenke", () => {
+test("Spielerhandel schließt die Person am Zug ein und kann gekontert werden", () => {
   let g = fresh(); g.phase = "main"; g.turn = 1; const [a, b, c] = g.players;
   fund(g, a.id, { wood: 3 }); fund(g, b.id, { ore: 2 });
   assert.throws(() => applyCatanAction(g, b.id, { type: "offer_trade", toId: c.id, give: { ore: 1 }, receive: { wood: 1 } }), /am Zug/);
-  assert.throws(() => act(g, { type: "offer_trade", toId: b.id, give: { wood: 1 }, receive: {} }), /Beide/);
   assert.throws(() => act(g, { type: "offer_trade", toId: b.id, give: { wood: 1 }, receive: { wood: 1 } }), /Gleiche/);
   g = act(g, { type: "offer_trade", toId: b.id, give: { wood: 1 }, receive: { ore: 1 } });
   assert.equal(localActorId(g), b.id); const oldId = g.trade.id;
@@ -289,6 +288,47 @@ test("Spielerhandel braucht beide Seiten, kann gekontert werden und erlaubt kein
   assert.throws(() => applyCatanAction(g, b.id, { type: "accept_trade", offerId: oldId }), /verfügbar/);
   g = act(g, { type: "accept_trade", offerId: g.trade.id });
   assert.equal(g.trade, null); assert.equal(active(g).resources.wood, 1); assert.equal(active(g).resources.ore, 1); invariant(g);
+});
+
+test("Spielerhandel überträgt angebotene und angefragte Geschenke erst nach Annahme", () => {
+  for (const isRequest of [false, true]) {
+    const game = fresh(); game.phase = "main"; game.turn = 1;
+    const [from, to] = game.players;
+    const giver = isRequest ? to : from;
+    const receiver = isRequest ? from : to;
+    fund(game, giver.id, { wood: 3 });
+    const action = { type: "offer_trade", toId: to.id, give: isRequest ? {} : { wood: 2 }, receive: isRequest ? { wood: 2 } : {} };
+    const offer = act(game, action);
+    assert.deepEqual(offer.players, game.players);
+    assert.equal(localActorId(offer), to.id);
+    const accept = { type: "accept_trade", offerId: offer.trade.id };
+    const decline = { type: "cancel_trade", offerId: offer.trade.id };
+    const declined = applyCatanAction(offer, to.id, decline);
+    assert.equal(declined.trade, null);
+    assert.deepEqual(declined.players, game.players);
+
+    const accepted = applyCatanAction(offer, to.id, accept);
+    assert.equal(accepted.trade, null);
+    assert.equal(localActorId(accepted), from.id);
+    assert.equal(accepted.players.find((p) => p.id === giver.id).resources.wood, 1);
+    assert.equal(accepted.players.find((p) => p.id === receiver.id).resources.wood, 2);
+    assert.deepEqual(accepted.players.slice(2), game.players.slice(2));
+    assert.deepEqual(accepted.bank, game.bank);
+    assert.equal(accepted.log.at(-1).text, `${giver.name} schenkt ${receiver.name} Rohstoffe.`);
+    assert.deepEqual(accepted.notifications.map(({ playerId, tone, title, resources }) => [playerId, tone, title, resources.wood]).sort(), [
+      [giver.id, "loss", "Geschenk", 2], [receiver.id, "gain", "Geschenk", 2],
+    ].sort());
+    assert.throws(() => applyCatanAction(accepted, to.id, accept), /verfügbar/);
+    invariant(accepted);
+
+    if (isRequest) {
+      const unaffordable = act(game, { ...action, receive: { wood: 4 } });
+      assert.throws(() => applyCatanAction(unaffordable, to.id, { ...accept, offerId: unaffordable.trade.id }), /fehlen/);
+      assert.deepEqual(unaffordable.players, game.players);
+    } else {
+      assert.throws(() => act(game, { ...action, give: { wood: 4 } }), /besitzt/);
+    }
+  }
 });
 
 test("Angebote an alle erlauben jedem Empfänger genau einen gemeinsamen Tausch", () => {
@@ -341,7 +381,7 @@ test("Angebote an alle halten Zugregeln und Rohstoffprüfung ein und können zur
   assert.throws(() => applyCatanAction(game, b.id, { ...action, give: { ore: 1 }, receive: { wood: 1 } }), /am Zug/);
   assert.throws(() => act({ ...game, phase: "roll" }, action), /Würfle/);
   assert.throws(() => act(game, { ...action, give: { wood: 4 } }), /besitzt/);
-  assert.throws(() => act(game, { ...action, receive: {} }), /Beide/);
+  assert.throws(() => act(game, { ...action, give: {}, receive: {} }), /mindestens einen Rohstoff/);
   assert.throws(() => act(game, { ...action, receive: { wood: 1 } }), /Gleiche/);
   const offered = act(game, action); const offerId = offered.trade.id;
   assert.equal(act(offered, { type: "cancel_trade", offerId }).trade, null);
