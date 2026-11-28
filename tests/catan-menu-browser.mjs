@@ -150,6 +150,8 @@ async function assertResourceHand(page, { expanded, mobile }) {
   await expect(total).toHaveCSS("background-color", "rgba(12, 48, 63, 0.6)");
   await page.mouse.move(0, 0);
   const background = await total.evaluate((tile) => getComputedStyle(tile).background);
+  const border = await page.locator(".catan-fullscreen-toggle").evaluate((tool) => getComputedStyle(tool).border);
+  await expect(total).toHaveCSS("border", border);
   for (const tool of [".catan-fullscreen-toggle", ".catan-sound-toggle"]) {
     await expect(page.locator(tool)).toHaveCSS("background", background);
   }
@@ -668,8 +670,8 @@ try {
   await expect(developmentInventory.locator("svg")).toHaveClass(/\blucide-file-badge\b/);
 
   await scenario(page, "poor");
-  const controlBorder = await page.locator(".catan-fullscreen-toggle").evaluate((tool) => getComputedStyle(tool).borderTopColor);
-  await expect(page.locator(".catan-hand-total")).toHaveCSS("border-top-color", controlBorder);
+  const fullscreenBorder = await page.locator(".catan-fullscreen-toggle").evaluate((tool) => getComputedStyle(tool).border);
+  await expect(page.locator(".catan-hand-total")).toHaveCSS("border", fullscreenBorder);
   await nav(page, "bauen").click();
   await expect(build.locator(".catan-build-choice[aria-disabled=true]")).toHaveCount(4);
   await expect(build.locator(".catan-cost b.is-missing")).toHaveCount(11);
@@ -698,6 +700,7 @@ try {
   await expect(nav(page, "karten")).toHaveAccessibleName("Rohstoffe abgeben, 0 Entwicklungskarten");
   await expect(nav(page, "karten").locator(".catan-nav-badge")).toHaveText("0");
   await expect(page.locator(".catan-hand-total")).toHaveAccessibleName("25 Rohstoffkarten. Jetzt 12 Karten abgeben.");
+  await expect(page.locator(".catan-hand-total")).toHaveCSS("border", fullscreenBorder);
   await expect(menu(page, "karten").getByRole("heading", { name: "Rohstoffe abgeben", exact: true })).toBeVisible();
 
   // Close the menu to reach the island action; the header keeps the scoreboard shortcut.

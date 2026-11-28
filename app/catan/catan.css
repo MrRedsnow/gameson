@@ -328,8 +328,6 @@
 .catan-hand-resource b { justify-self:start; color:#fff8ed; font-size:clamp(1.25rem,3.5vw,2.25rem); font-weight:750; line-height:1; }
 .catan-hand-resource small { grid-column:1/-1; color:#f0ede4; font-size:clamp(.6875rem,1.8vw,1.125rem); font-weight:400; line-height:1.2; text-align:center; overflow-wrap:anywhere; }
 .catan-hand-strip>.catan-hand-total { --resource-bg:var(--catan-glass-tint); --resource-border:var(--catan-glass-edge); color:var(--catan-glass-text); }
-.catan-hand-bar.is-warn .catan-hand-total { --resource-border:#b8772a; }
-.catan-hand-bar.is-alert .catan-hand-total { --resource-border:#c74a3c; }
 .catan-supply { display:flex; align-items:center; gap:11px; font-size:.9375rem; font-weight:650; color:#cddada; font-variant-numeric:tabular-nums; }
 .catan-supply span { display:inline-flex; align-items:center; gap:4px; }
 .catan-supply svg { width:16px; height:16px; color:#d5bd87; }
