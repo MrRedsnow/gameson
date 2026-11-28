@@ -44,15 +44,15 @@ function environment(t, game, { reducedMotion = false } = {}) {
   const globals = { document, window: { matchMedia: () => motion }, requestAnimationFrame: (callback) => { const next = ++id; frames.set(next, callback); return next; }, cancelAnimationFrame: (frame) => frames.delete(frame) };
   const original = Object.fromEntries(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   Object.entries(globals).forEach(([key, value]) => Object.defineProperty(globalThis, key, { configurable: true, writable: true, value }));
-  const svg = new Node("svg"); const layer = new Node(); const traveller = new Node("use");
+  const svg = new Node("svg"); const layer = new Node(); const rollLayer = new Node(); const traveller = new Node("use");
   const setRobberPosition = (hexId) => { const hex = game.board.hexes[hexId]; traveller.setAttribute("transform", `translate(${hex.x} ${hex.y})`); };
   setRobberPosition(game.robberHex); svg.queries.set("[data-catan-robber-traveller]", traveller);
   const numbers = game.board.hexes.map((hex) => { const node = new Node("text"); svg.queries.set(`[data-catan-number="${hex.id}"]`, node); return node; });
   const harbors = game.board.harbors.map((harbor) => { const node = new Node(); svg.queries.set(`[data-catan-harbor="${harbor.edge}"]`, node); return node; });
   const busy = [];
-  const playback = new BoardEffectsPlayback(svg, layer, game, true, 0, (value) => busy.push(value));
+  const playback = new BoardEffectsPlayback(svg, layer, rollLayer, game, true, 0, (value) => busy.push(value));
   t.after(() => { playback.dispose(); Object.entries(original).forEach(([key, descriptor]) => { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; }); });
-  return { svg, layer, traveller, numbers, harbors, document, motion, frames, busy, playback, setRobberPosition, frameAt(time) { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach((callback) => callback(time)); } };
+  return { svg, layer, rollLayer, traveller, numbers, harbors, document, motion, frames, busy, playback, setRobberPosition, frameAt(time) { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach((callback) => callback(time)); } };
 }
 function rolled(game, sumHex) {
   const next = structuredClone(game); next.sequence++; next.phase = "main";
@@ -72,51 +72,62 @@ test("harbor access derives only owners with a building at either coast endpoint
   assert.deepEqual(harborOwners(game.board, harbor.edge), ["a"]);
 });
 
-test("production outlines wait for dice docking, pulse 900ms and mark the historical robber field", (t) => {
+test("production outlines and halos pulse after the dice dock and mark the historical robber field", (t) => {
   const before = initial(); const hex = before.board.hexes.find((hex) => hex.number && hex.number !== 7);
   before.robberHex = hex.id; const next = rolled(before, hex.id);
+  const markup = renderToStaticMarkup(createElement(CatanBoard, { game: before, mode: null, choices: [], selected: null, onSelect() {}, disabled: false }));
+  assert.match(markup, /class="catan-roll-effects"[^>]*>\s*<\/g>[\s\S]*?data-catan-number=/, "The roll halo draws below the number badges.");
   const env = environment(t, before);
   env.document.documentElement.classList.add("catan-dice-rolling"); env.playback.update(next);
-  env.frameAt(0); env.frameAt(2400); assert.equal(env.layer.children.length, 0);
+  env.frameAt(0); env.frameAt(2400); assert.equal(env.rollLayer.children.length, 0);
   env.document.documentElement.classList.remove("catan-dice-rolling"); env.frameAt(2410);
-  const label = env.layer.children.find((node) => node.textContent === "Blockiert");
-  const fields = env.layer.children.filter((node) => node.tagName === "polygon");
+  const [highlight] = env.rollLayer.children;
+  const [outerHalo, innerHalo, outlines, label] = highlight.children;
+  const fields = outlines.children;
+  assert.equal(env.layer.children.length, 0);
   assert.ok(label);
+  assert.equal(label.textContent, "Blockiert");
   assert.ok(fields.length && fields.every((node) => node.getAttribute("pointer-events") === "none"));
+  for (const halo of [outerHalo, innerHalo]) {
+    assert.deepEqual(halo.children.map((edge) => edge.getAttribute("points")), fields.map((field) => field.getAttribute("points")));
+    assert.equal(halo.children.filter((edge) => edge.getAttribute("class") === "is-blocked").length, 1);
+  }
   assert.equal(env.numbers[hex.id].classes.has("is-roll-hit"), true);
-  const strokeWidths = () => fields.map((node) => Number(node.getAttribute("stroke-width")));
+  const strokeWidths = () => [outlines, innerHalo, outerHalo].map((node) => Number(node.getAttribute("stroke-width")));
   const initialWidths = strokeWidths();
   env.frameAt(2560);
   const peakWidths = strokeWidths();
   assert.ok(peakWidths.every((width, index) => width > initialWidths[index]));
+  assert.ok(peakWidths[0] < peakWidths[1] && peakWidths[1] < peakWidths[2]);
   assert.equal(label.getAttribute("stroke-width"), null);
   env.frameAt(3200);
   assert.ok(strokeWidths().every((width, index) => width < peakWidths[index]));
-  env.frameAt(3309); assert.ok(env.layer.children.length);
-  env.frameAt(3310); assert.equal(env.layer.children.length, 0); assert.equal(env.numbers[hex.id].classes.size, 0); assert.deepEqual(env.busy, [true, false]);
+  env.frameAt(3309); assert.ok(env.rollLayer.children.length);
+  env.frameAt(3310); assert.equal(env.rollLayer.children.length, 0); assert.equal(env.numbers[hex.id].classes.size, 0); assert.deepEqual(env.busy, [true, false]);
 });
 
-test("reduced motion keeps the roll outline thick without changing its width", (t) => {
+test("reduced motion shows a static outline and halo", (t) => {
   const before = initial(); const hex = before.board.hexes.find((hex) => hex.number);
   const env = environment(t, before, { reducedMotion: true });
   env.playback.update(rolled(before, hex.id));
   env.frameAt(0);
-  const outline = env.layer.children.find((node) => node.tagName === "polygon");
-  const width = outline.getAttribute("stroke-width");
-  assert.ok(Number(width) > 4.5);
-  env.frameAt(225); assert.equal(outline.getAttribute("stroke-width"), width);
-  env.frameAt(449); assert.equal(outline.getAttribute("stroke-width"), width);
-  env.frameAt(450); assert.equal(env.layer.children.length, 0);
+  const [highlight] = env.rollLayer.children;
+  const widths = () => highlight.children.slice(0, 3).map((layer) => Number(layer.getAttribute("stroke-width")));
+  const staticWidths = widths();
+  assert.ok(staticWidths[0] > staticWidths[1] && staticWidths[1] > staticWidths[2] && staticWidths[2] > 4.5);
+  env.frameAt(225); assert.deepEqual(widths(), staticWidths);
+  env.frameAt(449); assert.deepEqual(widths(), staticWidths);
+  env.frameAt(450); assert.equal(env.rollLayer.children.length, 0);
 });
 
 test("seven never highlights production and a subsequent same-result turn is fresh", (t) => {
   const before = initial(); const env = environment(t, before);
   const seven = { ...before, sequence: before.sequence + 1, phase: "robber", dice: [3, 4] };
-  env.playback.update(seven); env.frameAt(0); env.frameAt(1); assert.equal(env.layer.children.length, 0);
+  env.playback.update(seven); env.frameAt(0); env.frameAt(1); assert.equal(env.rollLayer.children.length, 0);
   const hex = before.board.hexes.find((hex) => hex.number && hex.number !== 7);
   const next = rolled(seven, hex.id); env.playback.update(next); env.frameAt(2); env.frameAt(902);
   const again = { ...next, sequence: next.sequence + 1, turn: next.turn + 1 };
-  env.playback.update(again); env.frameAt(903); assert.ok(env.layer.children.length);
+  env.playback.update(again); env.frameAt(903); assert.ok(env.rollLayer.children.length);
 });
 
 test("robber travels from its previous world coordinates for 650ms before landing dust", (t) => {
@@ -191,8 +202,8 @@ test("hidden, viewer and baseline changes consume effects without replay; dispos
   const before = initial(); const next = rolled(before, before.board.hexes.find((hex) => hex.number).id);
   const env = environment(t, before); env.playback.update(next, false); env.playback.update(next, true); assert.equal(env.frames.size, 0);
   const newer = { ...next, sequence: next.sequence + 1, turn: next.turn + 1 };
-  env.playback.update(newer); env.frameAt(0); assert.ok(env.layer.children.length);
-  env.document.hidden = true; env.document.emit("visibilitychange"); assert.equal(env.layer.children.length, 0); assert.equal(env.frames.size, 0);
+  env.playback.update(newer); env.frameAt(0); assert.ok(env.rollLayer.children.length);
+  env.document.hidden = true; env.document.emit("visibilitychange"); assert.equal(env.rollLayer.children.length, 0); assert.equal(env.frames.size, 0);
   env.document.hidden = false; env.playback.update(newer); assert.equal(env.frames.size, 0);
   const restored = { ...newer, sequence: newer.sequence + 1, turn: newer.turn + 1 };
   env.playback.update(restored, true, 1); assert.equal(env.frames.size, 0);

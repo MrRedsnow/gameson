@@ -49,7 +49,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
 }) {
   const artId = `catan-${useId().replace(/:/g, "")}`;
   const { svgRef, effectsRef } = useConstructionPlayback(game, islandVisible, animationBaseline);
-  const { boardEffectsRef, effectsBusy } = useBoardEffects(svgRef, game, islandVisible, animationBaseline);
+  const { boardEffectsRef, rollEffectsRef, effectsBusy } = useBoardEffects(svgRef, game, islandVisible, animationBaseline);
   const [pastureReady, setPastureReady] = useState(false);
   useEffect(() => preloadAmbientArtwork(setPastureReady), []);
   const [size, setSize] = useState({ width: 360, height: 300, measured: false });
@@ -281,6 +281,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
           return `${robberHex.x + (vertex.x - robberHex.x) * .91},${robberHex.y + (vertex.y - robberHex.y) * .91}`;
         }).join(" ")} vectorEffect="non-scaling-stroke" pointerEvents="none" aria-hidden="true" />
         <CatanAmbientIsland game={game} artId={artId} viewBox={viewBox} boardBounds={boardBounds} scale={scale} active={islandVisible} interacting={interactionActive} enabled={ambientEnabled} waterEnabled={waterEnabled} effectsBusy={effectsBusy} cleanPasture={pastureReady} externalPedestrians previewKind={ambientPreviewKind} previewAtmosphere={ambientPreviewAtmosphere} />
+        <g ref={rollEffectsRef} className="catan-roll-effects" pointerEvents="none" aria-hidden="true" />
         {board.hexes.filter((hex) => hex.id !== game.robberHex).map((hex) => <HexNumber key={hex.id} artId={artId} hex={hex} />)}
         {mode === "robber" && board.hexes.filter((hex) => choices.includes(hex.id) && hex.id !== selected).map((hex) => <circle key={`robber-choice-${hex.id}`} cx={hex.x} cy={hex.y} r="46" fill="none" stroke="#fff5c3" strokeDasharray="4 6" strokeWidth="2" pointerEvents="none" aria-hidden="true" />)}
         {selectedHex && <polygon className="catan-hex-selection" points={selectedHex.vertices.map((id) => `${board.vertices[id].x},${board.vertices[id].y}`).join(" ")} fill="none" stroke="#fff5c3" strokeWidth="3" strokeLinejoin="round" vectorEffect="non-scaling-stroke" pointerEvents="none" aria-hidden="true" />}

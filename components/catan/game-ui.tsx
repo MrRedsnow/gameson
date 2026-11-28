@@ -126,8 +126,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   animationBaseline?: number;
 }) {
   const playRef = useRef<HTMLDivElement>(null);
-  const enterFullscreenRef = useRef<HTMLButtonElement>(null);
-  const exitFullscreenRef = useRef<HTMLButtonElement>(null);
+  const fullscreenToggleRef = useRef<HTMLButtonElement>(null);
   const focusPlacement = useRef(false);
   const pending = useRef(false);
   const [inFlight, setInFlight] = useState(false);
@@ -165,7 +164,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   useLayoutEffect(() => {
     if (wasExpanded.current === expanded) return;
     wasExpanded.current = expanded;
-    (expanded ? exitFullscreenRef : enterFullscreenRef).current?.focus({ preventScroll: true });
+    fullscreenToggleRef.current?.focus({ preventScroll: true });
   }, [expanded]);
   const panelProps = (id: FullscreenMenu) => ({
     "data-state": activeMenu === id ? "active" : "inactive",
@@ -203,7 +202,8 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   else if (voted) statusTitle = "Stimme abgegeben · Warte auf weitere Stimmen";
   else if (voting) statusTitle = "Kartenabstimmung";
   else if (finished) statusTitle = `${game.players.find((p) => p.id === game.winner)!.name} gewinnt!`;
-  else statusTitle = own ? "Du bist am Zug" : `${active.name} ist am Zug`;
+  else statusTitle = active.name;
+  const showsPlayerName = !voting && !finished;
   const setup = own && game.phase.startsWith("setup");
   let mode: BoardMode = null;
   if (own) {
@@ -292,22 +292,32 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     const control = event.target instanceof Element ? event.target.closest("button, [role='button']") : null;
     if (control?.getAttribute("data-catan-sound") === "cancel" && !control.hasAttribute("disabled") && control.getAttribute("aria-disabled") !== "true") sounds.cue("ui_cancel");
   }}>
-    {expanded && <Button ref={exitFullscreenRef} variant="outline" size="icon" className="catan-fullscreen-exit" aria-label="Vollbild der Insel schließen" title="Zurück zur Spielansicht (Esc)" onClick={fullscreen.close}><Minimize2 /></Button>}
-    {/* Status stays display-only in every phase, including while a menu is open. */}
-    <div className={`catan-status ${own ? "is-yours" : ""}`} style={{ "--player-color": PLAYER_COLORS[active.color] } as React.CSSProperties}>
-      <div className="catan-status-main" aria-live="polite" aria-atomic="true">
-        <i className="catan-player-dot" aria-hidden="true" />
-        <span className="catan-status-copy"><strong>{statusTitle}</strong>{offline
-          ? <span className="catan-status-offline"><WifiOff aria-hidden="true" />Verbindung unterbrochen</span>
-          : statusHint && <span className="catan-status-hint">{statusHint}</span>}</span>
-      </div>
-      {!voting && <div className="catan-status-metrics">
-        <div className="catan-status-roll">
-          {game.dice ? <div className="catan-status-dice"><CatanDice dice={game.dice} />{!expanded && <span aria-hidden="true">{game.dice[0] + game.dice[1]}</span>}</div> : <Dices aria-hidden="true" />}
-          {(!expanded || !game.dice) && <span className="catan-status-metric-label">Wurf{game.dice ? "" : " offen"}</span>}
+    <div className={`catan-status-bar${own ? " is-yours" : ""}`}>
+      <Button ref={fullscreenToggleRef} type="button" variant="ghost" size="icon" className="catan-fullscreen-toggle" aria-label={expanded ? "Vollbild der Insel schließen" : "Insel im Vollbild öffnen"} title={expanded ? "Zurück zur Spielansicht (Esc)" : "Insel maximieren"} onClick={() => {
+        if (activeMenu) closeMenu(false);
+        fullscreen.toggle();
+      }}>
+        {expanded ? <Minimize2 /> : <Maximize2 />}
+      </Button>
+      <div className="catan-status" style={{ "--player-color": PLAYER_COLORS[active.color] } as React.CSSProperties}>
+        <div className="catan-status-main" aria-live="polite" aria-atomic="true">
+          <i className="catan-player-dot" aria-hidden="true" />
+          <span className="catan-status-copy">
+            <strong className={showsPlayerName ? "catan-status-player-name" : undefined} title={showsPlayerName ? statusTitle : undefined}>{statusTitle}</strong>
+            {showsPlayerName && <span className="sr-only">{own ? "Du bist am Zug." : "Ist am Zug."}</span>}
+            {offline
+              ? <span className="catan-status-offline"><WifiOff aria-hidden="true" />Verbindung unterbrochen</span>
+              : statusHint && <span className="catan-status-hint">{statusHint}</span>}
+          </span>
         </div>
-        <div className="catan-status-points" role="status" aria-label={`Punktestand: Du hast ${points} von ${game.targetPoints} Siegpunkten`}><span>{points}<small> / {game.targetPoints}</small></span><span className="catan-status-metric-label">Punkte</span></div>
-      </div>}
+        {!voting && <div className="catan-status-metrics">
+          <div className="catan-status-roll">
+            {game.dice ? <div className="catan-status-dice"><CatanDice dice={game.dice} />{!expanded && <span aria-hidden="true">{game.dice[0] + game.dice[1]}</span>}</div> : <Dices aria-hidden="true" />}
+            {(!expanded || !game.dice) && <span className="catan-status-metric-label">Wurf{game.dice ? "" : " offen"}</span>}
+          </div>
+          <div className="catan-status-points" role="status" aria-label={`Punktestand: Du hast ${points} von ${game.targetPoints} Siegpunkten`}><span>{points}<small> / {game.targetPoints}</small></span><span className="catan-status-metric-label">Punkte</span></div>
+        </div>}
+      </div>
     </div>
     <div className="catan-world">
     <div ref={setSeaTarget} className="catan-world-sea" aria-hidden="true" />
@@ -342,7 +352,6 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
             <footer className={`catan-screen-actions${mode ? " catan-placement-actions" : ""}`}>{islandActions}</footer>
             <div className="catan-island-tools">
               <Button variant="ghost" size="icon" className="catan-sound-toggle" aria-label={sounds.enabled ? "Soundeffekte ausschalten" : "Soundeffekte einschalten"} aria-pressed={sounds.enabled} title="Soundeffekte für Rohstoffe, Würfeln, Bauen, Handel und Spielaktionen" onClick={() => void sounds.toggle()}>{sounds.enabled ? <Volume2 /> : <VolumeX />}</Button>
-              {!expanded && <Button ref={enterFullscreenRef} variant="outline" size="icon" aria-label="Insel im Vollbild öffnen" title="Insel maximieren" onClick={fullscreen.toggle}><Maximize2 /></Button>}
             </div>
           </div>
         </section>

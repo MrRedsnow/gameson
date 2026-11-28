@@ -129,7 +129,7 @@ async function layout(page) {
       return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
     };
     const play = element.closest(".catan-play");
-    const controls = [...play.querySelectorAll(".catan-status,.catan-fullscreen-exit,.catan-hand-bar,.catan-island-context,.catan-island-tools button,.catan-board-controls button,.catan-nav")]
+    const controls = [...play.querySelectorAll(".catan-status-bar,.catan-hand-bar,.catan-island-context,.catan-island-tools button,.catan-board-controls button,.catan-nav")]
       .filter((node) => { const style = getComputedStyle(node); return style.display !== "none" && style.visibility !== "hidden" && node.getBoundingClientRect().height; })
       .map((node) => ({ label: node.getAttribute("aria-label") || node.className, rect: box(node) }));
     return { info: box(element), viewport: box(element.closest(".catan-board-viewport")), controls, overflow: element.scrollWidth > element.clientWidth + 1 };

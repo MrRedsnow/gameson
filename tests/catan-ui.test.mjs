@@ -62,11 +62,11 @@ function foundedGame() {
 }
 const ui = (game, viewerId, extra = {}) => {
   const html = render(CatanGameUI, { game: catanView(game, viewerId), send, busy: false, local: false, ...extra });
-  assert.doesNotMatch(statusRow(html), /<button\b|role="button"/, "Die obere Statusleiste darf keine Buttons enthalten.");
+  assert.doesNotMatch(statusRow(html), /<button\b|role="button"/, "Die Statusanzeige enthält keine Buttons.");
   return html;
 };
 function statusRow(html) {
-  const start = html.indexOf('class="catan-status ');
+  const start = html.indexOf('class="catan-status"');
   const end = html.indexOf('<div class="catan-world">', start);
   assert.ok(start >= 0 && end > start, "Die Statusleiste vor der Insel fehlt.");
   return html.slice(start, end);
@@ -132,17 +132,23 @@ test("zeigt fünf angeheftete Menübereiche mit sprechenden Gruppen", () => {
 test("zeigt die Person am Zug, einen Phasenhinweis, Würfel und Punkte in der Statusleiste", () => {
   let game = foundedGame();
   const active = game.players[game.currentPlayer].id; const other = game.players.find((p) => p.id !== active).id;
+  const name = game.players[game.currentPlayer].name;
+  const playerName = `<strong class="catan-status-player-name" title="${name}">${name}</strong>`;
   const waiting = ui(game, other);
   // Die Statuszeile steht vor allen Menübereichen und nennt, wer dran ist.
   const status = statusRow(waiting);
   assert.ok(status, "Die Statuszeile fehlt.");
-  assert.match(status, new RegExp(`${game.players[game.currentPlayer].name} ist am Zug`));
+  assert.ok(status.includes(playerName));
+  assert.match(status, /<span class="sr-only">Ist am Zug\.<\/span>/);
   assert.match(status, /Würfelt als Nächstes/);
   assert.match(status, /Punktestand: Du hast 2 von 10 Siegpunkten/);
   assert.match(status, /<div class="catan-status-main" aria-live="polite" aria-atomic="true">/);
   assert.doesNotMatch(status, /<button[^>]*class="catan-status-main"|Zug erklären|aria-expanded|lucide-chevron-down|catan-phase-help|Warten auf den Würfelwurf/);
-  const ownStatus = statusRow(ui(game, active));
-  assert.match(ownStatus, /<strong>Du bist am Zug<\/strong>/);
+  const own = ui(game, active);
+  const ownStatus = statusRow(own);
+  assert.ok(ownStatus.includes(playerName));
+  assert.match(ownStatus, /<span class="sr-only">Du bist am Zug\.<\/span>/);
+  assert.match(own, /<div class="catan-status-bar is-yours"><button[^>]*catan-fullscreen-toggle[^>]*aria-label="Insel im Vollbild öffnen"/);
   assert.match(ownStatus, /Jetzt würfeln/);
   assert.match(ownStatus, /Wurf offen/);
   assert.match(ui(acceptedCatanGame(seats, 12, sequence([0])), seats[0].id), /Erste Siedlung setzen/);

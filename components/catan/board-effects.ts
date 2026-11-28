@@ -32,7 +32,7 @@ export class BoardEffectsPlayback {
   private motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   private busy = false;
 
-  constructor(private svg: SVGSVGElement, private layer: SVGGElement, initial: CatanView, visible = true, baseline = 0, private onBusy?: (busy: boolean) => void) {
+  constructor(private svg: SVGSVGElement, private layer: SVGGElement, private rollLayer: SVGGElement, initial: CatanView, visible = true, baseline = 0, private onBusy?: (busy: boolean) => void) {
     this.seen = initial; this.baseline = baseline; this.visible = visible;
     this.cursor = new CatanPresentationCursor(initial, baseline);
     document.addEventListener("visibilitychange", this.onVisibility);
@@ -74,35 +74,45 @@ export class BoardEffectsPlayback {
     this.effects.get("roll")?.dispose(); this.effects.delete("roll");
     const sum = roll.dice[0] + roll.dice[1];
     if (sum === 7) { this.begin("roll", { duration: 1, started: null, waitForDice: true, paint: () => {}, dispose: () => {} }); return; }
-    const nodes: SVGElement[] = [];
+    const hits = game.board.hexes.filter((hex) => hex.number === sum);
+    if (!hits.length) return;
+    const highlight = svgNode("g", { class: "catan-roll-highlight", "pointer-events": "none" });
+    const outerHalo = svgNode("g", { class: "catan-roll-halo is-outer" });
+    const innerHalo = svgNode("g", { class: "catan-roll-halo is-inner" });
+    const outlines = svgNode("g", { class: "catan-roll-outlines" });
+    const labels: SVGTextElement[] = [];
     const numbers: SVGElement[] = [];
     let appended = false;
-    for (const hex of game.board.hexes.filter((hex) => hex.number === sum)) {
+    for (const hex of hits) {
       const blocked = hex.id === roll.robberHex;
-      const outline = svgNode("polygon", { class: `catan-roll-field${blocked ? " is-blocked" : ""}`, points: hex.vertices.map((id) => `${game.board.vertices[id].x},${game.board.vertices[id].y}`).join(" "), fill: "none", "pointer-events": "none", "data-catan-roll-hex": hex.id });
-      nodes.push(outline);
+      const points = hex.vertices.map((id) => `${game.board.vertices[id].x},${game.board.vertices[id].y}`).join(" ");
+      const shape = { points, fill: "none", "pointer-events": "none" };
+      const haloEdge = { ...shape, class: blocked ? "is-blocked" : "" };
+      outerHalo.append(svgNode("polygon", haloEdge));
+      innerHalo.append(svgNode("polygon", haloEdge));
+      outlines.append(svgNode("polygon", { ...shape, class: `catan-roll-field${blocked ? " is-blocked" : ""}`, "data-catan-roll-hex": hex.id }));
       const number = this.svg.querySelector<SVGElement>(`[data-catan-number="${hex.id}"]`);
       if (number) numbers.push(number);
       if (blocked) {
         const label = svgNode("text", { class: "catan-roll-blocked", x: hex.x, y: hex.y + 43, "text-anchor": "middle", "pointer-events": "none" });
-        label.textContent = "Blockiert"; nodes.push(label);
+        label.textContent = "Blockiert"; labels.push(label);
       }
     }
-    if (!nodes.length) return;
+    highlight.append(outerHalo, innerHalo, outlines, ...labels);
     const reducedMotion = this.motion.matches;
     this.begin("roll", {
       duration: reducedMotion ? 450 : BOARD_ROLL_HIGHLIGHT_MS, started: null, waitForDice: true,
       paint: (progress) => {
-        if (!appended) { this.layer.append(...nodes); numbers.forEach((node) => node.classList.add("is-roll-hit")); appended = true; }
+        if (!appended) { this.rollLayer.append(highlight); numbers.forEach((node) => node.classList.add("is-roll-hit")); appended = true; }
         const opacity = String(reducedMotion ? .95 : Math.min(1, .65 + progress * 3, (1 - progress) * 3));
         const borderPulse = reducedMotion ? 1 : Math.min(1, progress * 6, (1 - progress) * 3);
-        const strokeWidth = String(4.5 + 3.5 * borderPulse);
-        for (const node of nodes) {
-          node.setAttribute("opacity", opacity);
-          if (node.tagName === "polygon") node.setAttribute("stroke-width", strokeWidth);
-        }
+        const strokeWidth = 4.5 + 3.5 * borderPulse;
+        highlight.setAttribute("opacity", opacity);
+        outlines.setAttribute("stroke-width", String(strokeWidth));
+        innerHalo.setAttribute("stroke-width", String(strokeWidth + 6));
+        outerHalo.setAttribute("stroke-width", String(strokeWidth + 14));
       },
-      dispose: () => { nodes.forEach((node) => node.remove()); numbers.forEach((node) => node.classList.remove("is-roll-hit")); },
+      dispose: () => { highlight.remove(); numbers.forEach((node) => node.classList.remove("is-roll-hit")); },
     });
   }
 

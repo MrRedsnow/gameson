@@ -102,8 +102,12 @@
 .catan-handoff h1 { font-size:clamp(2rem,7vw,3rem); line-height:1.2; margin:16px 0 24px; overflow-wrap:anywhere; }
 .catan-handoff p { color:#bdcbd0; margin-bottom:24px; }
 /* Who is on turn, the roll and your score never scroll away. */
-.catan-status { flex:0 0 auto; display:flex; align-items:center; gap:clamp(8px,1.4vw,18px); min-height:clamp(72px,9vw,92px); padding:8px clamp(10px,2vw,20px); margin:0; background:linear-gradient(115deg,#123646,#0b2533); border:1px solid #315767; border-radius:18px; box-shadow:inset 0 1px 0 #ffffff06; }
-.catan-status.is-yours { border-color:#426b79; background:linear-gradient(115deg,#153a4a,#0b2533); }
+.catan-status-bar { flex:0 0 auto; display:grid; grid-template-columns:minmax(0,1fr) 44px; align-items:center; gap:4px; min-width:0; background:linear-gradient(115deg,#123646,#0b2533); border:1px solid #315767; border-radius:18px; box-shadow:inset 0 1px 0 #ffffff06; }
+.catan-status-bar.is-yours { border-color:#426b79; background:linear-gradient(115deg,#153a4a,#0b2533); }
+.catan-status { grid-area:1 / 1; display:flex; align-items:center; gap:clamp(8px,1.4vw,18px); min-width:0; }
+.catan-theme .catan-status-bar>.catan-fullscreen-toggle { grid-area:1 / 2; align-self:start; width:44px; height:44px; padding:8px; border:0; border-radius:8px; color:#e4eef0; background:transparent; }
+.catan-theme .catan-status-bar>.catan-fullscreen-toggle:hover { color:#ffe2a0; background:#ffffff12; }
+.catan-status-bar>.catan-fullscreen-toggle:focus-visible { outline:2px solid #ffe2a0; outline-offset:-3px; }
 .catan-theme .catan-status-main { display:flex; align-items:center; gap:clamp(10px,1.8vw,22px); flex:1; min-width:0; min-height:44px; }
 .catan-island-mark { display:block; width:clamp(38px,6.6vw,70px); height:clamp(38px,6.6vw,70px); flex-shrink:0; }
 .catan-status-copy { display:grid; gap:4px; min-width:0; }
@@ -260,7 +264,6 @@
   .catan-intro h1 { font-size:3.25rem; }
   .catan-intro { padding-top:0; }
   .catan-panel { padding:18px; }
-  .catan-status { gap:6px; min-height:46px; padding-left:8px; }
   .catan-status .catan-dice { font-size:1.5rem; }
   .catan-turn-details { padding:10px 12px; }
   .catan-dice { font-size:2.2rem; }
@@ -607,7 +610,7 @@
 .catan-theme, .catan-theme *, .catan-theme *::before, .catan-theme *::after { box-sizing:border-box; }
 .catan-shell-play { min-height:0; }
 .catan-play { position:relative; display:flex; flex-direction:column; min-height:0; gap:8px; padding:0; }
-.catan-play>.catan-status, .catan-play>.catan-hand-bar, .catan-play>.catan-nav { flex:0 0 auto; }
+.catan-play>.catan-hand-bar, .catan-play>.catan-nav { flex:0 0 auto; }
 /* Only the shared world owns the glass material; status and navigation keep their existing palette. */
 .catan-world {
   --catan-glass-alpha:.6;
@@ -739,12 +742,14 @@
 .catan-theme .catan-world :is(.is-game-menu,.catan-island-dock) .catan-screen-actions [data-slot=button]:disabled { opacity:1; border-color:var(--catan-glass-inner-edge); color:#c1d0d5; background:var(--catan-glass-inner); box-shadow:none; }
 .catan-theme .catan-world .is-game-menu .catan-screen-actions [data-slot=button] { min-width:0; min-height:44px; margin:0; padding:8px 12px; border-radius:var(--catan-glass-button-radius); }
 
-.catan-play>.catan-status { flex-wrap:wrap; gap:clamp(6px,1.2vw,14px); min-height:60px; padding:6px clamp(8px,2vw,16px); border-radius:16px; }
-.catan-play>.catan-status.is-yours { border-color:#c69e527d; background:linear-gradient(105deg,#193c47,#0b2533 75%); }
+.catan-play>.catan-status-bar { min-height:60px; padding:6px 4px 6px clamp(8px,2vw,16px); border-radius:16px; }
+.catan-play .catan-status { flex-wrap:wrap; gap:clamp(6px,1.2vw,14px); }
+.catan-play>.catan-status-bar.is-yours { border-color:#c69e527d; background:linear-gradient(105deg,#193c47,#0b2533 75%); }
 .catan-theme .catan-status-main { flex:1 1 min(100%,9rem); gap:9px; }
 .catan-status-main .catan-player-dot { flex:0 0 9px; width:9px; height:9px; }
 .catan-status-copy { gap:3px; }
 .catan-status-main strong { font-size:clamp(.9375rem,2vw,1.125rem); }
+.catan-status-player-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .catan-status-copy :is(.catan-status-hint,.catan-status-offline) { display:block; font-size:.75rem; line-height:1.25; overflow-wrap:anywhere; }
 .catan-status-hint { color:#c1d5dc; }
 .catan-status-copy .catan-status-offline { display:flex; align-items:center; gap:5px; color:#ffd29a; }
@@ -939,16 +944,15 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
   overflow:visible;
 }
 .catan-play.is-board-expanded .catan-board-viewport:focus-visible { outline:3px solid #ffe2a0; outline-offset:-3px; }
-.catan-play.is-board-expanded>.catan-status {
+.catan-play.is-board-expanded>.catan-status-bar {
   position:relative;
   z-index:2;
-  min-height:44px;
-  padding-block:4px;
-  padding-inline:8px 52px;
+  min-height:46px;
+  padding:1px 1px 1px 8px;
   border-radius:12px;
   background:var(--catan-hud-glass);
 }
-.catan-play.is-board-expanded>.catan-status.is-yours { background:linear-gradient(105deg,#193c47c9,var(--catan-hud-glass) 75%); }
+.catan-play.is-board-expanded>.catan-status-bar.is-yours { background:linear-gradient(105deg,#193c47c9,var(--catan-hud-glass) 75%); }
 .catan-theme .catan-play.is-board-expanded .catan-status-main { min-height:0; flex-basis:min(100%,7rem); gap:6px; }
 .catan-play.is-board-expanded .catan-status-copy { gap:2px 8px; }
 .catan-play.is-board-expanded .catan-status-metrics { flex-wrap:wrap; justify-content:flex-end; gap:4px 10px; }
@@ -964,20 +968,6 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
   background:transparent;
 }
 .catan-play.is-board-expanded .catan-status .catan-dice { font-size:clamp(22px,4vw,30px); }
-.catan-theme .catan-play.is-board-expanded>.catan-fullscreen-exit {
-  position:absolute;
-  z-index:125;
-  inset-block-start:max(6px,env(safe-area-inset-top));
-  inset-inline-end:max(6px,env(safe-area-inset-right));
-  width:44px;
-  height:44px;
-  padding:8px;
-  border:1px solid #6b9dae66;
-  border-radius:12px;
-  color:#fff7ec;
-  background:var(--catan-hud-glass);
-}
-.catan-play.is-board-expanded>.catan-fullscreen-exit:focus-visible { outline:2px solid #ffe2a0; outline-offset:-3px; }
 .catan-play.is-board-expanded .catan-world { gap:4px; }
 .catan-play.is-board-expanded .catan-hand-bar { width:min(560px,100%); align-self:center; }
 .catan-play.is-board-expanded .catan-hand-strip { gap:4px; }
@@ -1002,16 +992,26 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
   .catan-play.is-board-expanded .catan-island-toolbar>.catan-screen-actions button>svg { display:none; }
 }
 @media(min-width:900px) {
-  .catan-play.is-board-expanded>.catan-status { width:min(760px,calc(100% - 104px)); margin-inline:auto; padding-inline:12px; }
+  .catan-play.is-board-expanded>.catan-status-bar { width:min(760px,100%); margin-inline:auto; padding-inline:12px 4px; }
 }
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
-  .catan-play.is-board-expanded>:is(.catan-status,.catan-nav,.catan-fullscreen-exit) {
+  .catan-play.is-board-expanded>:is(.catan-status-bar,.catan-nav) {
     -webkit-backdrop-filter:blur(10px) saturate(118%);
     backdrop-filter:blur(10px) saturate(118%);
   }
 }
 @media(max-width:360px) {
-  .catan-play>.catan-status { gap:4px; padding-inline:8px; }
+  .catan-play .catan-status { gap:4px; }
+  .catan-play>.catan-status-bar { padding-inline-start:8px; container-type:inline-size; }
+  @container(min-width:14rem) {
+    .catan-play:not(.is-board-expanded) .catan-status :is(.catan-status-roll,.catan-status-points) {
+      display:grid;
+      gap:1px;
+      min-width:0;
+      min-height:36px;
+      padding:2px 4px;
+    }
+  }
   .catan-theme .catan-status-main { flex-basis:min(100%,7rem); }
   .catan-status-main strong { font-size:.8125rem; }
   .catan-status .catan-dice { font-size:24px; }
@@ -1024,7 +1024,7 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
 }
 @media(max-height:600px) {
   .catan-play,.catan-play.is-board-expanded { gap:4px; }
-  .catan-play>.catan-status { min-height:48px; padding-block:2px; }
+  .catan-play>.catan-status-bar { min-height:48px; padding-block:2px; }
   .catan-play .catan-status-roll, .catan-theme .catan-play .catan-status-points { display:flex; align-items:center; gap:5px; }
   .catan-play .catan-hand-strip>.catan-hand-resource { min-height:46px; padding:8px 4px 4px; }
   .catan-play .catan-hand-resource>svg { width:20px; height:20px; }

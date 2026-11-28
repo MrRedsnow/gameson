@@ -41,13 +41,13 @@ async function auditFrame(page) {
       const style = getComputedStyle(element);
       return style.display !== "none" && style.visibility !== "hidden" && element.getBoundingClientRect().width;
     };
-    const selector = '.catan-nav button, .is-game-menu[data-state="active"] button, .is-game-menu[data-state="active"] summary, .catan-island-dock button, .catan-board-controls button, .catan-island-tools button, button[aria-label="Vollbild der Insel schließen"]';
+    const selector = '.catan-nav button, .is-game-menu[data-state="active"] button, .is-game-menu[data-state="active"] summary, .catan-island-dock button, .catan-board-controls button, .catan-island-tools button, .catan-fullscreen-toggle';
     const controls = [...play.querySelectorAll(selector)].filter(isVisible).map((element) => {
       const rect = visibleBox(element);
       const hit = rect && document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
       return { label:element.getAttribute("aria-label") ?? element.textContent, rect, covered:rect && !(element.contains(hit) || (element.disabled && hit?.contains(element))), height:box(element).height };
     }).filter((control) => control.rect);
-    const overflow = [document.documentElement, play, ...play.querySelectorAll('.catan-island-dock, .is-game-menu[data-state="active"], .catan-victim-choice, .catan-screen-heading')]
+    const overflow = [document.documentElement, play, ...play.querySelectorAll('.catan-status-bar, .catan-island-dock, .is-game-menu[data-state="active"], .catan-victim-choice, .catan-screen-heading')]
       .filter((element) => element.scrollWidth > element.clientWidth + 1).map((element) => element.className || element.tagName);
     const panel = play.querySelector('.is-game-menu[data-state="active"]');
     const dock = play.querySelector(".catan-island-dock");
@@ -57,7 +57,8 @@ async function auditFrame(page) {
     const rightButtons = [...toolbar.querySelectorAll(".catan-island-tools button")].filter(isVisible).map(box);
     const actions = toolbar?.querySelector(".catan-screen-actions");
     const islandContext = play.querySelector(".catan-island-context:not(:empty)");
-    const exit = play.querySelector('button[aria-label="Vollbild der Insel schließen"]');
+    const statusBar = play.querySelector(".catan-status-bar");
+    const toggle = statusBar?.querySelector(".catan-fullscreen-toggle");
     const fit = toolbar.querySelector(".catan-map-overview");
     return {
       controls, overflow, expanded, width:innerWidth, height:innerHeight,
@@ -66,13 +67,20 @@ async function auditFrame(page) {
       world:box(play.querySelector(".catan-world")), sea:box(play.querySelector(".catan-world-sea")),
       viewport:box(play.querySelector(".catan-board-viewport")), board:box(play.querySelector(".catan-board")),
       toolbar:toolbarVisible && box(toolbar), leftButtons, rightButtons, actions:actions && actions.children.length && box(actions),
-      islandContext:islandContext && box(islandContext), exit:exit && isVisible(exit) && box(exit), fit:fit && isVisible(fit) && box(fit),
+      islandContext:islandContext && box(islandContext), fit:fit && isVisible(fit) && box(fit),
+      statusBar:statusBar && box(statusBar), toggle:toggle && isVisible(toggle) && box(toggle),
+      toggleCount:play.querySelectorAll(".catan-fullscreen-toggle").length,
     };
   });
   const size = `${result.width}×${result.height}`;
   const context = `${size} ${result.expanded ? "fullscreen" : "normal"}`;
   assert.equal(result.overflow.length, 0, `Horizontal overflow: ${context}: ${result.overflow.join(", ")}`);
   assert.ok(result.nav.top >= 0 && result.nav.bottom <= result.height + 1, `Navigation clipped: ${context}`);
+  assert.equal(result.toggleCount, 1, `There must be one fullscreen toggle: ${context}`);
+  const { statusBar, toggle } = result;
+  assert.ok(statusBar && toggle, `The fullscreen toggle must stay visible inside the status bar: ${context}`);
+  assert.ok(toggle.top >= statusBar.top && toggle.bottom <= statusBar.bottom + 1 && toggle.bottom <= result.hand.top + 1, `The fullscreen toggle must stay above the resources: ${context}`);
+  assert.ok(toggle.left >= statusBar.left + statusBar.width / 2 && toggle.right <= statusBar.right + 1, `The fullscreen toggle must fit on the right of the status bar: ${context}`);
   const mapEdges = result.expanded ? { left:0, top:0, right:result.width, bottom:result.height } : result.world;
   for (const edge of ["left", "top", "right", "bottom"]) {
     assert.ok(Math.abs(result.viewport[edge] - mapEdges[edge]) <= 1, `Map must reach the ${edge} edge behind the HUD: ${context}`);
@@ -83,8 +91,6 @@ async function auditFrame(page) {
       assert.ok(Math.abs(result.board[edge] - result.stage[edge]) <= 1, `Fullscreen fit must use the safe stage at its ${edge} edge: ${context}`);
     }
     assert.ok(result.board.bottom < result.stage.bottom && result.board.height >= 40, `Fullscreen fit must reserve space for the bottom controls: ${context}`);
-    assert.ok(result.exit && result.exit.top >= 0 && result.exit.bottom <= result.hand.top + 1, `Fullscreen exit must stay above the resources: ${context}`);
-    assert.ok(result.exit.left >= result.width / 2 && result.exit.right <= result.width + 1, `Fullscreen exit must fit on the right: ${context}`);
     if (result.toolbar) {
       assert.equal(result.leftButtons.length, 1, `Fullscreen toolbar has only the map reset on the left: ${context}`);
       assert.ok(result.fit && result.fit.left >= result.toolbar.left && result.fit.right <= result.toolbar.left + result.toolbar.width / 2, `Fullscreen map reset must stay at the bottom left: ${context}`);

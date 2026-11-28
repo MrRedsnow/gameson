@@ -32,9 +32,12 @@ async function loadPreview(page) {
   await expect(page.locator(".catan-nav .sr-only").first()).toHaveCSS("position","absolute");
 }
 async function assertDisplayOnlyStatus(page) {
-  const status = page.locator(".catan-status");
+  const bar = page.locator(".catan-status-bar");
+  const status = bar.locator(".catan-status");
   await expect(status).toBeVisible();
   await expect(status.locator('button, [role="button"], a, input, select, textarea, [tabindex]')).toHaveCount(0);
+  await expect(bar.getByRole("button")).toHaveCount(1);
+  await expect(bar.locator(".catan-fullscreen-toggle")).toBeVisible();
 }
 async function visibleInViewport(locator, width, height) {
   await expect(locator).toBeVisible();
@@ -184,17 +187,26 @@ try {
     await page.addInitScript(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
     await loadPreview(page);
     await expect(page.locator(".catan-board")).toBeVisible();
-    await page.evaluate(() => { window.qaBoard = document.querySelector(".catan-board"); window.qaHand = document.querySelector(".catan-hand-bar"); });
+    await page.evaluate(() => {
+      window.qaBoard = document.querySelector(".catan-board");
+      window.qaHand = document.querySelector(".catan-hand-bar");
+      window.qaFullscreenToggle = document.querySelector(".catan-fullscreen-toggle");
+    });
     const normalHandHeight = (await page.locator(".catan-hand-strip").boundingBox()).height;
     for (const expanded of [false, true]) {
       if (expanded) {
         await page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
         await assertFullscreenChrome(page, width, height, normalHandHeight);
       } else {
+        await visibleInViewport(page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }), width, height);
         await expect(page.getByRole("button", { name: "Insel vergrößern", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "Insel verkleinern", exact: true })).toBeVisible();
         await expect(page.locator(".catan-status-roll").getByText("6", { exact: true })).toBeVisible();
       }
+      const activeName = page.locator(".catan-status-copy > strong");
+      await expect(activeName).toBeVisible();
+      await expect(activeName).toHaveText("Anna");
+      assert.ok(await page.evaluate(() => window.qaFullscreenToggle === document.querySelector(".catan-fullscreen-toggle")), "Entering fullscreen must preserve the toggle instance");
       const endTurn = page.getByRole("button", { name: "Zug beenden", exact: true });
       await visibleInViewport(endTurn, width, height);
       await page.mouse.move(1, 1);
@@ -353,6 +365,7 @@ try {
     await scenario(statusPage, name);
     await nav(statusPage, "insel").click();
     if (expanded) await statusPage.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
+    if (name === "waiting") await expect(statusPage.locator(".catan-status-copy > strong")).toHaveText("Anna");
     for (const local of [false, true]) {
       await qa(statusPage, () => statusPage.getByLabel("Lokales Spiel", { exact: true }).setChecked(local));
       await assertDisplayOnlyStatus(statusPage);
@@ -512,6 +525,7 @@ try {
   await road.click();
   await nav(page, "insel").click();
   await page.locator(".catan-island-screen").getByRole("button", { name: "Zug beenden", exact: true }).click();
+  await expect(page.locator(".catan-status-copy > strong")).toHaveText("Benjamin Alexander");
   await nav(page, "bauen").click();
   await expect(road).toHaveAttribute("aria-pressed", "false");
   await expect(build.getByText("Du kannst in deinem eigenen Zug bauen.", { exact: true })).toBeVisible();
@@ -542,6 +556,8 @@ try {
   await page.mouse.move(viewport.x + viewport.width * .7, viewport.y + viewport.height * .55, { steps: 8 });
   await page.mouse.up();
   await expect(board).not.toHaveAttribute("viewBox", beforePan);
+  await nav(page, "bauen").click();
+  await expect(build).toBeVisible();
   await page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
   await nav(page, "bauen").hover();
   await expect(build).toBeHidden();
@@ -549,8 +565,8 @@ try {
   await nav(page, "bauen").click();
   await page.mouse.move(1, 1);
   await expect(build).toBeVisible();
-  await build.getByRole("button", { name: "Menü schließen", exact: true }).click();
-  await page.getByRole("button", { name: "Vollbild der Insel schließen", exact: true }).click();
+  await page.getByRole("button", { name: "Vollbild der Insel schließen", exact: true }).press("Enter");
+  await expect(build).toBeHidden();
   await expect(page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true })).toBeFocused();
   await qa(page, () => page.getByLabel("Text 200%").check());
   await nav(page, "bauen").click();
@@ -559,7 +575,7 @@ try {
   const content = await build.locator(".catan-screen-body").boundingBox();
   assert.ok(content.height >= 40, "Enlarged text still needs scrollable menu content");
   await page.screenshot({ path: `${output}390x844-large-text.png` });
-  // Compact sheets use all available space; close them to reach map tools.
+  // Check the same enlarged-text menu in fullscreen.
   await build.getByRole("button", { name: "Menü schließen", exact: true }).click();
   await page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
   await nav(page, "bauen").click();

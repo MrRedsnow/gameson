@@ -1,11 +1,18 @@
+.catan-roll-field,.catan-roll-halo>polygon {
+  stroke-linejoin:round;
+  vector-effect:non-scaling-stroke;
+}
 .catan-roll-field {
   fill:#ffcf64;
   fill-opacity:.22;
   stroke:#fff0a6;
-  stroke-linejoin:round;
-  vector-effect:non-scaling-stroke;
-  filter:drop-shadow(0 0 5px #ffc75c);
 }
+/* Two translucent strokes make the halo visible without a filtered SVG layer. */
+.catan-roll-halo { fill:none; }
+.catan-roll-halo.is-outer { stroke:#ffa541; stroke-opacity:.23; }
+.catan-roll-halo.is-inner { stroke:#ffca61; stroke-opacity:.5; }
+.catan-roll-halo.is-outer>.is-blocked { stroke:#d97662; }
+.catan-roll-halo.is-inner>.is-blocked { stroke:#f29b87; }
 .catan-roll-field.is-blocked { fill:#bc7364; fill-opacity:.16; stroke:#f3b8a2; stroke-dasharray:5 4; }
 .catan-roll-blocked { fill:#fff0cb; stroke:#342b2a; stroke-width:2.5; paint-order:stroke; font:700 10px Georgia,serif; }
 .catan-number-label.is-roll-hit { stroke-width:2.5; }
@@ -19,9 +26,9 @@
 .catan-board[data-catan-ambient-active=true][data-catan-water-enabled=true] .catan-harbor-mooring { animation-play-state:running; }
 @keyframes catan-harbor-mooring { 0%,100% { d:var(--catan-mooring-from); } 50% { d:var(--catan-mooring-to); } }
 @media (prefers-reduced-motion:reduce) {
-  .catan-roll-field,.catan-number-label.is-roll-hit,.catan-road-award-glow { filter:none; }
+  .catan-number-label.is-roll-hit,.catan-road-award-glow { filter:none; }
   .catan-harbor-mooring { animation:none !important; transform:none !important; }
 }
 @media (hover:none) and (pointer:coarse) {
-  .catan-roll-field,.catan-number-label.is-roll-hit,.catan-road-award-glow,.catan-harbor.is-newly-opened .catan-harbor-label { filter:none; }
+  .catan-number-label.is-roll-hit,.catan-road-award-glow,.catan-harbor.is-newly-opened .catan-harbor-label { filter:none; }
 }

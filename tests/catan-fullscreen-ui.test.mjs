@@ -58,10 +58,11 @@ function foundedGame() {
 }
 const ui = (game, viewerId, extra = {}) => {
   const html = renderToStaticMarkup(createElement(CatanGameUI, { game: catanView(game, viewerId), send: async () => true, busy: false, local: false, ...extra }));
-  const start = html.indexOf('class="catan-status ');
+  const start = html.indexOf('class="catan-status"');
   const end = html.indexOf('<div class="catan-world">', start);
   assert.ok(start >= 0 && end > start, "Die Statusleiste vor der Insel fehlt.");
-  assert.doesNotMatch(html.slice(start, end), /<button\b|role="button"/, "Auch die Vollbild-Statusleiste darf keine Buttons enthalten.");
+  assert.doesNotMatch(html.slice(start, end), /<button\b|role="button"/, "Die Vollbild-Statusanzeige enthält keine Buttons.");
+  assert.match(html, /<div class="catan-status-bar(?: is-yours)?"><button[^>]*catan-fullscreen-toggle[^>]*aria-label="Vollbild der Insel schließen"/);
   return html;
 };
 const attribute = (tag, name) => tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
@@ -87,7 +88,7 @@ function assertMountedIsland(html, activeMenu) {
   assert.deepEqual(panelTags(html).filter((tag) => attribute(tag, "data-state") === "active").map((tag) => attribute(tag, "data-catan-fullscreen-panel")), activeMenu ? [activeMenu] : []);
 }
 
-test("Vollbild-Statusleiste bleibt in allen Phasen und Perspektiven ohne Buttons", () => {
+test("Vollbildstatus und Vollbildtaste bleiben in allen Phasen und Perspektiven zugänglich", () => {
   const founded = foundedGame();
   for (const phase of ["map_vote", "setup_settlement", "setup_road", "roll", "main", "discard", "robber", "steal", "free_roads", "finished"]) {
     const game = phase === "map_vote" ? createCatanGame(seats, 10, sequence([0])) : structuredClone(founded);
