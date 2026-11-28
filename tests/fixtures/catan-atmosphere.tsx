@@ -61,6 +61,7 @@ function Preview() {
         <summary>QA · Atmosphäre</summary>
         <label>Passiver Effekt<select aria-label="Passiver Effekt" value={kind} onChange={(event) => setKind(event.target.value as AmbientKind | "")}>
           <option value="">Automatisch</option><option value="sailboat">Segelboot</option><option value="pirate_ship">Piratenschiff</option><option value="leviathan">Leviathan</option><option value="sea_serpent">Seeschlange</option><option value="gull">Möwenschwarm</option><option value="desert_dust">Wüstenstaub</option><option value="wind">Windböe</option>
+          <option value="ice_sailboat">Eissegler</option><option value="dog_sled">Hundeschlitten</option><option value="ice_skater">Schlittschuhläufer</option>
           <option value="sheep">Schafe</option><option value="pedestrian">Fußgänger</option><option value="ore_wildlife">Wildtiere im Gebirge</option><option value="forest_wildlife">Wildtiere im Wald</option>
         </select></label>
         <label><input type="checkbox" checked={winter} onChange={(event) => setWinter(event.target.checked)} />Winterdesign</label>

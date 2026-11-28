@@ -17,7 +17,7 @@ after(() => rm(output, { force: true }));
 const require = createRequire(import.meta.url);
 const {
   ambientBounds, ambientRandom, ambientSeaPoint, ambientPathPoint, ambientPath, ambientPolylineLength, ambientSceneDuration, ambientRoadRoute, ambientSheep, ambientSceneValid, harborAmbientPoint, ambientHarborExclusions, harborLayout, HARBOR_BOAT_CLEARANCE, fitCamera, cameraMetrics, pointInPolygon,
-  validDolphinPath, ambientDolphinPosition, createAmbientScene, isAmbientSeaCreatureKind, AmbientSchedule, AMBIENT_INTERVALS, AMBIENT_FIRST_INTERVALS, AMBIENT_DURATIONS, AMBIENT_DOLPHIN_SIZE, AMBIENT_DOLPHIN_JUMP, AMBIENT_WILDLIFE_SPRITES, AMBIENT_WILDLIFE_BOB, preloadAmbientArtwork, CatanAmbientIsland, createBoard,
+  validDolphinPath, ambientDolphinPosition, ambientSeaRectangle, createAmbientScene, isAmbientSeaCreatureKind, isAmbientIceActor, AmbientSchedule, AMBIENT_INTERVALS, AMBIENT_FIRST_INTERVALS, AMBIENT_DURATIONS, AMBIENT_DOLPHIN_SIZE, AMBIENT_DOLPHIN_JUMP, AMBIENT_ICE_ACTOR_SIZES, AMBIENT_WILDLIFE_SPRITES, AMBIENT_WILDLIFE_BOB, preloadAmbientArtwork, CatanAmbientIsland, createBoard,
 } = require(output);
 const React = require("react"); const { createElement } = React; const { renderToStaticMarkup } = require("react-dom/server");
 const bounds = { x: -420, y: -370, width: 840, height: 740 };
@@ -88,20 +88,24 @@ test("dolphin masks protect both harbor labels and the relocated boat with its f
   }
 });
 
-test("dolphins find safe water in the real fitted board bounds on mobile, desktop and fullscreen", (t) => {
-  const game = makeGame();
-  const extents = [...game.board.vertices, ...game.board.harbors.flatMap((harbor) => {
-    const point = harborAmbientPoint(game.board, harbor.edge);
+function fittedAmbientBounds(board, size) {
+  const extents = [...board.vertices, ...board.harbors.flatMap((harbor) => {
+    const point = harborAmbientPoint(board, harbor.edge);
     return [{ x: point.x - 23, y: point.y - 20 }, { x: point.x + 23, y: point.y + 20 }];
-  }), ...game.board.harbors.flatMap((harbor) => {
-    const point = harborLayout(game.board, harbor.edge).boat;
+  }), ...board.harbors.flatMap((harbor) => {
+    const point = harborLayout(board, harbor.edge).boat;
     return [{ x: point.x - HARBOR_BOAT_CLEARANCE, y: point.y - HARBOR_BOAT_CLEARANCE }, { x: point.x + HARBOR_BOAT_CLEARANCE, y: point.y + HARBOR_BOAT_CLEARANCE }];
   })];
   const padding = 32;
   const left = Math.min(...extents.map((point) => point.x)) - padding; const top = Math.min(...extents.map((point) => point.y)) - padding;
   const boardBounds = { x: left, y: top, width: Math.max(...extents.map((point) => point.x)) - left + padding, height: Math.max(...extents.map((point) => point.y)) - top + padding };
+  return ambientBounds(cameraMetrics(boardBounds, size, fitCamera(boardBounds)).viewBox);
+}
+
+test("dolphins find safe water in the real fitted board bounds on mobile, desktop and fullscreen", (t) => {
+  const game = makeGame();
   for (const size of [{ width: 360, height: 300 }, { width: 1100, height: 650 }, { width: 360, height: 680 }, { width: 1440, height: 900 }, { width: 600, height: 600 }]) {
-    const visible = ambientBounds(cameraMetrics(boardBounds, size, fitCamera(boardBounds)).viewBox);
+    const visible = fittedAmbientBounds(game.board, size);
     let found = 0; const sides = new Set();
     for (let seed = 0; seed < 100; seed++) {
       const scene = createAmbientScene("dolphin", game, visible, ambientRandom(`fit-${size.width}-${size.height}-${seed}`));
@@ -110,6 +114,31 @@ test("dolphins find safe water in the real fitted board bounds on mobile, deskto
     t.diagnostic(`${size.width}×${size.height}: ${found}/100 safe dolphin paths, sides ${[...sides].join(",")}`);
     assert.ok(found >= 95, `${size.width}×${size.height} fitted view leaves space for dolphins (${found}/100).`);
     assert.equal(sides.size, 4, `Dolphins reach every island side in ${size.width}×${size.height}.`);
+  }
+});
+
+test("all three ice actors fit the visible sea beyond the coast and harbor decorations", () => {
+  const sizes = [{ width: 320, height: 260 }, { width: 390, height: 624 }, { width: 1440, height: 900 }, { width: 680, height: 210 }];
+  for (const tier of ["3-4", "7-8"]) {
+    const board = createBoard(() => 0, tier);
+    const game = { ...makeGame(), board };
+    for (const size of sizes) {
+      const visible = fittedAmbientBounds(board, size);
+      for (const [kind, spriteSize] of Object.entries(AMBIENT_ICE_ACTOR_SIZES)) {
+        for (let seed = 0; seed < 5; seed++) {
+          const scene = createAmbientScene(kind, game, visible, ambientRandom(`${tier}-${kind}-${seed}`));
+          assert.ok(scene, `${kind} has an ice route at ${size.width}×${size.height} on a ${tier} board.`);
+          assert.equal(scene.pathKind, "polyline");
+          assert.ok(ambientPolylineLength(scene.path) >= 60);
+          const half = spriteSize / 2 + 2;
+          for (let step = 0; step <= 200; step++) {
+            const point = ambientPathPoint(scene.path, step / 200, scene.pathKind);
+            assert.ok(ambientSeaRectangle(board, visible, { x:point.x - half, y:point.y - half, width:2 * half, height:2 * half }));
+          }
+        }
+        assert.equal(createAmbientScene(kind, game, { x:-30, y:-30, width:60, height:60 }, () => 0), null);
+      }
+    }
   }
 });
 
@@ -432,6 +461,30 @@ test("freezing the sea clears active marine scenes and gives them a fresh deadli
   assert.ok(resumed.some((scene) => scene.kind === "dolphin"));
 });
 
+test("winter ice actors take turns within the shared scene cap and stop on thaw", () => {
+  const queue = new AmbientSchedule(() => 0);
+  const winter = { ...state, winterEnabled: true, mobile: true };
+  const kinds = Object.keys(AMBIENT_ICE_ACTOR_SIZES);
+  const create = (kind) => isAmbientIceActor(kind) || kind === "gull" ? { point: { x: 0, y: 0 } } : null;
+  assert.deepEqual(queue.tick(0, winter, create), []);
+  assert.equal(queue.preview("ice_skater", 1, state, create).length, 0, "Classic previews cannot create an ice actor.");
+  assert.deepEqual(queue.tick(3399, winter, create).map(({ kind }) => kind), ["gull"]);
+  assert.deepEqual(queue.tick(3400, { ...winter, blocked: true }, create).map(({ kind }) => kind), ["gull"]);
+  assert.deepEqual(queue.tick(4000, winter, create).map(({ kind }) => kind), ["gull", "ice_skater"]);
+  const arrivals = new Set();
+  for (let now = 4000; now <= 60_000; now += 800) {
+    const scenes = queue.tick(now, winter, create);
+    const ice = scenes.filter(({ kind }) => isAmbientIceActor(kind));
+    assert.ok(scenes.length <= 2 && ice.length <= 1);
+    for (const { kind } of ice) arrivals.add(kind);
+  }
+  assert.deepEqual([...arrivals], kinds);
+  const thawed = queue.tick(60_001, state, create);
+  assert.ok(thawed.every(({ kind }) => !isAmbientIceActor(kind)));
+  assert.deepEqual(queue.tick(60_002, { ...winter, available: false }, create), []);
+  assert.deepEqual(queue.tick(100_000, winter, create), []);
+});
+
 test("running grazing and road scenes stop when a public board update invalidates their place", () => {
   const game = makeGame(); const sheep = { ...createAmbientScene("sheep", game, bounds, ambientRandom("moving")), kind: "sheep" };
   assert.equal(ambientSceneValid(sheep, game), true);
@@ -484,7 +537,7 @@ test("busy mobile islands show walkers early and give every waiting animal its t
     }
     assert.ok(firstWalker <= 10_000, `${seed}: a confirmed road must have a visible early walker.`);
     assert.ok(firstWalkDuration >= 7000, "Even one road leaves time to notice the figure.");
-    const independentKinds = Object.keys(AMBIENT_INTERVALS).filter((kind) => !isAmbientSeaCreatureKind(kind));
+    const independentKinds = Object.keys(AMBIENT_INTERVALS).filter((kind) => !isAmbientSeaCreatureKind(kind) && !isAmbientIceActor(kind));
     assert.deepEqual([...seen].filter((kind) => !isAmbientSeaCreatureKind(kind)).sort(), independentKinds.sort(), `${seed}: birds cannot starve another kind indefinitely.`);
   }
 });

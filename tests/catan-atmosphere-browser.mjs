@@ -186,6 +186,75 @@ const winterArt = [
 const spriteImage = (page, id) => page.locator(`.catan-board image[id$="-${id}"]`);
 const winterDesign = (page) => page.getByLabel("Winterdesign", { exact: true });
 const dustColor = (page) => page.locator('radialGradient[id$="-ambient-dust-feather"] > stop').first().getAttribute("stop-color");
+const iceKinds = ["ice_sailboat", "dog_sled", "ice_skater"];
+const iceActors = iceKinds.map((kind) => `[data-ambient-kind="${kind}"]`).join(", ");
+
+async function iceFootprint(scene) {
+  const result = await scene.evaluate((node) => {
+    const board = node.ownerSVGElement;
+    const pose = node.querySelector("svg");
+    const { x, y, width, height } = pose.viewBox.baseVal;
+    const points = [[x, y], [x + width, y], [x, y + height], [x + width, y + height], [x + width / 2, y + height / 2]]
+      .map(([cx, cy]) => new DOMPoint(cx, cy).matrixTransform(pose.getScreenCTM()));
+    const viewport = node.closest(".catan-board-viewport").getBoundingClientRect();
+    const tiles = [...board.querySelectorAll(".catan-hex-border")];
+    return {
+      visible: points.every((point) => point.x >= viewport.left - 1 && point.x <= viewport.right + 1
+        && point.y >= viewport.top - 1 && point.y <= viewport.bottom + 1),
+      offshore: points.every((point) => tiles.every((tile) => !tile.isPointInFill(point.matrixTransform(tile.getScreenCTM().inverse())))),
+    };
+  });
+  assert.deepEqual(result, { visible: true, offshore: true }, "The ice actor fits inside the camera view and stays offshore.");
+}
+
+async function iceMotion(page, width, height) {
+  await page.goto(baseURL);
+  await expect(spriteImage(page, "ice-actors-atlas")).toHaveCount(0);
+  await qa(page, () => winterDesign(page).check());
+  const viewport = page.locator(".catan-board-viewport");
+  await expect(viewport).toHaveCSS("background-image", /\/sea-ice-v1\.jpg/);
+  await expect(viewport.locator(".catan-sea-surface")).toHaveAttribute("data-catan-water-enabled", "false");
+  await expect(page.locator('[data-atmosphere-kind="surf"]')).toHaveCount(0);
+  await expect(spriteImage(page, "ice-actors-atlas")).toHaveAttribute("href", "/catan/ice-actors-v1.png");
+  for (const kind of iceKinds) {
+    const scene = await pick(page, kind);
+    await expect(page.locator(iceActors)).toHaveCount(1);
+    await expect(scene.locator('svg > use[href$="-ice-actors-atlas"]')).toHaveCount(2);
+    await expect(scene.locator("[data-ambient-ice-trail]").first()).toBeAttached();
+    await expect(scene).toHaveCSS("pointer-events", "none");
+    await movement(page, `[data-ambient-kind="${kind}"]`);
+    await expect.poll(() => scene.evaluate((node) => Number(getComputedStyle(node).opacity))).toBeGreaterThan(.9);
+    await iceFootprint(scene);
+    await page.screenshot({ path: `${output}${width}x${height}-${kind}.png` });
+  }
+
+  const skater = page.locator('[data-ambient-kind="ice_skater"]');
+  const box = await viewport.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 28, box.y + box.height / 2 + 4);
+  await expect(viewport).toHaveAttribute("data-interacting", "true");
+  const paused = await skater.getAttribute("transform");
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(skater).toHaveAttribute("transform", paused);
+  await page.mouse.up();
+  await expect(viewport).toHaveAttribute("data-interacting", "false");
+  await movement(page, '[data-ambient-kind="ice_skater"]');
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.locator(iceActors)).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await zoom(page, 1);
+  await pick(page, "ice_skater");
+  await qa(page, () => page.getByLabel("Insel beleben", { exact: true }).uncheck());
+  await expect(page.locator(iceActors)).toHaveCount(0);
+  await qa(page, () => page.getByLabel("Insel beleben", { exact: true }).check());
+  await pick(page, "dog_sled");
+  await qa(page, () => winterDesign(page).uncheck());
+  await expect(page.locator(iceActors)).toHaveCount(0);
+  await expect(spriteImage(page, "ice-actors-atlas")).toHaveCount(0);
+  await expect(viewport.locator(".catan-sea-surface")).toHaveAttribute("data-catan-water-enabled", "true");
+}
 
 async function winterMotion(page) {
   await page.goto(baseURL);
@@ -236,7 +305,7 @@ async function winterMotion(page) {
 }
 
 async function winterMotionFallback(page) {
-  const missing = ["ambient-atlas-winter-v1.png", "robber-winter-v1.png"];
+  const missing = ["ambient-atlas-winter-v1.png", "robber-winter-v1.png", "ice-actors-v1.png"];
   for (const asset of missing) await page.route(`**/catan/${asset}`, (route) => route.abort());
   await page.goto(baseURL);
   await Promise.all([
@@ -247,6 +316,9 @@ async function winterMotionFallback(page) {
   const sheep = await pick(page, "sheep");
   await expect(sheep.locator(".is-winter-fallback")).toHaveCount(1);
   await movement(page, '[data-ambient-kind="sheep"]');
+  await qa(page, () => page.getByLabel("Passiver Effekt", { exact: true }).selectOption("ice_skater"));
+  await expect(page.locator(iceActors)).toHaveCount(0);
+  await expect(spriteImage(page, "ice-actors-atlas")).toHaveCount(0);
 }
 
 try {
@@ -344,12 +416,18 @@ try {
   monitor(winterPage);
   await winterMotion(winterPage);
   await winterPage.close();
+  for (const [width, height] of [[390, 844], [1440, 1000]]) {
+    const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "no-preference" });
+    monitor(page);
+    await iceMotion(page, width, height);
+    await page.close();
+  }
   const winterFallback = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "no-preference" });
   monitor(winterFallback);
   await winterMotionFallback(winterFallback);
   await winterFallback.close();
   assert.deepEqual(errors, [], "Atmosphere fixture browser errors");
-  console.log("Catan atmosphere checks passed across four screen sizes, zoom .55–6 and fullscreen. Both themes preserve map selection and motion preferences, and fallback artwork survives failed assets.");
+  console.log("Catan atmosphere checks passed across four screen sizes, zoom .55–6 and fullscreen. All three winter ice actors move offshore and respect motion preferences and failed assets.");
 } finally {
   await browser.close();
 }

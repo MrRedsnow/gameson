@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  AMBIENT_DOLPHIN_SIZE, AMBIENT_PIRATE_SHIP_SIZE, AMBIENT_PIRATE_SHIP_WAKE, AMBIENT_SAILBOAT_SIZE, AMBIENT_SAILBOAT_WAKE, AMBIENT_WALK_REST, AMBIENT_WILDLIFE_BOB, AMBIENT_WILDLIFE_SPRITES, AmbientSchedule, ambientBounds, ambientHarborExclusions, ambientPathPoint, ambientRandom, ambientSceneValid, ambientSheep, ambientShipWakeAnchor, createAmbientScene, isAmbientSeaActor, isAmbientSeaCreatureKind, isAmbientWildlifeKind, preloadBoardImages,
+  AMBIENT_DOLPHIN_SIZE, AMBIENT_ICE_ACTOR_SIZES, AMBIENT_PIRATE_SHIP_SIZE, AMBIENT_PIRATE_SHIP_WAKE, AMBIENT_SAILBOAT_SIZE, AMBIENT_SAILBOAT_WAKE, AMBIENT_WALK_REST, AMBIENT_WILDLIFE_BOB, AMBIENT_WILDLIFE_SPRITES, AmbientSchedule, ambientBounds, ambientHarborExclusions, ambientPathPoint, ambientRandom, ambientSceneValid, ambientSheep, ambientShipWakeAnchor, createAmbientScene, isAmbientIceActor, isAmbientSeaActor, isAmbientSeaCreatureKind, isAmbientWildlifeKind, preloadBoardImages,
   type AmbientGame, type AmbientKind, type AmbientScene, type WildlifeSpecies,
 } from "@/lib/catan-ambient";
 import { AtmosphereClock, createAtmosphere, preloadAtmosphereArtwork } from "@/lib/catan-atmosphere";
@@ -21,7 +21,9 @@ const SPRITE_ATLASES = [
   { id: "wildlife", classic: "/catan/wildlife-atlas-v1.png", winter: "/catan/wildlife-atlas-winter-v1.png", height: 400 },
   { id: "field-forest", classic: "/catan/field-forest-wildlife-v1.png", winter: "/catan/field-forest-wildlife-winter-v1.png", height: 400 },
 ] as const;
-type WinterAtlases = Partial<Record<(typeof SPRITE_ATLASES)[number]["id"], boolean>>;
+const ICE_ACTORS_ATLAS = "/catan/ice-actors-v1.png";
+const ICE_ACTOR_COLUMNS = { ice_sailboat: 0, dog_sled: 1, ice_skater: 2 } as const;
+type WinterAtlases = Partial<Record<(typeof SPRITE_ATLASES)[number]["id"] | "ice-actors", boolean>>;
 
 function Sprite({ artId, kind, wildlifeSpecies, staticPose = false, winterAtlases }: {
   artId: string; kind: AmbientKind; wildlifeSpecies?: WildlifeSpecies; staticPose?: boolean; winterAtlases?: WinterAtlases;
@@ -49,7 +51,27 @@ function Wind({ game, artId, scene }: { game: AmbientGame; artId: string; scene:
   })}</>;
 }
 
+function IceActor({ artId, id, kind, path }: { artId: string; id: string; kind: keyof typeof ICE_ACTOR_COLUMNS; path: AmbientScene["path"] }) {
+  if (!path?.length) return null;
+  const start = path[0];
+  const size = AMBIENT_ICE_ACTOR_SIZES[kind];
+  const mirror = path[path.length - 1].x < start.x ? -1 : 1;
+  const column = ICE_ACTOR_COLUMNS[kind];
+  // The sled team sits higher in its atlas cell than the sailer's and skater's blades.
+  const contactY = size * (kind === "dog_sled" ? .18 : .37);
+  return <g className="catan-ambient-ice-actor" data-ambient-scene={id} data-ambient-kind={kind} transform={`translate(${start.x} ${start.y})`} opacity="0">
+    <g transform={`scale(${mirror} 1)`}>
+      <path data-ambient-ice-trail="" d={`M${-size * .46} ${contactY}h${size * .3} M${-size * .37} ${contactY + size * .045}h${size * .2}`} />
+      {[0, 1].map((pose) => <svg key={pose} className={`catan-ambient-pose${pose ? " is-secondary" : ""}`}
+        x={-size / 2} y={-size / 2} width={size} height={size} viewBox={`${column * 100} ${pose * 100} 100 100`} overflow="hidden">
+        <use href={`#${artId}-ice-actors-atlas`} />
+      </svg>)}
+    </g>
+  </g>;
+}
+
 function Scene({ game, artId, scene, winterAtlases }: { game: AmbientGame; artId: string; scene: AmbientScene; winterAtlases?: WinterAtlases }) {
+  if (isAmbientIceActor(scene.kind)) return <IceActor artId={artId} id={scene.id} kind={scene.kind} path={scene.path} />;
   if (scene.kind === "wind") return <g className="catan-ambient-wind-scene" data-ambient-scene={scene.id} data-ambient-kind="wind"><Wind game={game} artId={artId} scene={scene} /></g>;
   if (scene.kind === "smoke") return <g data-ambient-scene={scene.id} data-ambient-kind="smoke" className="catan-ambient-smoke" transform={`translate(${scene.point!.x} ${scene.point!.y})`}>
     {[0, 1, 2].map((index) => <ellipse key={index} className="catan-ambient-smoke-puff" cx={0} cy={0} rx={2.8 + index * .3} ry={1.9 + index * .2} style={{ animationDelay: `${index * 700}ms` }} />)}
@@ -108,7 +130,7 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
   boardBounds?: BoardBounds; scale?: number; previewAtmosphere?: boolean; waterEnabled?: boolean; winterEnabled?: boolean;
 }) {
   const layer = useRef<SVGGElement>(null);
-  const latest = useRef({ game, viewBox, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, scale, previewAtmosphere, winterEnabled, sailboatReady: false, pirateShipReady: false });
+  const latest = useRef({ game, viewBox, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, scale, previewAtmosphere, winterEnabled, sailboatReady: false, pirateShipReady: false, iceActorsReady: false });
   const tickRef = useRef<(() => void) | null>(null);
   const playbackRef = useRef<((running: boolean) => void) | null>(null);
   const playbackAllowed = useRef(active && enabled && !interacting);
@@ -116,11 +138,12 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
   const spawnBlocked = useRef(false);
   const fogPlayback = useRef({ visible: false });
   const [scenes, setScenes] = useState<AmbientScene[]>([]);
-  const visibleScenes = winterEnabled ? scenes.filter((scene) => !isAmbientSeaActor(scene.kind)) : scenes;
   const surfEnabled = waterEnabled && !winterEnabled;
   const [artwork, setArtwork] = useState({ clouds: false, sailboat: false, pirate_ship: false });
   const [readyWinterAtlases, setReadyWinterAtlases] = useState<WinterAtlases>({});
   const winterAtlases = winterEnabled ? readyWinterAtlases : undefined;
+  const iceActorsReady = Boolean(winterAtlases?.["ice-actors"]);
+  const visibleScenes = scenes.filter(({ kind }) => isAmbientIceActor(kind) ? iceActorsReady : !winterEnabled || !isAmbientSeaActor(kind));
   const atmosphereClock = useRef(new AtmosphereClock());
   const geometryKey = `${game.id}:${game.board.vertices.map((point) => `${point.x},${point.y}`).join(";")}:${game.board.harbors.map((harbor) => harbor.edge).join(",")}`;
   const atmosphere = useMemo(() => {
@@ -132,13 +155,13 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
   const sceneKey = visibleScenes.map((scene) => scene.id).join(":");
   useLayoutEffect(() => { atmosphereClock.current = new AtmosphereClock(); fogPlayback.current.visible = false; }, [geometryKey]);
   useLayoutEffect(() => {
-    latest.current = { game, viewBox, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, scale, previewAtmosphere, winterEnabled, sailboatReady: artwork.sailboat, pirateShipReady: artwork.pirate_ship };
-  }, [game, viewBox, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, scale, previewAtmosphere, winterEnabled, artwork.sailboat, artwork.pirate_ship]);
+    latest.current = { game, viewBox, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, scale, previewAtmosphere, winterEnabled, sailboatReady: artwork.sailboat, pirateShipReady: artwork.pirate_ship, iceActorsReady };
+  }, [game, viewBox, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, scale, previewAtmosphere, winterEnabled, artwork.sailboat, artwork.pirate_ship, iceActorsReady]);
   useLayoutEffect(() => {
     tickRef.current?.();
   // Camera frames only update the latest bounds. They must not restart the
   // scheduler, validate routes or publish scenes while a gesture is moving.
-  }, [game, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, winterEnabled, artwork.sailboat, artwork.pirate_ship]);
+  }, [game, cleanPasture, active, interacting, enabled, effectsBusy, previewKind, winterEnabled, artwork.sailboat, artwork.pirate_ship, iceActorsReady]);
 
   useEffect(() => {
     if (typeof Image === "undefined") return;
@@ -147,9 +170,11 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
 
   useEffect(() => {
     if (!winterEnabled || typeof Image === "undefined") return;
-    const preloaders = SPRITE_ATLASES.map(({ id, winter }) => preloadBoardImages([winter], (ready) => {
+    const preload = (id: keyof WinterAtlases, path: string) => preloadBoardImages([path], (ready) => {
       setReadyWinterAtlases((previous) => previous[id] === ready ? previous : { ...previous, [id]: ready });
-    }));
+    });
+    const preloaders = SPRITE_ATLASES.map(({ id, winter }) => preload(id, winter));
+    preloaders.push(preload("ice-actors", ICE_ACTORS_ATLAS));
     return () => preloaders.forEach((dispose) => dispose());
   }, [winterEnabled]);
 
@@ -190,7 +215,7 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
       const bounds = ambientBounds(current.viewBox); const now = performance.now();
       const state = { available, blocked, mobile: compact.matches, winterEnabled: current.winterEnabled };
       const create = (kind: AmbientKind) => {
-        if (!bounds || (kind === "sheep" && !current.cleanPasture) || (kind === "sailboat" && !current.sailboatReady) || (kind === "pirate_ship" && !current.pirateShipReady)) return null;
+        if (!bounds || (kind === "sheep" && !current.cleanPasture) || (kind === "sailboat" && !current.sailboatReady) || (kind === "pirate_ship" && !current.pirateShipReady) || (isAmbientIceActor(kind) && !current.iceActorsReady)) return null;
         return createAmbientScene(kind, current.game, bounds, random);
       };
       if (current.game !== validatedGame || current.cleanPasture !== validatedPasture) {
@@ -306,6 +331,7 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
   return <g ref={layer} className="catan-ambient-island" data-catan-winter-ambient={winterEnabled || undefined} aria-hidden="true" pointerEvents="none" style={{ "--catan-atmosphere-fallback-scale": scale } as CSSProperties}>
     <defs>
       {SPRITE_ATLASES.map(({ id, classic, winter, height }) => <image key={id} id={`${artId}-${id}-atlas`} href={winterAtlases?.[id] ? winter : classic} width={400} height={height} preserveAspectRatio="none" />)}
+      {iceActorsReady && <image id={`${artId}-ice-actors-atlas`} href={ICE_ACTORS_ATLAS} width={300} height={200} preserveAspectRatio="none" />}
       {artwork.sailboat && <image id={`${artId}-sailboat-atlas`} href="/catan/sailboats-directions-v1.png" width={300} height={200} preserveAspectRatio="none" />}
       {artwork.pirate_ship && <image id={`${artId}-pirate-ship-atlas`} href="/catan/pirate-ships-directions-v1.png" width={300} height={200} preserveAspectRatio="none" />}
       <AtmosphereDefinitions game={game} artId={artId} cloudsReady={artwork.clouds} />
@@ -330,7 +356,7 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
     {cleanPasture && ambientSheep(game.board).filter((sheep) => !movingSheep.has(`${sheep.hexId}:${sheep.sheepIndex}`)).map((sheep) => <g key={`${sheep.hexId}:${sheep.sheepIndex}`} clipPath={`url(#${artId}-hex-${sheep.hexId})`} className={`catan-ambient-standing-sheep${sheep.hexId === game.robberHex ? " is-blocked" : ""}`}>
       <g transform={`translate(${sheep.point.x} ${sheep.point.y}) scale(${sheep.sheepIndex % 2 ? -1 : 1} 1)`}><Sprite artId={artId} kind="sheep" staticPose winterAtlases={winterAtlases} /></g>
     </g>)}
-    {visibleScenes.filter((scene) => scene.kind !== "pedestrian").map((scene) => <g key={scene.id} mask={scene.kind === "dolphin" || isAmbientSeaCreatureKind(scene.kind) ? `url(#${artId}-ambient-sea-mask)` : undefined} clipPath={(scene.kind === "sheep" || scene.kind === "desert_dust") && scene.hexId !== undefined ? `url(#${artId}-hex-${scene.hexId})` : scene.kind === "sailboat" || scene.kind === "pirate_ship" ? `url(#${artId}-harbor-sea-clip)` : undefined}>
+    {visibleScenes.filter((scene) => scene.kind !== "pedestrian").map((scene) => <g key={scene.id} mask={scene.kind === "dolphin" || isAmbientSeaCreatureKind(scene.kind) || isAmbientIceActor(scene.kind) ? `url(#${artId}-ambient-sea-mask)` : undefined} clipPath={(scene.kind === "sheep" || scene.kind === "desert_dust") && scene.hexId !== undefined ? `url(#${artId}-hex-${scene.hexId})` : scene.kind === "sailboat" || scene.kind === "pirate_ship" ? `url(#${artId}-harbor-sea-clip)` : undefined}>
       {scene.kind === "dolphin" && scene.path && [scene.path[0], scene.path[scene.path.length - 1]].map((point, index) => <ellipse key={index} className="catan-ambient-water-ring" cx={point.x} cy={point.y} rx={11} ry={4.4} style={{ animationDelay: `${index * Math.max(0, scene.duration - 1800)}ms`, transformOrigin: `${point.x}px ${point.y}px` }} />)}
       <Scene game={game} artId={artId} scene={scene} winterAtlases={winterAtlases} />
     </g>)}

@@ -14,6 +14,7 @@ const artwork = new Set([
   "robber-v2.png", "ambient-atlas-v1.png", "wildlife-atlas-v1.png", "field-forest-wildlife-v1.png",
   "pasture-v2.png", "clouds-atlas-v1.png", "sailboats-directions-v1.png", "pirate-ships-directions-v1.png",
   "terrain-atlas-winter-v1.jpg", "pasture-winter-v1.jpg", "sea-ice-v1.jpg",
+  "ice-actors-v1.png",
   "ambient-atlas-winter-v1.png", "wildlife-atlas-winter-v1.png", "field-forest-wildlife-winter-v1.png", "robber-winter-v1.png",
 ]);
 // Keep the shared stylesheet stable if another check rebuilds dist while QA is open.

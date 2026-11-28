@@ -7,6 +7,11 @@
 .catan-ambient-pedestrian { filter:brightness(1.15) contrast(1.08) drop-shadow(0px .6px .5px #142924b3) drop-shadow(0px 0px .45px #eee3bf99); }
 .catan-ambient-pose { opacity:1; animation:catan-ambient-first-pose .85s steps(1,end) infinite; }
 .catan-ambient-pose.is-secondary { opacity:0; animation-name:catan-ambient-second-pose; }
+.catan-ambient-ice-actor { filter:drop-shadow(0px .6px .45px #19374880); }
+.catan-ambient-ice-actor[data-ambient-kind=ice_sailboat] .catan-ambient-pose { animation-duration:1.5s; }
+.catan-ambient-ice-actor[data-ambient-kind=dog_sled] .catan-ambient-pose { animation-duration:.7s; }
+.catan-ambient-ice-actor[data-ambient-kind=ice_skater] .catan-ambient-pose { animation-duration:1.25s; }
+.catan-ambient-ice-actor [data-ambient-ice-trail] { fill:none; stroke:#effaff; stroke-width:.8px; stroke-linecap:round; stroke-opacity:.7; }
 .catan-ambient-sprite.is-static .catan-ambient-pose { animation:none; }
 .catan-ambient-sprite.is-winter-fallback>.catan-ambient-pose { filter:saturate(.67) sepia(.18) hue-rotate(155deg) brightness(1.08); }
 .catan-ambient-butterfly .catan-ambient-pose { animation-duration:.24s; }

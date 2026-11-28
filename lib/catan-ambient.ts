@@ -6,7 +6,9 @@ export { pointInPolygon, segmentDistance, type AmbientPoint } from "./catan-geom
 export type AmbientBounds = AmbientPoint & { width: number; height: number };
 export type WildlifeKind = "ore_wildlife" | "clay_wildlife" | "grain_wildlife" | "forest_wildlife";
 export type SeaCreatureKind = "leviathan" | "sea_serpent";
-export type AmbientKind = "gull" | "forest_bird" | "butterfly" | "dolphin" | "sailboat" | "pirate_ship" | "desert_dust" | "sheep" | "pedestrian" | "smoke" | "wind" | WildlifeKind | SeaCreatureKind;
+const ICE_ACTOR_KINDS = ["ice_skater", "dog_sled", "ice_sailboat"] as const;
+export type IceActorKind = typeof ICE_ACTOR_KINDS[number];
+export type AmbientKind = "gull" | "forest_bird" | "butterfly" | "dolphin" | "sailboat" | "pirate_ship" | "desert_dust" | "sheep" | "pedestrian" | "smoke" | "wind" | WildlifeKind | SeaCreatureKind | IceActorKind;
 export type WildlifeSpecies = "deer" | "stag" | "fox" | "boar" | "salamander" | "toad" | "newt" | "hare" | "field_mouse" | "pheasant" | "squirrel" | "badger" | "hedgehog";
 export type AmbientGame = Pick<CatanView, "id" | "board" | "robberHex">;
 export type AmbientScene = {
@@ -16,6 +18,9 @@ export type AmbientScene = {
 };
 
 export function isAmbientSeaCreatureKind(kind: AmbientKind): kind is SeaCreatureKind { return kind === "leviathan" || kind === "sea_serpent"; }
+export function isAmbientIceActor(kind: AmbientKind): kind is IceActorKind {
+  return kind === "ice_skater" || kind === "dog_sled" || kind === "ice_sailboat";
+}
 
 const RARE_SEA_INTERVAL = [150_000, 240_000] as const;
 const RARE_SEA_FIRST_INTERVAL = [45_000, 70_000] as const;
@@ -29,6 +34,7 @@ export const AMBIENT_INTERVALS: Record<AmbientKind, readonly [number, number]> =
   pirate_ship: RARE_SEA_INTERVAL, leviathan: RARE_SEA_INTERVAL, sea_serpent: RARE_SEA_INTERVAL,
   ore_wildlife: [16_000, 28_000], clay_wildlife: [16_000, 28_000],
   grain_wildlife: [16_000, 28_000], forest_wildlife: [16_000, 28_000],
+  ice_skater: [32_000, 44_000], dog_sled: [36_000, 48_000], ice_sailboat: [39_000, 53_000],
 };
 export const AMBIENT_FIRST_INTERVALS: Record<AmbientKind, readonly [number, number]> = {
   gull: [2000, 4000], forest_bird: [5000, 8000], butterfly: [6000, 10_000],
@@ -38,8 +44,9 @@ export const AMBIENT_FIRST_INTERVALS: Record<AmbientKind, readonly [number, numb
   pirate_ship: RARE_SEA_FIRST_INTERVAL, leviathan: RARE_SEA_FIRST_INTERVAL, sea_serpent: RARE_SEA_FIRST_INTERVAL,
   ore_wildlife: [6000, 12_000], clay_wildlife: [6000, 12_000],
   grain_wildlife: [6000, 12_000], forest_wildlife: [6000, 12_000],
+  ice_skater: [3400, 4900], dog_sled: [14_000, 17_000], ice_sailboat: [22_000, 26_000],
 };
-const INDEPENDENT_KINDS = (Object.keys(AMBIENT_INTERVALS) as AmbientKind[]).filter((kind) => !isAmbientSeaCreatureKind(kind));
+const INDEPENDENT_KINDS = (Object.keys(AMBIENT_INTERVALS) as AmbientKind[]).filter((kind) => !isAmbientSeaCreatureKind(kind) && !isAmbientIceActor(kind));
 export const AMBIENT_DURATIONS: Record<AmbientKind, number> = {
   gull: 18_000, forest_bird: 7000, butterfly: 6500, dolphin: 8000,
   sailboat: 30_000, desert_dust: 8000,
@@ -47,6 +54,7 @@ export const AMBIENT_DURATIONS: Record<AmbientKind, number> = {
   sheep: 6000, pedestrian: 8500, smoke: 4500, wind: 8500,
   ore_wildlife: 8000, clay_wildlife: 7500,
   grain_wildlife: 7500, forest_wildlife: 8000,
+  ice_skater: 9000, dog_sled: 8000, ice_sailboat: 10_000,
 };
 /** Geometry protects the full square atlas cell, including both walking poses. */
 export const AMBIENT_WILDLIFE_BOB = .6;
@@ -75,6 +83,7 @@ export const AMBIENT_SAILBOAT_SIZE = 44;
 export const AMBIENT_SAILBOAT_WAKE = 16;
 export const AMBIENT_PIRATE_SHIP_SIZE = 88;
 export const AMBIENT_PIRATE_SHIP_WAKE = 32;
+export const AMBIENT_ICE_ACTOR_SIZES: Record<IceActorKind, number> = { ice_skater: 27, dog_sled: 54, ice_sailboat: 46 };
 export const AMBIENT_DESERT_DUST_WIDTH = 30;
 export const AMBIENT_DESERT_DUST_HEIGHT = 10;
 type CreateArtworkImage = () => Pick<HTMLImageElement, "src" | "onload" | "onerror">;
@@ -346,17 +355,24 @@ export function validPirateShipPath(board: Board, bounds: AmbientBounds, points:
 function seaCreatureRectangle(point: AmbientPoint): AmbientBounds {
   return { x: point.x - 54, y: point.y - 40, width: 108, height: 80 };
 }
+function iceActorRectangle(point: AmbientPoint, size: number): AmbientBounds {
+  // The centred crop and its motion both have to fit on the visible ice.
+  const half = size / 2 + 2;
+  return { x: point.x - half, y: point.y - half, width: 2 * half, height: 2 * half };
+}
 const seaPassageCache = new Map<string, { path: AmbientPoint[]; heading: number }[]>();
-function seaPassage(board: Board, bounds: AmbientBounds, random: () => number, actor: "sailboat" | "pirate_ship" | "sea_creature") {
+function seaPassage(board: Board, bounds: AmbientBounds, random: () => number, actor: "sailboat" | "pirate_ship" | "sea_creature" | IceActorKind) {
   const key = `${publicBoardGeometryKey(board)}|${bounds.x}:${bounds.y}:${bounds.width}:${bounds.height}|${actor}`;
   let routes = seaPassageCache.get(key);
   if (!routes) {
     routes = [];
     const geometry = dolphinGeometry(board);
-    const large = actor !== "sailboat";
-    const offsets = actor === "sea_creature" ? [126, 146, 166, 186, 206, 226, 246, 112, 96]
+    const iceSize = actor !== "sea_creature" && isAmbientIceActor(actor) ? AMBIENT_ICE_ACTOR_SIZES[actor] : null;
+    const large = actor === "pirate_ship" || actor === "sea_creature";
+    const offsets = iceSize ? [58, 70, 82, 94, 106, 118, 130, 142, 154, 166]
+      : actor === "sea_creature" ? [126, 146, 166, 186, 206, 226, 246, 112, 96]
       : large ? [126, 146, 166, 186, 206, 226, 246] : [74, 86, 98, 110, 122, 134, 146, 158];
-    const lengths = large ? [240, 200, 160, 110, 80] : [140, 110, 80, 60];
+    const lengths = iceSize ? [130, 106, 82, 62] : large ? [240, 200, 160, 110, 80] : [140, 110, 80, 60];
     // Larger actors favor open-water passages; small boats stay close to shore.
     const candidates = large ? lengths.flatMap((length) => offsets.map((offset) => ({ length, offset }))) : offsets.flatMap((offset) => lengths.map((length) => ({ length, offset })));
     const size = large ? AMBIENT_PIRATE_SHIP_SIZE : AMBIENT_SAILBOAT_SIZE;
@@ -370,7 +386,8 @@ function seaPassage(board: Board, bounds: AmbientBounds, random: () => number, a
       for (const heading of [tangentHeading, (tangentHeading + 3) % 6]) {
         let found: AmbientPoint[] | undefined;
         const direction = { x: Math.cos(heading * Math.PI / 3), y: Math.sin(heading * Math.PI / 3) };
-        const footprint = actor === "sea_creature" ? seaCreatureRectangle : (point: AmbientPoint) => ambientSailboatRectangle(point, heading, size, wake);
+        const footprint = (point: AmbientPoint) => iceSize ? iceActorRectangle(point, iceSize)
+          : actor === "sea_creature" ? seaCreatureRectangle(point) : ambientSailboatRectangle(point, heading, size, wake);
         for (const { offset, length } of candidates) {
           const center = { x: midpoint.x + outward.x * offset, y: midpoint.y + outward.y * offset };
           const path = [{ x: center.x - direction.x * length / 2, y: center.y - direction.y * length / 2 }, { x: center.x + direction.x * length / 2, y: center.y + direction.y * length / 2 }];
@@ -512,7 +529,7 @@ export function ambientRoadRoute(board: Board, bounds: AmbientBounds, random: ()
 export function createAmbientScene(kind: AmbientKind, game: AmbientGame, bounds: AmbientBounds, random: () => number): Omit<AmbientScene, "id" | "startedAt" | "duration" | "kind"> | null {
   if (isAmbientWildlifeKind(kind)) return wildlifeRoute(kind, game, bounds, random);
   if (kind === "dolphin") { const path = dolphinPath(game.board, bounds, random); return path ? { path, pathKind: "bezier" } : null; }
-  if (kind === "sailboat" || kind === "pirate_ship") return seaPassage(game.board, bounds, random, kind);
+  if (kind === "sailboat" || kind === "pirate_ship" || isAmbientIceActor(kind)) return seaPassage(game.board, bounds, random, kind);
   if (isAmbientSeaCreatureKind(kind)) return seaPassage(game.board, bounds, random, "sea_creature");
   if (kind === "desert_dust") {
     const routes = game.board.hexes.filter((hex) => hex.resource === "desert" && hex.id !== game.robberHex).flatMap((hex) => {
@@ -597,6 +614,9 @@ export function ambientSceneValid(scene: AmbientScene, game: AmbientGame, cleanP
 export function isAmbientSeaActor(kind: AmbientKind) {
   return kind === "sailboat" || kind === "pirate_ship" || kind === "dolphin" || isAmbientSeaCreatureKind(kind);
 }
+function matchesAmbientSeason(kind: AmbientKind, winterEnabled: boolean) {
+  return winterEnabled ? !isAmbientSeaActor(kind) : !isAmbientIceActor(kind);
+}
 
 /** One deadline queue for every transient; inactive time is never replayed. */
 export class AmbientSchedule {
@@ -615,11 +635,15 @@ export class AmbientSchedule {
       : (first ? AMBIENT_FIRST_INTERVALS : AMBIENT_INTERVALS)[kind];
     return lerp(intervals[0], intervals[1], this.random());
   }
+  private scheduleIceActors(now: number) {
+    for (const kind of ICE_ACTOR_KINDS) this.deadlines.set(kind, now + this.delay(kind, true));
+  }
   reset(now: number) {
     this.scenes = [];
     this.deadlines = new Map(INDEPENDENT_KINDS.map((kind) => [kind, now + this.delay(kind, true)]));
     this.nextSeaCreature ??= this.random() < .5 ? "leviathan" : "sea_serpent";
     this.deadlines.set(this.nextSeaCreature, now + this.delay(this.nextSeaCreature, true));
+    if (this.winterEnabled) this.scheduleIceActors(now);
   }
   tick(now: number, state: AmbientScheduleState, create: (kind: AmbientKind) => ReturnType<typeof createAmbientScene>): AmbientScene[] {
     if (this.disposed) return [];
@@ -629,10 +653,14 @@ export class AmbientSchedule {
       this.winterEnabled = winterEnabled;
       if (this.available) {
         this.deadlines.set("smoke", now + this.delay("smoke", true));
-        if (winterEnabled) this.prune((scene) => !isAmbientSeaActor(scene.kind));
-        // Give sea scenes a fresh arrival interval when the ice thaws.
-        else for (const kind of this.deadlines.keys()) {
-          if (isAmbientSeaActor(kind)) this.deadlines.set(kind, now + this.delay(kind, true));
+        this.prune((scene) => matchesAmbientSeason(scene.kind, winterEnabled));
+        if (winterEnabled) this.scheduleIceActors(now);
+        else {
+          // Give sea scenes a fresh arrival interval when the ice thaws.
+          for (const kind of ICE_ACTOR_KINDS) this.deadlines.delete(kind);
+          for (const kind of this.deadlines.keys()) {
+            if (isAmbientSeaActor(kind)) this.deadlines.set(kind, now + this.delay(kind, true));
+          }
         }
       }
     }
@@ -644,7 +672,7 @@ export class AmbientSchedule {
     // An action pauses spawning, without destroying the order of waiting kinds.
     // Hidden/disabled views above still discard the queue completely.
     if (state.blocked) return [...this.scenes];
-    const due = [...this.deadlines].filter(([kind, deadline]) => deadline <= now && !(winterEnabled && isAmbientSeaActor(kind))).sort((a, b) => a[1] - b[1]);
+    const due = [...this.deadlines].filter(([kind, deadline]) => deadline <= now && matchesAmbientSeason(kind, winterEnabled)).sort((a, b) => a[1] - b[1]);
     for (const [kind] of due) {
       const running = this.scenes.find((scene) => scene.kind === kind);
       if (running) {
@@ -657,6 +685,7 @@ export class AmbientSchedule {
       // to the same time let birds repeatedly jump ahead of people and wildlife.
       if (!allowed) continue;
       if (isAmbientSeaActor(kind) && this.scenes.some((scene) => isAmbientSeaActor(scene.kind))) continue;
+      if (isAmbientIceActor(kind) && this.scenes.some((scene) => isAmbientIceActor(scene.kind))) continue;
       const details = create(kind);
       if (!details) {
         this.deadlines.set(kind, now + 10_000);
@@ -675,7 +704,7 @@ export class AmbientSchedule {
   }
   /** Render fixtures may request one immediate scene; production has no trigger UI. */
   preview(kind: AmbientKind, now: number, state: AmbientScheduleState, create: (kind: AmbientKind) => ReturnType<typeof createAmbientScene>): AmbientScene[] {
-    if (this.disposed || !state.available || state.blocked || (state.winterEnabled && isAmbientSeaActor(kind))) return [...this.scenes];
+    if (this.disposed || !state.available || state.blocked || !matchesAmbientSeason(kind, state.winterEnabled === true)) return [...this.scenes];
     const details = create(kind);
     if (!details) return [...this.scenes];
     this.scenes = [{ ...details, id: `ambient-preview-${++this.counter}`, kind, startedAt: now, duration: ambientSceneDuration(kind, details) }];

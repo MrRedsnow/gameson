@@ -70,3 +70,13 @@ test("winter sprites retain the existing pose crops and alpha channel", async ()
     assert.ok([4, 6].includes(bytes[25]), `${name} requires transparency around every sprite.`);
   }
 });
+
+test("the ice atlas has six square transparent frames", async () => {
+  const name = "ice-actors-v1.png";
+  const bytes = await read(name);
+  const [width, height] = dimensions(bytes, name);
+  assert.equal(width % 3, 0);
+  assert.equal(height % 2, 0);
+  assert.equal(width / 3, height / 2);
+  assert.ok([4, 6].includes(bytes[25]), "Ice actors require transparency around their frames.");
+});
