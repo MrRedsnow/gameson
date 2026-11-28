@@ -864,6 +864,18 @@
   .catan-theme .catan-world :is(.is-game-menu,.catan-island-dock) .catan-screen-actions :is(.catan-primary,.catan-end-turn):not(:disabled):hover { background:#ffe2a1; }
 }
 
+.catan-world .catan-island-toolbar>.catan-screen-actions:has(>.catan-map-vote-button) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; }
+.catan-map-vote-reject { --catan-map-vote-tint:124 37 45; --catan-map-vote-edge:244 143 148; }
+.catan-map-vote-accept { --catan-map-vote-tint:29 89 55; --catan-map-vote-edge:154 224 171; }
+.catan-theme .catan-play.is-map-vote .catan-world .catan-island-toolbar>.catan-screen-actions .catan-map-vote-button {
+  border-color:rgb(var(--catan-map-vote-edge) / .32);
+  background:var(--catan-glass-opal),rgb(var(--catan-map-vote-tint) / var(--catan-glass-alpha));
+  box-shadow:0 3px 12px rgba(4,32,43,.12);
+}
+@media(hover:hover) {
+  .catan-theme .catan-world .catan-island-toolbar>.catan-screen-actions .catan-map-vote-button:not(:disabled):hover { border-color:rgb(var(--catan-map-vote-edge) / .65); }
+}
+
 /* Public inventories and exchange sides use the same quiet card surfaces. */
 .catan-world .is-game-menu :is(.catan-score-list,.catan-rule-list,.catan-activity-list,.catan-overview-links,.catan-resource-amounts) { gap:10px; }
 .catan-world .is-game-menu :is(.catan-person-choice,.catan-player-card,.catan-rule-section,.catan-activity-item,.catan-development-card,.catan-ambient-preference) { min-width:0; border:1px solid var(--catan-glass-inner-edge); border-radius:var(--catan-glass-inner-radius); background:var(--catan-glass-inner); }

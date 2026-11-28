@@ -38,7 +38,7 @@ test("fullscreen map voting keeps ballots reachable above the map and blocks gam
   assert.match(html, /is-map-vote is-board-expanded/);
   assert.equal((html.match(/class="catan-board-panel"/g) ?? []).length, 1);
   const dock = html.slice(html.indexOf('class="catan-island-dock"'), html.indexOf('data-catan-menu-panel="karten"'));
-  assert.match(dock, /Karte akzeptieren/); assert.match(dock, /Karte ablehnen/);
+  assert.match(dock, />Ablehnen<\/button>[\s\S]*>Akzeptieren<\/button>/);
   assert.doesNotMatch(dock, /catan-island-context/);
   assert.doesNotMatch(html, /Starthilfe zur Gründung|Siedlung auf Kreuzung/);
   for (const name of ["karten", "bauen", "handel"]) {

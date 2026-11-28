@@ -64,7 +64,7 @@ async function perform(page, game, action) {
     case "map_vote":
     case "resolve_map_tie":
       await tab(page, "Insel");
-      await button(page, action.type === "map_vote" ? "Karte akzeptieren" : "Karte annehmen").click();
+      await button(page, action.accept ? "Akzeptieren" : "Ablehnen").click();
       break;
     case "build": {
       if (game.phase === "main") {
@@ -252,8 +252,8 @@ test("sichtbare Catan-Partie mit echter Zufallskarte und hörbaren Sounds", asyn
     reference = seats.find((seat) => seat.name === viewerName);
     await reference.page.bringToFront();
     const voteControls = host.page.getByRole("region", { name: "Eure Karte prüfen", exact: true });
-    await expect(voteControls.getByRole("button", { name: "Karte akzeptieren", exact: true })).toBeVisible();
-    await expect(voteControls.getByRole("button", { name: "Karte ablehnen", exact: true })).toBeVisible();
+    await expect(voteControls.getByRole("button", { name: "Akzeptieren", exact: true })).toBeVisible();
+    await expect(voteControls.getByRole("button", { name: "Ablehnen", exact: true })).toBeVisible();
     await expect(voteControls.locator(".catan-island-context")).toHaveCount(0);
     game = await snapshot();
     initialBoard = structuredClone(game.board);

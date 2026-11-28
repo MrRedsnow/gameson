@@ -57,10 +57,11 @@ test("online map voting and the overview both pair each name with its assigned c
 });
 
 test("map voting keeps the island clear and shows vote status and host-only tie actions", () => {
+  const voteButtons = (html) => [...html.matchAll(/<button\b[^>]*\bcatan-map-vote-button\b[^>]*>([^<]+)<\/button>/g)].map(([, label]) => label);
   let game = createCatanGame([...seats, { id: "d", name: "Dana" }], 12, sequence([0]));
   let html = ui(game, "b");
   assert.match(statusRow(html), /Kartenabstimmung/);
-  assert.match(html, /Karte akzeptieren/); assert.match(html, /Karte ablehnen/);
+  assert.deepEqual(voteButtons(html), ["Ablehnen", "Akzeptieren"]);
   assert.doesNotMatch(html, /catan-island-context|Felder, Zahlen und Häfen sind frei zufällig verteilt/);
   assert.match(html, /Rohstoffton abspielen:/);
   assert.doesNotMatch(html, /Feld ansehen:|catan-board-field-info|catan-hex-selection/);
@@ -71,14 +72,14 @@ test("map voting keeps the island clear and shows vote status and host-only tie 
   html = ui(game, "b");
   assert.match(statusRow(html), /Stimme abgegeben · Warte auf weitere Stimmen/);
   assert.doesNotMatch(html, /catan-island-context/);
-  assert.doesNotMatch(html, /Karte akzeptieren|Karte ablehnen/);
+  assert.deepEqual(voteButtons(html), []);
   for (const [id, accept] of [["a", true], ["c", true], ["d", false]]) game = applyCatanAction(game, id, { type: "map_vote", mapId, accept });
   const host = ui(game, "a"); const guest = ui(game, "b");
   assert.match(statusRow(host), /Gleichstand · Du entscheidest/);
-  assert.match(host, /Karte annehmen/); assert.match(host, /Neue Karte/);
+  assert.deepEqual(voteButtons(host), ["Ablehnen", "Akzeptieren"]);
   assert.match(statusRow(guest), /Gleichstand · Spielleitung entscheidet/);
-  assert.doesNotMatch(guest, /Karte annehmen|Neue Karte/);
-  assert.match(ui(game, "a", { busy: true }), /<button[^>]*disabled=""[^>]*>Karte annehmen/);
+  assert.deepEqual(voteButtons(guest), []);
+  assert.match(ui(game, "a", { busy: true }), /<button[^>]*disabled=""[^>]*>Akzeptieren<\/button>/);
   game = applyCatanAction(game, "a", { type: "resolve_map_tie", mapId, accept: true });
   assert.match(ui(game, "a"), /Erste Siedlung setzen|mit der Gründung dran/);
 });
