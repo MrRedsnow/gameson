@@ -2,11 +2,11 @@ import {
   BAINTPALL_DEFAULT_MAP_ID, BAINTPALL_DEFAULT_MARKER_ID, BAINTPALL_EYE_HEIGHT, BAINTPALL_MAPS, BAINTPALL_MARKERS,
   BAINTPALL_MAX_NAME_LENGTH, BAINTPALL_MAX_PITCH, BAINTPALL_MAX_PLAYERS, BAINTPALL_MAX_TARGET,
   BAINTPALL_MIN_TARGET, BAINTPALL_MOVE_SPEED, BAINTPALL_PLAYER_HEIGHT,
-  BAINTPALL_PLAYER_RADIUS, automaticBaintpallTarget,
+  BAINTPALL_PLAYER_RADIUS, BAINTPALL_WALL_PAINT_LIMIT, automaticBaintpallTarget, getBaintpallPlayerColor,
   type BaintpallAim, type BaintpallInput, type BaintpallLobbySummary, type BaintpallMapId, type BaintpallMarkerId,
   type BaintpallMode, type BaintpallPlayer,
   type BaintpallServerMessage, type BaintpallSession, type BaintpallShot,
-  type BaintpallState, type BaintpallTeam,
+  type BaintpallState, type BaintpallTeam, type BaintpallWallNormal, type BaintpallWallSplash,
 } from "../lib/baintpall";
 
 export type BaintpallRoomNamespace = {
@@ -32,11 +32,12 @@ type Seat = {
   fireAt: number;
   spawnIndex?: number;
 };
-type Room = Omit<BaintpallState, "players"> & { seats: Seat[]; discoverable?: boolean };
+type Room = Omit<BaintpallState, "players"> & { seats: Seat[]; discoverable?: boolean; wallPaint: BaintpallWallSplash[] };
 type LobbyPublication = { code: string; lobby: BaintpallLobbySummary | null };
 type Point = BaintpallShot["from"];
 type Box = { min: Point; max: Point };
 type ArenaCollision = { boundary: Box; cover: Box[] };
+type WallSurface = { box: Box; coverIndex: number | null };
 
 const ROOM_PATH = "/api/baintpall/rooms";
 const DIRECTORY_PATH = "/baintpall-lobby-directory";
@@ -216,20 +217,39 @@ function boxDistance(origin: Point, ray: Point, box: Box): number {
 }
 
 function traceShot(room: Room, seat: Seat): BaintpallShot {
-  const { x, z, yaw, pitch, markerId } = seat.player;
+  const { x, z, yaw, pitch, markerId, team } = seat.player;
   const from = { x, y: BAINTPALL_EYE_HEIGHT, z };
   const marker = BAINTPALL_MARKERS[markerId];
+  const color = getBaintpallPlayerColor(room.mode, team, room.seats.indexOf(seat));
   const [center, ...trails] = marker.rays.map(({ yawOffset, pitchOffset }) => traceRay(
-    room, seat, from, yaw + yawOffset, clamp(pitch + pitchOffset, -BAINTPALL_MAX_PITCH, BAINTPALL_MAX_PITCH), marker.range,
+    room, seat, from, yaw + yawOffset, clamp(pitch + pitchOffset, -BAINTPALL_MAX_PITCH, BAINTPALL_MAX_PITCH), marker.range, color,
   ));
-  return { from, ...center, markerId, ...(trails.length > 0 ? { trails } : {}) };
+  return { from, ...center, color, markerId, ...(trails.length > 0 ? { trails } : {}) };
 }
 
-function traceRay(room: Room, seat: Seat, from: Point, yaw: number, pitch: number, range: number) {
+function visibleWallNormal(point: Point, ray: Point, { box, coverIndex }: WallSurface): BaintpallWallNormal | undefined {
+  // The arena boundary is hit from inside its box and cover is hit from outside.
+  // A corner may touch both vertical planes. Choose X first to keep that tie stable.
+  const perimeter = coverIndex === null;
+  const faceX = (ray.x > 0) === perimeter ? box.max.x : box.min.x;
+  if (Math.abs(ray.x) >= 1e-8 && Math.abs(point.x - faceX) < 1e-7) return ray.x > 0 ? "-x" : "+x";
+  const faceZ = (ray.z > 0) === perimeter ? box.max.z : box.min.z;
+  if (Math.abs(ray.z) >= 1e-8 && Math.abs(point.z - faceZ) < 1e-7) return ray.z > 0 ? "-z" : "+z";
+}
+
+function traceRay(room: Room, seat: Seat, from: Point, yaw: number, pitch: number, range: number, color: string) {
   const ray = { x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
   const geometry = ARENA_COLLISION[room.mapId];
-  let distance = Math.min(range, boxDistance(from, ray, geometry.boundary));
-  for (const box of geometry.cover) distance = Math.min(distance, boxDistance(from, ray, box));
+  const boundaryDistance = boxDistance(from, ray, geometry.boundary);
+  let distance = Math.min(range, boundaryDistance);
+  let surface: WallSurface | null = boundaryDistance <= range ? { box: geometry.boundary, coverIndex: null } : null;
+  for (const [coverIndex, box] of geometry.cover.entries()) {
+    const coverDistance = boxDistance(from, ray, box);
+    if (coverDistance < distance || (coverDistance === distance && surface === null)) {
+      distance = coverDistance;
+      surface = { box, coverIndex };
+    }
+  }
   let hit: string | null = null;
   for (const target of room.seats) {
     const other = target.player;
@@ -241,10 +261,19 @@ function traceRay(room: Room, seat: Seat, from: Point, yaw: number, pitch: numbe
     });
     if (tagDistance < distance) {
       distance = tagDistance;
+      surface = null;
       hit = room.mode === "teams" && other.team === seat.player.team ? null : other.id;
     }
   }
-  return { to: { x: from.x + ray.x * distance, y: from.y + ray.y * distance, z: from.z + ray.z * distance }, hit };
+  const to = { x: from.x + ray.x * distance, y: from.y + ray.y * distance, z: from.z + ray.z * distance };
+  if (!surface) return { to, hit };
+  const normal = visibleWallNormal(to, ray, surface);
+  if (!normal) return { to, hit };
+
+  const wallSplash = { id: (room.wallPaint.at(-1)?.id ?? 0) + 1, point: to, normal, coverIndex: surface.coverIndex, color };
+  room.wallPaint.push(wallSplash);
+  if (room.wallPaint.length > BAINTPALL_WALL_PAINT_LIMIT) room.wallPaint.shift();
+  return { to, hit, wallSplash };
 }
 
 export class BaintpallRoom {
@@ -271,6 +300,7 @@ export class BaintpallRoom {
       saved.teamScores ??= emptyTeamScores();
       saved.winnerTeam ??= null;
       saved.winnerName ??= saved.seats.find(({ player }) => player.id === saved.winnerId)?.player.name ?? null;
+      saved.wallPaint ??= [];
       for (const seat of saved.seats) {
         seat.player.team ??= null;
         seat.player.waiting ??= false;
@@ -321,7 +351,7 @@ export class BaintpallRoom {
       this.room = {
         code, hostId: seat.player.id, phase: "lobby", mode, manualTarget, mapId,
         target: manualTarget ?? automaticBaintpallTarget(mode, 1), winnerId: null, winnerName: null, winnerTeam: null,
-        teamScores: emptyTeamScores(), seats: [seat], discoverable: data?.discoverable === true,
+        teamScores: emptyTeamScores(), seats: [seat], discoverable: data?.discoverable === true, wallPaint: [],
       };
       assignMissingTeams(this.room);
       await this.save();
@@ -568,9 +598,10 @@ export class BaintpallRoom {
 
   private authenticate(socket: RoomSocket, connection: Connection, message: Record<string, unknown>) {
     this.pruneSeats(Date.now());
+    const room = this.room;
     const seat = message.type === "authenticate" && typeof message.token === "string"
-      ? this.room?.seats.find(entry => entry.token === message.token) : undefined;
-    if (!seat) {
+      ? room?.seats.find(entry => entry.token === message.token) : undefined;
+    if (!room || !seat) {
       this.send(socket, { type: "error", message: "Dein Platz in diesem Raum ist nicht mehr verfügbar." });
       this.close(socket, 4001, "Zugang nicht mehr gültig");
       return;
@@ -585,6 +616,7 @@ export class BaintpallRoom {
     clearMovement(seat);
     this.checkpoint();
     this.snapshot();
+    this.send(socket, { type: "wall-paint", splashes: room.wallPaint });
     this.schedule();
   }
 
@@ -619,6 +651,7 @@ export class BaintpallRoom {
     room.winnerName = null;
     room.winnerTeam = null;
     room.teamScores = emptyTeamScores();
+    this.clearWallPaint(room);
     this.previousTick = Date.now();
     this.checkpoint();
     this.snapshot();
@@ -631,12 +664,18 @@ export class BaintpallRoom {
     room.winnerName = null;
     room.winnerTeam = null;
     room.teamScores = emptyTeamScores();
+    this.clearWallPaint(room);
     for (const entry of room.seats) {
       Object.assign(entry.player, { waiting: false, alive: true, respawnAt: null, score: 0 });
       clearMovement(entry);
     }
     assignMissingTeams(room);
     updateTarget(room);
+  }
+
+  private clearWallPaint(room: Room) {
+    room.wallPaint = [];
+    this.broadcast({ type: "wall-paint", splashes: [] });
   }
 
   private fire(room: Room, seat: Seat, aim: BaintpallAim) {

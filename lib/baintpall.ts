@@ -162,6 +162,7 @@ export const BAINTPALL_MIN_TARGET = 1;
 export const BAINTPALL_MAX_TARGET = 50;
 export const BAINTPALL_MAX_NAME_LENGTH = 24;
 export const BAINTPALL_MAX_PLAYERS = 8;
+export const BAINTPALL_WALL_PAINT_LIMIT = 128;
 export const BAINTPALL_TEAM_LABELS = { orange: "Orange", blue: "Blau" } as const;
 export const BAINTPALL_TEAM_COLORS = { orange: "#ff865c", blue: "#64c6ec" } as const;
 const BAINTPALL_PLAYER_COLORS = ["#ff865c", "#64c6ec", "#b568eb", "#27a56a", "#ecb020", "#eb6090", "#3872df", "#748050"] as const;
@@ -218,8 +219,22 @@ export type BaintpallAim = { yaw: number; pitch: number };
 export type BaintpallInput = BaintpallAim & { forward: number; strafe: number };
 
 type ArenaPoint = { x: number; y: number; z: number };
-type BaintpallShotTrace = { to: ArenaPoint; hit: string | null };
-export type BaintpallShot = BaintpallShotTrace & { from: ArenaPoint; markerId?: BaintpallMarkerId; trails?: BaintpallShotTrace[] };
+export type BaintpallWallNormal = "+x" | "-x" | "+z" | "-z";
+export type BaintpallWallSplash = {
+  id: number;
+  point: ArenaPoint;
+  normal: BaintpallWallNormal;
+  coverIndex: number | null;
+  color: string;
+};
+
+type BaintpallShotTrace = { to: ArenaPoint; hit: string | null; wallSplash?: BaintpallWallSplash };
+export type BaintpallShot = BaintpallShotTrace & {
+  from: ArenaPoint;
+  markerId?: BaintpallMarkerId;
+  color?: string;
+  trails?: BaintpallShotTrace[];
+};
 
 export type BaintpallClientMessage =
   | { type: "authenticate"; token: string }
@@ -234,5 +249,6 @@ export type BaintpallClientMessage =
 
 export type BaintpallServerMessage =
   | { type: "snapshot"; state: BaintpallState }
+  | { type: "wall-paint"; splashes: BaintpallWallSplash[] }
   | { type: "error"; message: string }
   | ({ type: "shot" } & BaintpallShot);

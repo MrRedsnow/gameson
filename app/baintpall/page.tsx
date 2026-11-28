@@ -14,6 +14,7 @@ import {
   BAINTPALL_MIN_TARGET,
   BAINTPALL_TEAM_COLORS,
   BAINTPALL_TEAM_LABELS,
+  BAINTPALL_WALL_PAINT_LIMIT,
   getBaintpallPlayerColor,
   type BaintpallAim,
   type BaintpallClientMessage,
@@ -28,6 +29,7 @@ import {
   type BaintpallShot,
   type BaintpallState,
   type BaintpallTeam,
+  type BaintpallWallSplash,
 } from "@/lib/baintpall";
 import "./baintpall.css";
 
@@ -35,6 +37,7 @@ const BaintpallArena = lazy(() => import("@/components/baintpall/arena").then((m
 const SESSION_KEY = "baintpall-session";
 const ROOM_ENDPOINT = "/api/baintpall/rooms";
 const ROOM_CODE_LENGTH = 6;
+const EMPTY_WALL_PAINT: readonly BaintpallWallSplash[] = [];
 const LOBBY_REFRESH_MS = 5000;
 const LOBBY_REQUEST_TIMEOUT_MS = 8000;
 const TEAMS: BaintpallTeam[] = ["orange", "blue"];
@@ -92,6 +95,7 @@ export default function BaintpallPage() {
   const [session, setSession] = useState<BaintpallSession | null>(null);
   const [state, setState] = useState<BaintpallState | null>(null);
   const [shot, setShot] = useState<BaintpallShot | null>(null);
+  const [wallPaint, setWallPaint] = useState(EMPTY_WALL_PAINT);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -149,6 +153,7 @@ export default function BaintpallPage() {
       setSession(null);
       setState(null);
       setShot(null);
+      setWallPaint(EMPTY_WALL_PAINT);
       setConnected(false);
       setError(message);
     };
@@ -180,10 +185,17 @@ export default function BaintpallPage() {
           const playing = message.state.phase === "playing" && own?.alive && own.connected && !own.waiting;
           if (!playing) stopPlaying();
           else playingRef.current = true;
-          if (message.state.phase !== "playing") setShot(null);
+          if (message.state.phase !== "playing") {
+            setShot(null);
+            setWallPaint(EMPTY_WALL_PAINT);
+          }
           setState(message.state);
         } else if (message.type === "shot") {
           setShot(message);
+          const splashes = [message, ...(message.trails ?? [])].flatMap(({ wallSplash }) => wallSplash ? [wallSplash] : []);
+          if (splashes.length) setWallPaint((current) => [...current, ...splashes].slice(-BAINTPALL_WALL_PAINT_LIMIT));
+        } else if (message.type === "wall-paint") {
+          setWallPaint(message.splashes.length ? message.splashes.slice(-BAINTPALL_WALL_PAINT_LIMIT) : EMPTY_WALL_PAINT);
         } else if (message.type === "error") {
           setError(message.message);
         }
@@ -271,6 +283,7 @@ export default function BaintpallPage() {
     setSession(null);
     setState(null);
     setShot(null);
+    setWallPaint(EMPTY_WALL_PAINT);
     setConnected(false);
     setError("");
     setCopied(false);
@@ -302,7 +315,7 @@ export default function BaintpallPage() {
       </header>
       <section className="baintpall-match-stage" aria-label="Laufende Runde">
         <Suspense fallback={<p className="baintpall-stage-notice" role="status">Arena wird geladen …</p>}>
-          <BaintpallArena state={state} playerId={session.playerId} onInput={setInput} onFire={fire} shot={shot} disabled={!connected || !canPlay} />
+          <BaintpallArena state={state} playerId={session.playerId} onInput={setInput} onFire={fire} shot={shot} wallPaint={wallPaint} disabled={!connected || !canPlay} />
         </Suspense>
         {!connected ? <p className="baintpall-stage-notice" role="status">Verbindung wird wiederhergestellt …</p>
           : !canPlay ? <p className="baintpall-stage-notice" role="status">Warte auf die Rückkehr der Gegenseite …</p>

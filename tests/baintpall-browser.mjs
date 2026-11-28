@@ -1,7 +1,9 @@
 /** Live desktop and touch smoke: node tests/baintpall-browser.mjs [http://localhost:3000] */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { chromium, expect } from "@playwright/test";
+import { BAINTPALL_MARKERS } from "../lib/baintpall.ts";
 
 const baseURL = process.env.BAINTPALL_BROWSER_URL ?? process.argv[2] ?? "http://localhost:3000";
 const gameURL = new URL("/baintpall", baseURL).href;
@@ -201,6 +203,16 @@ try {
   await turn(desktop.page, pointer, 0.15);
   await expect.poll(() => Math.abs(angleBetween(desktopSpawn.yaw, player(mobile, desktopName).yaw))).toBeGreaterThan(0.07);
 
+  const shotsBeforeWall = desktop.shots.length;
+  await turn(desktop.page, pointer, 0.35);
+  await expect.poll(() => Math.abs(angleBetween(player(mobile, desktopName).yaw, 0.5))).toBeLessThan(0.01);
+  await desktop.page.mouse.down();
+  await desktop.page.mouse.up();
+  await expect.poll(() => desktop.shots.slice(shotsBeforeWall).some(shot => shot.wallSplash)).toBe(true);
+  await expect(desktopArena).toHaveAttribute("data-wall-splash-count", "1");
+  await expect(mobile.page.locator(".baintpall-arena")).toHaveAttribute("data-wall-splash-count", "1");
+  await delay(BAINTPALL_MARKERS.single.cooldownMs + 25);
+
   await faceMobile(desktop, pointer);
   await desktop.page.mouse.down();
   await desktop.page.mouse.up();
@@ -299,7 +311,7 @@ try {
   }
 
   assert.deepEqual(pageErrors, [], "No browser has an uncaught page error");
-  console.log("PASS Baintpall: lobby discovery, touch and desktop duel, uneven teams, map and marker selection, private minimap and rapid fire");
+  console.log("PASS Baintpall: lobby discovery, touch and desktop duel, synced wall paint, uneven teams, map and marker selection, private minimap and rapid fire");
 } finally {
   await browser.close();
 }

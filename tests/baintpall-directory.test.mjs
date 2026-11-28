@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
-import { BAINTPALL_MAPS, BAINTPALL_MARKERS, BAINTPALL_PLAYER_RADIUS } from "../lib/baintpall.ts";
+import { BAINTPALL_MAPS, BAINTPALL_MARKERS, BAINTPALL_PLAYER_RADIUS, BAINTPALL_WALL_PAINT_LIMIT, getBaintpallPlayerColor } from "../lib/baintpall.ts";
 
 const roomsUrl = "https://gameson.test/api/baintpall/rooms";
 const { outputFiles: [{ text: script }] } = await build({
@@ -221,6 +221,7 @@ test("Baintpall scores against opponents, keeps late guests waiting, and reopens
   hostClient.send({ type: "fire", ...aimedAtTeammate });
   const firstShot = await until(() => hostClient.received.find((message) => message.type === "shot"), "shot at teammate");
   assert.equal(firstShot.hit, null);
+  assert.equal(firstShot.wallSplash, undefined);
   assert.equal(player(hostClient.state, teammate).alive, true);
   assert.deepEqual(hostClient.state.teamScores, { orange: 0, blue: 0 });
   assert.equal(hostClient.state.mode, "teams");
@@ -342,6 +343,9 @@ test("Baintpall locks the active map and marker and uses the selected cover for 
   const shot = await until(() => hostClient.received.findLast(message => message.type === "shot"), "wall intercepts the shot");
   assert.equal(shot.hit, null);
   assert.ok(Math.abs(shot.to.z - 5.05) < 0.01);
+  assert.equal(shot.wallSplash?.normal, "+z");
+  assert.equal(shot.wallSplash.coverIndex, 2);
+  assert.deepEqual(shot.wallSplash.point, shot.to);
   assert.equal(hostClient.state.mapId, "gaenge");
   assert.equal(player(hostClient.state, host).markerId, "single");
 
@@ -370,6 +374,7 @@ test("Baintpall enforces marker range and cooldown and scores each player only o
   hostClient.send({ type: "fire", yaw: 0, pitch: 0 });
   const miss = await until(() => hostClient.received.findLast(message => message.type === "shot" && message.markerId === "spread"), "spread shot at long distance");
   assert.equal(miss.hit, null);
+  assert.equal(miss.wallSplash, undefined);
   assert.equal(miss.trails.length, BAINTPALL_MARKERS.spread.rays.length - 1);
   assert.ok(miss.trails.every(trail => trail.hit === null));
   assert.ok(Math.abs(miss.from.z - miss.to.z - BAINTPALL_MARKERS.spread.range) < 0.01);
@@ -380,8 +385,12 @@ test("Baintpall enforces marker range and cooldown and scores each player only o
   await until(() => rapidShots().length > 0, "first rapid shot");
   await delay(BAINTPALL_MARKERS.rapid.cooldownMs + 25);
   assert.equal(rapidShots().length, 1, "immediate repeat was suppressed");
-  guestClient.send({ type: "fire", yaw: Math.PI, pitch: 1.1 });
+  assert.ok(Math.abs(rapidShots()[0].to.y - BAINTPALL_MAPS.kistenhof.wallHeight) < 0.01);
+  assert.equal(rapidShots()[0].wallSplash, undefined);
+  guestClient.send({ type: "fire", yaw: Math.PI, pitch: -1.1 });
   await until(() => rapidShots().length === 2, "rapid shot after cooldown");
+  assert.ok(Math.abs(rapidShots()[1].to.y) < 0.01);
+  assert.equal(rapidShots()[1].wallSplash, undefined);
 
   const approach = (forward) => {
     hostClient.send({ type: "input", yaw: 0, pitch: 0, forward, strafe: 0 });
@@ -398,9 +407,71 @@ test("Baintpall enforces marker range and cooldown and scores each player only o
   await until(() => player(hostClient.state, host).score === 1, "exactly one point for the close spread shot");
   const hit = hostClient.received.findLast(message => message.type === "shot" && message.markerId === "spread");
   assert.equal([hit, ...hit.trails].filter(trail => trail.hit === guest.playerId).length, 1);
+  assert.equal([hit, ...hit.trails].find(trail => trail.hit === guest.playerId).wallSplash, undefined);
   assert.equal(hostClient.state.phase, "playing");
   await until(() => player(hostClient.state, guest).alive, "guest respawned");
   assert.equal(player(hostClient.state, guest).markerId, "rapid");
+});
+
+test("Baintpall retains bounded wall paint for reconnects and clears it for the next round", async (t) => {
+  const { post, connect } = createServer(t);
+  const host = await post("", { name: "Paint host" });
+  const hostClient = await connect(host);
+  const guests = await Promise.all(Array.from({ length: 7 }, (_, index) =>
+    post(`/${host.code}/join`, { name: `Paint guest ${index}` })));
+  const guestClients = await Promise.all(guests.map(connect));
+  const clients = [hostClient, ...guestClients];
+  clients.forEach(client => client.send({ type: "marker", markerId: "spread" }));
+  await until(() => hostClient.state.players.length === clients.length &&
+    hostClient.state.players.every(entry => entry.markerId === "spread" && entry.connected), "players ready to paint");
+  hostClient.send({ type: "start" });
+  await until(() => hostClient.state.phase === "playing", "paint round started");
+
+  const shooters = clients.map((client, index) => ({ client, start: player(hostClient.state, [host, ...guests][index]) }));
+  const shots = () => hostClient.received.filter(message => message.type === "shot");
+  const clearings = () => hostClient.received.filter(message => message.type === "wall-paint" && message.splashes.length === 0).length;
+  const map = BAINTPALL_MAPS.kistenhof;
+  const volleyCount = Math.floor(BAINTPALL_WALL_PAINT_LIMIT / (clients.length * BAINTPALL_MARKERS.spread.rays.length)) + 1;
+  for (let volley = 1; volley <= volleyCount; volley++) {
+    for (const { client, start } of shooters) {
+      const nearerSideWall = map.width / 2 - Math.abs(start.x) < map.depth / 2 - Math.abs(start.z);
+      const yaw = nearerSideWall ? -Math.sign(start.x) * Math.PI / 2 : start.z > 0 ? Math.PI : 0;
+      client.send({ type: "fire", yaw, pitch: 0 });
+    }
+    await until(() => shots().length === volley * clients.length, `wall volley ${volley}`);
+    if (volley < volleyCount) await delay(BAINTPALL_MARKERS.spread.cooldownMs + 25);
+  }
+
+  const hostShot = shots().find(({ from }) => from.x === shooters[0].start.x && from.z === shooters[0].start.z);
+  assert.equal(hostShot.wallSplash.normal, "-z");
+  assert.equal(hostShot.wallSplash.coverIndex, null);
+  assert.equal(hostShot.wallSplash.color, getBaintpallPlayerColor("ffa", null, 0));
+  assert.deepEqual(hostShot.wallSplash.point, hostShot.to);
+  assert.ok(Math.abs(hostShot.to.z - map.depth / 2) < 0.01);
+  assert.equal(hostShot.trails.filter(trail => trail.wallSplash).length, BAINTPALL_MARKERS.spread.rays.length - 1);
+
+  const allSplashes = shots().flatMap(shot => [shot, ...(shot.trails ?? [])].flatMap(trace => trace.wallSplash ? [trace.wallSplash] : []));
+  assert.ok(allSplashes.length > BAINTPALL_WALL_PAINT_LIMIT);
+  assert.equal(new Set(allSplashes.map(splash => splash.id)).size, allSplashes.length);
+  assert.ok(hostClient.received.filter(message => message.type === "snapshot")
+    .every(message => !Object.hasOwn(message.state, "wallPaint") && !Object.hasOwn(message.state, "splashes")));
+
+  guestClients[0].socket.close();
+  await until(() => !player(hostClient.state, guests[0]).connected, "paint guest disconnected");
+  guestClients[0] = await connect(guests[0]);
+  const restored = await until(() => guestClients[0].received.find(message => message.type === "wall-paint"), "paint history on reconnect");
+  assert.deepEqual(restored.splashes, allSplashes.slice(-BAINTPALL_WALL_PAINT_LIMIT));
+
+  const clearingsBeforeNextRound = clearings();
+  guestClients.forEach(client => client.send({ type: "leave" }));
+  await until(() => hostClient.state.phase === "lobby" && hostClient.state.players.length === 1, "return to lobby");
+  const newGuest = await post(`/${host.code}/join`, { name: "Next round guest" });
+  const newClient = await connect(newGuest);
+  const freshHistory = await until(() => newClient.received.find(message => message.type === "wall-paint"), "new round has no inherited paint");
+  assert.deepEqual(freshHistory.splashes, []);
+  await until(() => player(hostClient.state, newGuest)?.connected, "new opponent ready");
+  hostClient.send({ type: "start" });
+  await until(() => hostClient.state.phase === "playing" && clearings() > clearingsBeforeNextRound, "old wall paint cleared");
 });
 
 function walkable(map, { x, z }) {

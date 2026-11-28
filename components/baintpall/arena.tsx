@@ -18,7 +18,9 @@ import {
   type BaintpallPlayer,
   type BaintpallShot,
   type BaintpallState,
+  type BaintpallWallSplash,
 } from "@/lib/baintpall";
+import { createBaintpallShotEffects, createBaintpallWallPaint } from "./arena-paint";
 import "./arena.css";
 
 type Aim = Pick<BaintpallInput, "yaw" | "pitch">;
@@ -29,6 +31,7 @@ type Props = {
   onInput: (input: BaintpallInput) => void;
   onFire: (aim: Aim) => void;
   shot: BaintpallShot | null;
+  wallPaint: readonly BaintpallWallSplash[];
   disabled?: boolean;
 };
 
@@ -43,7 +46,6 @@ const MOVEMENT_KEYS = new Set(["KeyW", "KeyS", "KeyA", "KeyD"]);
 const MOUSE_SENSITIVITY = 0.0025;
 const TOUCH_SENSITIVITY = 0.005;
 const FIRE_INTERVAL_MARGIN_MS = 16;
-const MAX_SHOT_TRAILS = Math.max(...Object.values(BAINTPALL_MARKERS).map(({ rays }) => rays.length));
 
 function buildArena(scene: THREE.Scene, map: BaintpallMap) {
   const { width, depth, wallHeight, cover } = map;
@@ -154,7 +156,7 @@ function Minimap({ map, mapId, state, player }: {
   );
 }
 
-export function BaintpallArena({ state, playerId, onInput, onFire, shot, disabled = false }: Props) {
+export function BaintpallArena({ state, playerId, onInput, onFire, shot, wallPaint, disabled = false }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const player = state.players.find(({ id }) => id === playerId);
@@ -163,7 +165,7 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
   const marker = BAINTPALL_MARKERS[player?.markerId ?? BAINTPALL_DEFAULT_MARKER_ID];
   const running = state.phase === "playing" && !disabled && player?.connected === true && !player.waiting;
   const canPlay = running && player?.alive === true;
-  const latest = useRef({ state, shot, canPlay, running, onInput, onFire, marker });
+  const latest = useRef({ state, shot, wallPaint, canPlay, running, onInput, onFire, marker });
   const aim = useRef<Aim>({ yaw: player?.yaw ?? 0, pitch: player?.pitch ?? 0 });
   const keys = useRef(new Set<string>());
   const pad = useRef({ id: null as number | null, forward: 0, strafe: 0 });
@@ -231,7 +233,7 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
 
   useEffect(() => {
     const previous = latest.current;
-    latest.current = { state, shot, canPlay, running, onInput, onFire, marker };
+    latest.current = { state, shot, wallPaint, canPlay, running, onInput, onFire, marker };
     if (canPlay && !previous.canPlay && player) {
       aim.current = { yaw: player.yaw, pitch: player.pitch };
       publishInput();
@@ -241,7 +243,7 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
       if (root.current && document.pointerLockElement === root.current) document.exitPointerLock();
       setMouseMode("off");
     }
-  }, [canPlay, clearInput, marker, onFire, onInput, player, publishInput, running, setMouseMode, shot, state]);
+  }, [canPlay, clearInput, marker, onFire, onInput, player, publishInput, running, setMouseMode, shot, state, wallPaint]);
 
   useEffect(() => {
     const element = root.current;
@@ -268,23 +270,9 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
 
     const camera = new THREE.PerspectiveCamera(65, 1, 0.035, Math.max(55, diagonal + 6));
     const avatars = new Map<string, ReturnType<typeof makeAvatar>>();
-    const tracePositions = new THREE.BufferAttribute(new Float32Array(MAX_SHOT_TRAILS * 6), 3);
-    const trace = new THREE.LineSegments(
-      new THREE.BufferGeometry().setAttribute("position", tracePositions),
-      new THREE.LineBasicMaterial({ color: 0xf36c44 }),
-    );
-    trace.visible = false;
-    trace.frustumCulled = false;
-    scene.add(trace);
-    const paint = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.13, 8, 6),
-      new THREE.MeshBasicMaterial({ color: 0xf36c44 }),
-      MAX_SHOT_TRAILS,
-    );
-    paint.visible = false;
-    paint.frustumCulled = false;
-    scene.add(paint);
-    const impact = new THREE.Object3D();
+    const splashes = createBaintpallWallPaint(map);
+    const shots = createBaintpallShotEffects();
+    scene.add(splashes.mesh, shots.group);
 
     const resize = () => {
       const { clientWidth, clientHeight } = container;
@@ -313,11 +301,10 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
 
     let previousTime = 0;
     let hasCameraPosition = false;
-    let renderedShot: BaintpallShot | null = null;
-    let shotAt = -Infinity;
+    let renderedPaint: readonly BaintpallWallSplash[] | null = null;
     let raf = 0;
 
-    function frame(now: number) {
+    const frame = (now: number) => {
       const seconds = Math.min((now - previousTime) / 1000, 0.05);
       const blend = 1 - Math.exp(-23 * seconds);
       previousTime = now;
@@ -363,30 +350,14 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
         avatars.delete(id);
       }
 
-      const shot = latest.current.shot;
-      if (shot && shot !== renderedShot) {
-        renderedShot = shot;
-        shotAt = now;
-        const { from } = shot;
-        const trails = [shot, ...(shot.trails ?? [])].slice(0, MAX_SHOT_TRAILS);
-        for (const [index, { to, hit }] of trails.entries()) {
-          tracePositions.setXYZ(index * 2, from.x, from.y, from.z);
-          tracePositions.setXYZ(index * 2 + 1, to.x, to.y, to.z);
-          impact.position.set(to.x, to.y, to.z);
-          impact.scale.setScalar(hit ? 1.65 : 0.68);
-          impact.updateMatrix();
-          paint.setMatrixAt(index, impact.matrix);
-        }
-        tracePositions.needsUpdate = true;
-        trace.geometry.setDrawRange(0, trails.length * 2);
-        paint.count = trails.length;
-        paint.instanceMatrix.needsUpdate = true;
+      if (latest.current.wallPaint !== renderedPaint) {
+        renderedPaint = latest.current.wallPaint;
+        element.dataset.wallSplashCount = String(splashes.update(renderedPaint));
       }
-      trace.visible = now - shotAt < 95;
-      paint.visible = now - shotAt < 225;
+      shots.update(latest.current.shot, now);
       renderer.render(scene, camera);
       raf = requestAnimationFrame(frame);
-    }
+    };
     raf = requestAnimationFrame(frame);
 
     return () => {
@@ -395,7 +366,9 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, disable
       renderer.domElement.removeEventListener("webglcontextlost", unavailable);
       renderer.domElement.removeEventListener("webglcontextrestored", ready);
       renderer.domElement.remove();
-      paint.dispose();
+      delete element.dataset.wallSplashCount;
+      shots.disposeInstances();
+      splashes.texture.dispose();
       disposeScene(scene);
       renderer.dispose();
     };
