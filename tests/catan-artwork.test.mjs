@@ -57,3 +57,16 @@ test("winter artwork fits the existing terrain, pasture and sea dimensions", asy
   assert.deepEqual(dimensions(pastureBytes, pasture), [1254, 1254]);
   assert.deepEqual(dimensions(iceBytes, ice), [1254, 1254]);
 });
+
+test("winter sprites retain the existing pose crops and alpha channel", async () => {
+  for (const [name, width, height] of [
+    ["ambient-atlas-winter-v1.png", 1448, 1086],
+    ["wildlife-atlas-winter-v1.png", 1254, 1254],
+    ["field-forest-wildlife-winter-v1.png", 1254, 1254],
+    ["robber-winter-v1.png", 1254, 1254],
+  ]) {
+    const bytes = await read(name);
+    assert.deepEqual(dimensions(bytes, name), [width, height], name);
+    assert.ok([4, 6].includes(bytes[25]), `${name} requires transparency around every sprite.`);
+  }
+});

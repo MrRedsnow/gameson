@@ -8,6 +8,7 @@
 .catan-ambient-pose { opacity:1; animation:catan-ambient-first-pose .85s steps(1,end) infinite; }
 .catan-ambient-pose.is-secondary { opacity:0; animation-name:catan-ambient-second-pose; }
 .catan-ambient-sprite.is-static .catan-ambient-pose { animation:none; }
+.catan-ambient-sprite.is-winter-fallback>.catan-ambient-pose { filter:saturate(.67) sepia(.18) hue-rotate(155deg) brightness(1.08); }
 .catan-ambient-butterfly .catan-ambient-pose { animation-duration:.24s; }
 .catan-ambient-forest_bird .catan-ambient-pose { animation-duration:.55s; }
 .catan-ambient-pedestrian .catan-ambient-pose { animation-duration:.64s; }
@@ -29,6 +30,7 @@
 .catan-ambient-sea-creature-wake { animation:catan-ambient-sea-creature-wake var(--ambient-scene-duration) ease-in-out both; }
 .catan-ambient-wind-patch { animation:catan-ambient-breeze 2.8s ease-in-out infinite; animation-delay:var(--ambient-wind-delay,0ms); transform-origin:0 40px; }
 .catan-ambient-wind-patch.on-grain { animation-name:catan-ambient-grain-breeze; }
+.catan-ambient-island[data-catan-winter-ambient] .catan-ambient-wind-patch { filter:saturate(.76) brightness(1.07); }
 .catan-ambient-smoke-puff { fill:#dddacf; opacity:0; animation:catan-ambient-smoke 3s ease-out both; }
 .catan-ambient-island[data-catan-winter-ambient] .catan-ambient-smoke-puff { fill:#e0e7e9; }
 .catan-play.is-menu-open .catan-ambient-island[data-catan-winter-ambient] .catan-ambient-smoke { display:none; }
@@ -68,6 +70,8 @@
 .catan-board[data-catan-water-enabled=false] :is(.catan-ambient-sailboat-wake,.catan-ambient-sea-creature-wake) { display:none; }
 .catan-board[data-catan-ambient-active=false] .catan-ambient-island * { animation-play-state:paused; }
 .catan-board[data-catan-atmosphere-active=false] .catan-atmosphere { visibility:hidden; }
+.catan-ambient-island[data-catan-winter-ambient] :is([data-atmosphere-kind=cloud],[data-atmosphere-kind=sea_fog]) svg { filter:sepia(.24) hue-rotate(162deg) brightness(1.12); }
+.catan-ambient-island[data-catan-winter-ambient] [data-atmosphere-kind=shadow] svg { filter:saturate(.6) hue-rotate(16deg); }
 .catan-atmosphere-cloud-size {
   --catan-cloud-min:90;
   --catan-cloud-max:220;

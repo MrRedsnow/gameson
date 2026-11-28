@@ -673,3 +673,23 @@ test("server rendering has silent sprites, exact 4×3 crops and optional pasture
   assert.doesNotMatch(fallback, /catan-ambient-standing-sheep/);
   assert.ok(Object.entries(AMBIENT_INTERVALS).every(([kind, [minimum, maximum]]) => minimum >= 6000 && maximum >= minimum && AMBIENT_FIRST_INTERVALS[kind][1] <= minimum));
 });
+
+test("winter atlases switch independently and standing sheep use the same winter poses", (t) => {
+  const game = makeGame();
+  const props = { game, artId: "winter", viewBox: "-420 -370 840 740", active: true, interacting: false, enabled: true };
+  const render = (winterEnabled) => renderToStaticMarkup(createElement("svg", null, createElement(CatanAmbientIsland, { ...props, winterEnabled })));
+  const fallback = render(true);
+  assert.match(fallback, /href="\/catan\/ambient-atlas-v1\.png"/);
+  assert.match(fallback, /catan-ambient-sheep is-static is-winter-fallback/);
+  assert.match(fallback, /ambient-dust-feather"><stop offset="0" stop-color="#e8f6fd"/);
+
+  const useState = React.useState;
+  t.mock.method(React, "useState", (initial) => useState(Object.keys(initial).length || Array.isArray(initial) ? initial : { ambient: true, "field-forest": true }));
+  const winter = render(true);
+  assert.match(winter, /href="\/catan\/ambient-atlas-winter-v1\.png" width="400" height="300"/);
+  assert.match(winter, /href="\/catan\/field-forest-wildlife-winter-v1\.png" width="400" height="400"/);
+  assert.match(winter, /href="\/catan\/wildlife-atlas-v1\.png" width="400" height="400"/);
+  assert.doesNotMatch(winter, /is-winter-fallback/);
+  assert.equal((winter.match(/catan-ambient-standing-sheep/g) ?? []).length, 16);
+  assert.doesNotMatch(render(false), /-winter-v1|is-winter-fallback|#e8f6fd/);
+});

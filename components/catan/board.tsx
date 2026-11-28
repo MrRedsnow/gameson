@@ -9,7 +9,7 @@ import type { BoardCamera } from "@/lib/catan-camera";
 import { pointInPolygon, type AmbientPoint } from "@/lib/catan-geometry";
 import { coastlinePath } from "@/lib/catan-coastline";
 import { seaParallax } from "@/lib/catan-parallax";
-import { BuildingPiece, CATAN_TERRAIN_ARTWORK, HarborIllustration, HarborSeaClip, Landscape, LandscapeDefinitions, RobberPiece } from "./landscape";
+import { BuildingPiece, CATAN_ROBBER_ARTWORK, CATAN_TERRAIN_ARTWORK, HarborIllustration, HarborSeaClip, Landscape, LandscapeDefinitions, RobberPiece } from "./landscape";
 import { HARBOR_BOAT_CLEARANCE, harborLayout } from "@/lib/catan-harbor";
 import { ResourceIcon } from "./resource-icon";
 import { useBoardCamera } from "./use-board-camera";
@@ -55,17 +55,20 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const [classicPastureReady, setClassicPastureReady] = useState(false);
   const [winterTerrainReady, setWinterTerrainReady] = useState(false);
   const [winterPastureReady, setWinterPastureReady] = useState(false);
+  const [winterRobberReady, setWinterRobberReady] = useState(false);
   useEffect(() => preloadAmbientArtwork(setClassicPastureReady), []);
   useEffect(() => {
     if (!winterEnabled) return;
     const { terrainSrc, pastureSrc } = CATAN_TERRAIN_ARTWORK.winter;
     const disposeTerrain = preloadBoardImages([terrainSrc], setWinterTerrainReady);
     const disposePasture = preloadAmbientArtwork(setWinterPastureReady, undefined, pastureSrc);
-    return () => { disposeTerrain(); disposePasture(); };
+    const disposeRobber = preloadBoardImages([CATAN_ROBBER_ARTWORK.winter], setWinterRobberReady);
+    return () => { disposeTerrain(); disposePasture(); disposeRobber(); };
   }, [winterEnabled]);
   const winterTerrain = winterEnabled && winterTerrainReady;
   const artwork = winterTerrain ? CATAN_TERRAIN_ARTWORK.winter : CATAN_TERRAIN_ARTWORK.classic;
   const pastureReady = winterTerrain ? winterPastureReady : classicPastureReady;
+  const robberSrc = winterEnabled && winterRobberReady ? CATAN_ROBBER_ARTWORK.winter : CATAN_ROBBER_ARTWORK.classic;
   const [size, setSize] = useState({ width: 360, height: 300, measured: false });
   const [worldSize, setWorldSize] = useState({ width: 360, height: 300, measured: false });
   const [inspect, setInspect] = useState<BoardInspection | null>(null);
@@ -252,7 +255,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
       <svg ref={svgRef} className="catan-board" viewBox={viewBox} style={{ "--catan-camera-scale": scale } as CSSProperties} role="group" aria-label="Insel mit Landschaften, Häfen, Straßen und Siedlungen" data-zoom={camera.zoom} data-catan-ambient-active={ambientEnabled && islandVisible && !interactionActive && !effectsBusy} data-catan-atmosphere-active={ambientEnabled && islandVisible} data-catan-water-enabled={waterMotionEnabled} data-catan-frozen={winterEnabled || undefined}>
         <title>Catan – Spielbrett</title>
         <defs>
-          <LandscapeDefinitions id={artId} cleanPasture={pastureReady} artwork={artwork} />
+          <LandscapeDefinitions id={artId} cleanPasture={pastureReady} artwork={artwork} robberSrc={robberSrc} />
           <HarborSeaClip id={artId} board={board} bounds={seaClipBounds} />
           {game.players.map(({ color }) => {
             const paint = ROAD_PAINTS[color];

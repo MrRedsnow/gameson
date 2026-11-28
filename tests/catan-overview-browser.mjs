@@ -400,6 +400,30 @@ async function winterArtworkFallback(page, missingAsset, expectedTerrain) {
   if (missingAsset === frozenSeaImage) await expect(seaBackdrop(page)).toHaveCSS("background-color", "rgb(101, 127, 149)");
 }
 
+async function themedRoll(page, theme) {
+  const url = new URL(baseURL);
+  url.searchParams.set("defaultMapTheme", theme);
+  url.searchParams.set("diceOverlay", "");
+  await page.goto(url.href);
+  await qa(page, () => page.getByLabel("Prüfsituation").selectOption("roll"));
+  await page.getByRole("button", { name: "Würfeln", exact: true }).click();
+  const overlay = page.locator(".catan-dice-overlay");
+  await expect(overlay).toBeVisible();
+  if (theme === "winter") await expect(overlay).toHaveAttribute("data-catan-theme", "winter");
+  else await expect(overlay).not.toHaveAttribute("data-catan-theme", "winter");
+  await expect(overlay).toHaveCSS("pointer-events", "none");
+  const face = overlay.locator(".catan-die-face").first();
+  await expect(face).toBeAttached();
+  const faceColor = await face.evaluate((element) => getComputedStyle(element).backgroundColor);
+  await expect(overlay).toHaveCount(0);
+  const status = page.getByRole("img", { name: "Würfel: 3 und 3, Summe 6", exact: true });
+  await expect(status).toBeVisible();
+  assert.equal(await status.locator(".catan-die-face").first().evaluate((element) => getComputedStyle(element).backgroundColor), faceColor);
+  const hit = page.locator(".catan-roll-field:not(.is-blocked)").first();
+  await expect(hit).toBeAttached();
+  return { faceColor, highlight: await hit.evaluate((element) => getComputedStyle(element).stroke) };
+}
+
 try {
   for (const [width, height] of sizes) {
     const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "no-preference" });
@@ -460,6 +484,13 @@ try {
     await winterArtworkFallback(fallback, missing, `/catan/${terrain}`);
     await fallback.close();
   }
+  const rollPage = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "no-preference" });
+  rollPage.on("pageerror", (error) => errors.push(error.message));
+  const classicRoll = await themedRoll(rollPage, "classic");
+  const winterRoll = await themedRoll(rollPage, "winter");
+  assert.notEqual(winterRoll.faceColor, classicRoll.faceColor, "Both flying and docked dice change to the winter design.");
+  assert.notEqual(winterRoll.highlight, classicRoll.highlight, "Harvested fields use the winter highlight style.");
+  await rollPage.close();
   assert.deepEqual(errors, [], "Overview changes cause no browser runtime errors.");
-  console.log("Catan overview passed: aligned stats, reachable settings, persistent personal map design, lobby defaults, winter artwork, frozen sea, and map controls.");
+  console.log("Catan overview passed: aligned stats, reachable settings, persistent personal map design, lobby defaults, winter artwork, frozen sea, themed rolls, and map controls.");
 } finally { await browser.close(); }

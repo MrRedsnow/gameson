@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  AMBIENT_DOLPHIN_SIZE, AMBIENT_PIRATE_SHIP_SIZE, AMBIENT_PIRATE_SHIP_WAKE, AMBIENT_SAILBOAT_SIZE, AMBIENT_SAILBOAT_WAKE, AMBIENT_WALK_REST, AMBIENT_WILDLIFE_BOB, AMBIENT_WILDLIFE_SPRITES, AmbientSchedule, ambientBounds, ambientHarborExclusions, ambientPathPoint, ambientRandom, ambientSceneValid, ambientSheep, ambientShipWakeAnchor, createAmbientScene, isAmbientSeaActor, isAmbientSeaCreatureKind, isAmbientWildlifeKind,
+  AMBIENT_DOLPHIN_SIZE, AMBIENT_PIRATE_SHIP_SIZE, AMBIENT_PIRATE_SHIP_WAKE, AMBIENT_SAILBOAT_SIZE, AMBIENT_SAILBOAT_WAKE, AMBIENT_WALK_REST, AMBIENT_WILDLIFE_BOB, AMBIENT_WILDLIFE_SPRITES, AmbientSchedule, ambientBounds, ambientHarborExclusions, ambientPathPoint, ambientRandom, ambientSceneValid, ambientSheep, ambientShipWakeAnchor, createAmbientScene, isAmbientSeaActor, isAmbientSeaCreatureKind, isAmbientWildlifeKind, preloadBoardImages,
   type AmbientGame, type AmbientKind, type AmbientScene, type WildlifeSpecies,
 } from "@/lib/catan-ambient";
 import { AtmosphereClock, createAtmosphere, preloadAtmosphereArtwork } from "@/lib/catan-atmosphere";
@@ -16,13 +16,24 @@ const SPRITE_CELLS: Partial<Record<AmbientKind, readonly [number, number]>> = {
 };
 const SPRITE_SIZES: Partial<Record<AmbientKind, number>> = { gull: 28, forest_bird: 24, butterfly: 12, dolphin: AMBIENT_DOLPHIN_SIZE, sheep: 18, pedestrian: 26 };
 
-function Sprite({ artId, kind, wildlifeSpecies, staticPose = false }: { artId: string; kind: AmbientKind; wildlifeSpecies?: WildlifeSpecies; staticPose?: boolean }) {
+const SPRITE_ATLASES = [
+  { id: "ambient", classic: "/catan/ambient-atlas-v1.png", winter: "/catan/ambient-atlas-winter-v1.png", height: 300 },
+  { id: "wildlife", classic: "/catan/wildlife-atlas-v1.png", winter: "/catan/wildlife-atlas-winter-v1.png", height: 400 },
+  { id: "field-forest", classic: "/catan/field-forest-wildlife-v1.png", winter: "/catan/field-forest-wildlife-winter-v1.png", height: 400 },
+] as const;
+type WinterAtlases = Partial<Record<(typeof SPRITE_ATLASES)[number]["id"], boolean>>;
+
+function Sprite({ artId, kind, wildlifeSpecies, staticPose = false, winterAtlases }: {
+  artId: string; kind: AmbientKind; wildlifeSpecies?: WildlifeSpecies; staticPose?: boolean; winterAtlases?: WinterAtlases;
+}) {
   const wildlife = wildlifeSpecies && isAmbientWildlifeKind(kind) ? AMBIENT_WILDLIFE_SPRITES[wildlifeSpecies] : undefined;
   const cells = wildlife?.cells ?? SPRITE_CELLS[kind]; const size = wildlife?.size ?? SPRITE_SIZES[kind];
   if (!cells || !size) return null;
-  return <g className={`catan-ambient-sprite catan-ambient-${kind}${wildlife ? ` catan-ambient-wildlife catan-ambient-${wildlifeSpecies}` : ""}${staticPose ? " is-static" : ""}`}>
+  const atlas = wildlife?.atlas ?? "ambient";
+  const fallback = winterAtlases && !winterAtlases[atlas];
+  return <g className={`catan-ambient-sprite catan-ambient-${kind}${wildlife ? ` catan-ambient-wildlife catan-ambient-${wildlifeSpecies}` : ""}${staticPose ? " is-static" : ""}${fallback ? " is-winter-fallback" : ""}`}>
     {(staticPose ? cells.slice(0, 1) : cells).map((cell, index) => <svg key={cell} className={`catan-ambient-pose${index ? " is-secondary" : ""}`} x={-size / 2} y={-size * .72} width={size} height={size} viewBox={wildlife?.viewBoxes?.[index] ?? `${cell % 4 * 100} ${Math.floor(cell / 4) * 100} 100 100`} overflow="hidden">
-      <use href={`#${artId}-${wildlife?.atlas ?? "ambient"}-atlas`} />
+      <use href={`#${artId}-${atlas}-atlas`} />
     </svg>)}
   </g>;
 }
@@ -38,7 +49,7 @@ function Wind({ game, artId, scene }: { game: AmbientGame; artId: string; scene:
   })}</>;
 }
 
-function Scene({ game, artId, scene }: { game: AmbientGame; artId: string; scene: AmbientScene }) {
+function Scene({ game, artId, scene, winterAtlases }: { game: AmbientGame; artId: string; scene: AmbientScene; winterAtlases?: WinterAtlases }) {
   if (scene.kind === "wind") return <g className="catan-ambient-wind-scene" data-ambient-scene={scene.id} data-ambient-kind="wind"><Wind game={game} artId={artId} scene={scene} /></g>;
   if (scene.kind === "smoke") return <g data-ambient-scene={scene.id} data-ambient-kind="smoke" className="catan-ambient-smoke" transform={`translate(${scene.point!.x} ${scene.point!.y})`}>
     {[0, 1, 2].map((index) => <ellipse key={index} className="catan-ambient-smoke-puff" cx={0} cy={0} rx={2.8 + index * .3} ry={1.9 + index * .2} style={{ animationDelay: `${index * 700}ms` }} />)}
@@ -76,8 +87,8 @@ function Scene({ game, artId, scene }: { game: AmbientGame; artId: string; scene
   return <g data-ambient-scene={scene.id} data-ambient-kind={scene.kind} data-wildlife-species={scene.wildlifeSpecies} data-ambient-hex={scene.hexId} transform={`translate(${start.x} ${start.y})`} style={{ "--ambient-scene-duration": `${scene.duration}ms` } as CSSProperties}>
     <g className="catan-ambient-body" transform={`scale(${flip} 1)`}>
       {isAmbientSeaCreatureKind(scene.kind) ? <SeaCreature id={`${artId}-${scene.id}`} kind={scene.kind} />
-        : scene.kind === "gull" ? [[0, 0], [-17, 12], [-34, -8]].map(([x, y], index) => <g key={index} data-ambient-flock-bird={index} className={index === 2 ? "is-desktop-flock-bird" : undefined} transform={`translate(${x} ${y})`}><Sprite artId={artId} kind="gull" /></g>)
-        : <Sprite artId={artId} kind={scene.kind} wildlifeSpecies={scene.wildlifeSpecies} />}
+        : scene.kind === "gull" ? [[0, 0], [-17, 12], [-34, -8]].map(([x, y], index) => <g key={index} data-ambient-flock-bird={index} className={index === 2 ? "is-desktop-flock-bird" : undefined} transform={`translate(${x} ${y})`}><Sprite artId={artId} kind="gull" winterAtlases={winterAtlases} /></g>)
+        : <Sprite artId={artId} kind={scene.kind} wildlifeSpecies={scene.wildlifeSpecies} winterAtlases={winterAtlases} />}
     </g>
   </g>;
 }
@@ -108,6 +119,8 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
   const visibleScenes = winterEnabled ? scenes.filter((scene) => !isAmbientSeaActor(scene.kind)) : scenes;
   const surfEnabled = waterEnabled && !winterEnabled;
   const [artwork, setArtwork] = useState({ clouds: false, sailboat: false, pirate_ship: false });
+  const [readyWinterAtlases, setReadyWinterAtlases] = useState<WinterAtlases>({});
+  const winterAtlases = winterEnabled ? readyWinterAtlases : undefined;
   const atmosphereClock = useRef(new AtmosphereClock());
   const geometryKey = `${game.id}:${game.board.vertices.map((point) => `${point.x},${point.y}`).join(";")}:${game.board.harbors.map((harbor) => harbor.edge).join(",")}`;
   const atmosphere = useMemo(() => {
@@ -131,6 +144,14 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
     if (typeof Image === "undefined") return;
     return preloadAtmosphereArtwork((asset, ready) => setArtwork((previous) => previous[asset] === ready ? previous : { ...previous, [asset]: ready }));
   }, []);
+
+  useEffect(() => {
+    if (!winterEnabled || typeof Image === "undefined") return;
+    const preloaders = SPRITE_ATLASES.map(({ id, winter }) => preloadBoardImages([winter], (ready) => {
+      setReadyWinterAtlases((previous) => previous[id] === ready ? previous : { ...previous, [id]: ready });
+    }));
+    return () => preloaders.forEach((dispose) => dispose());
+  }, [winterEnabled]);
 
   useEffect(() => {
     const svg = layer.current?.ownerSVGElement;
@@ -284,15 +305,13 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
   const movingSheep = new Set(visibleScenes.filter((scene) => scene.kind === "sheep").map((scene) => `${scene.hexId}:${scene.sheepIndex}`));
   return <g ref={layer} className="catan-ambient-island" data-catan-winter-ambient={winterEnabled || undefined} aria-hidden="true" pointerEvents="none" style={{ "--catan-atmosphere-fallback-scale": scale } as CSSProperties}>
     <defs>
-      <image id={`${artId}-ambient-atlas`} href="/catan/ambient-atlas-v1.png" width={400} height={300} preserveAspectRatio="none" />
-      <image id={`${artId}-wildlife-atlas`} href="/catan/wildlife-atlas-v1.png" width={400} height={400} preserveAspectRatio="none" />
-      <image id={`${artId}-field-forest-atlas`} href="/catan/field-forest-wildlife-v1.png" width={400} height={400} preserveAspectRatio="none" />
+      {SPRITE_ATLASES.map(({ id, classic, winter, height }) => <image key={id} id={`${artId}-${id}-atlas`} href={winterAtlases?.[id] ? winter : classic} width={400} height={height} preserveAspectRatio="none" />)}
       {artwork.sailboat && <image id={`${artId}-sailboat-atlas`} href="/catan/sailboats-directions-v1.png" width={300} height={200} preserveAspectRatio="none" />}
       {artwork.pirate_ship && <image id={`${artId}-pirate-ship-atlas`} href="/catan/pirate-ships-directions-v1.png" width={300} height={200} preserveAspectRatio="none" />}
       <AtmosphereDefinitions game={game} artId={artId} cloudsReady={artwork.clouds} />
-      <radialGradient id={`${artId}-ambient-dust-feather`}><stop offset="0" stopColor="#edd5a1" stopOpacity=".46" /><stop offset="1" stopColor="#bda172" stopOpacity="0" /></radialGradient>
+      <radialGradient id={`${artId}-ambient-dust-feather`}><stop offset="0" stopColor={winterEnabled ? "#e8f6fd" : "#edd5a1"} stopOpacity=".46" /><stop offset="1" stopColor={winterEnabled ? "#acccdf" : "#bda172"} stopOpacity="0" /></radialGradient>
       <g id={`${artId}-ambient-pedestrians`}>
-        {visibleScenes.filter((scene) => scene.kind === "pedestrian").map((scene) => <Scene key={scene.id} game={game} artId={artId} scene={scene} />)}
+        {visibleScenes.filter((scene) => scene.kind === "pedestrian").map((scene) => <Scene key={scene.id} game={game} artId={artId} scene={scene} winterAtlases={winterAtlases} />)}
       </g>
       <radialGradient id={`${artId}-ambient-wind-feather`}><stop offset="0" stopColor="white" /><stop offset=".55" stopColor="white" /><stop offset="1" stopColor="black" /></radialGradient>
       <mask id={`${artId}-ambient-wind-mask`} maskUnits="userSpaceOnUse" x={-54} y={-54} width={108} height={108}>
@@ -309,11 +328,11 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
     </defs>
     <AtmosphereLayer spec={atmosphere} artId={artId} cloudsReady={artwork.clouds} waterEnabled={surfEnabled} />
     {cleanPasture && ambientSheep(game.board).filter((sheep) => !movingSheep.has(`${sheep.hexId}:${sheep.sheepIndex}`)).map((sheep) => <g key={`${sheep.hexId}:${sheep.sheepIndex}`} clipPath={`url(#${artId}-hex-${sheep.hexId})`} className={`catan-ambient-standing-sheep${sheep.hexId === game.robberHex ? " is-blocked" : ""}`}>
-      <g transform={`translate(${sheep.point.x} ${sheep.point.y}) scale(${sheep.sheepIndex % 2 ? -1 : 1} 1)`}><Sprite artId={artId} kind="sheep" staticPose /></g>
+      <g transform={`translate(${sheep.point.x} ${sheep.point.y}) scale(${sheep.sheepIndex % 2 ? -1 : 1} 1)`}><Sprite artId={artId} kind="sheep" staticPose winterAtlases={winterAtlases} /></g>
     </g>)}
     {visibleScenes.filter((scene) => scene.kind !== "pedestrian").map((scene) => <g key={scene.id} mask={scene.kind === "dolphin" || isAmbientSeaCreatureKind(scene.kind) ? `url(#${artId}-ambient-sea-mask)` : undefined} clipPath={(scene.kind === "sheep" || scene.kind === "desert_dust") && scene.hexId !== undefined ? `url(#${artId}-hex-${scene.hexId})` : scene.kind === "sailboat" || scene.kind === "pirate_ship" ? `url(#${artId}-harbor-sea-clip)` : undefined}>
       {scene.kind === "dolphin" && scene.path && [scene.path[0], scene.path[scene.path.length - 1]].map((point, index) => <ellipse key={index} className="catan-ambient-water-ring" cx={point.x} cy={point.y} rx={11} ry={4.4} style={{ animationDelay: `${index * Math.max(0, scene.duration - 1800)}ms`, transformOrigin: `${point.x}px ${point.y}px` }} />)}
-      <Scene game={game} artId={artId} scene={scene} />
+      <Scene game={game} artId={artId} scene={scene} winterAtlases={winterAtlases} />
     </g>)}
     {!externalPedestrians && <use className="catan-ambient-pedestrians" href={`#${artId}-ambient-pedestrians`} />}
     <AtmosphereLayer spec={atmosphere} artId={artId} cloudsReady={artwork.clouds} sky />

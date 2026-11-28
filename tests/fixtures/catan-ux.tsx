@@ -2,11 +2,13 @@ import { acceptMap } from "../catan-helpers.mjs";
 // Local browser QA only. This file is not an application route or part of a deployment.
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { CatanDiceOverlay } from "../../components/catan/dice";
 import { CatanGameUI } from "../../components/catan/game-ui";
 import { RESOURCES, applyCatanAction, catanView, createCatanGame, legalRoads, legalSettlements, type CatanAction } from "../../lib/catan";
 import { CATAN_MAP_THEME_LABELS, DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "../../lib/catan-map-theme";
 
 const seats = ["Anna", "Benjamin Alexander", "Clara", "Dominik Maximilian"].map((name, i) => ({ id: `qa-${i}`, name }));
+const query = new URLSearchParams(window.location.search);
 // Exercise the expanded layout without native fullscreen changing the QA viewport.
 Object.defineProperty(document, "fullscreenEnabled", { value: false });
 function fixture(name: string) {
@@ -95,7 +97,7 @@ function Preview() {
   const [offline, setOffline] = useState(false);
   const [hideCount, setHideCount] = useState(0);
   const [defaultMapTheme, setDefaultMapTheme] = useState<CatanMapTheme | undefined>(() => {
-    const theme = new URLSearchParams(window.location.search).get("defaultMapTheme");
+    const theme = query.get("defaultMapTheme");
     return isCatanMapTheme(theme) ? theme : undefined;
   });
   const view = catanView(state.game, state.viewer);
@@ -134,7 +136,7 @@ function Preview() {
       setState({ ...state, game: applyCatanAction({ ...state.game, phase: "roll" }, state.game.players[state.game.currentPlayer].id, { type: "roll" }, () => face++) });
     }}>7 auslösen</button>
     </details>
-    <div className="catan-theme"><main className="catan-shell catan-shell-wide catan-shell-play">{error && <div className="catan-notice" role="alert">{error}</div>}<CatanGameUI key={`${scenario}:${state.game.id}:${state.viewer}`} game={view} send={send} busy={busy} local={local} offline={offline} defaultMapTheme={defaultMapTheme} onHide={() => setHideCount((count) => count + 1)} afterNotificationSequence={0} onRematch={() => setState(fixture("setup"))} /></main></div>
+    <div className="catan-theme"><main className="catan-shell catan-shell-wide catan-shell-play">{error && <div className="catan-notice" role="alert">{error}</div>}<CatanGameUI key={`${scenario}:${state.game.id}:${state.viewer}`} game={view} send={send} busy={busy} local={local} offline={offline} defaultMapTheme={defaultMapTheme} onHide={() => setHideCount((count) => count + 1)} afterNotificationSequence={0} onRematch={() => setState(fixture("setup"))} />{query.has("diceOverlay") && <CatanDiceOverlay game={state.game} defaultMapTheme={defaultMapTheme} />}</main></div>
   </>;
 }
 createRoot(document.getElementById("root")!).render(<Preview />);

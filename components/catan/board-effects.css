@@ -19,9 +19,18 @@
 .catan-roll-blocked { fill:#fff0cb; stroke:#342b2a; stroke-width:2.5; paint-order:stroke; font:700 10px Georgia,serif; }
 .catan-number-label.is-roll-hit { stroke-width:2.5; }
 .catan-building-preview { opacity:.5; pointer-events:none; }
-.catan-harbor.is-newly-opened .catan-harbor-label { filter:drop-shadow(0 0 4px #fff0a9); }
-.catan-road-award-glow { stroke:#fff0b7; stroke-width:7; stroke-linecap:round; filter:drop-shadow(0 0 3px #fff0b7); }
+.catan-harbor.is-newly-opened .catan-harbor-label { filter:drop-shadow(0 0 4px var(--catan-harbor-flare,#fff0a9)); }
+.catan-road-award-glow { stroke:var(--catan-road-award-glow,#fff0b7); stroke-width:7; stroke-linecap:round; filter:drop-shadow(0 0 3px var(--catan-road-award-glow,#fff0b7)); }
 .catan-robber-dust { pointer-events:none; }
+.catan-play[data-catan-theme=winter] {
+  --catan-harbor-flare:#ceeefe;
+  --catan-road-award-glow:#c8ecff;
+}
+.catan-play[data-catan-theme=winter] .catan-roll-field:not(.is-blocked) { fill:#79c8ef; stroke:#e9f9ff; }
+.catan-play[data-catan-theme=winter] .catan-roll-halo.is-outer>polygon:not(.is-blocked) { stroke:#5291c4; stroke-opacity:.19; }
+.catan-play[data-catan-theme=winter] .catan-roll-halo.is-middle>polygon:not(.is-blocked) { stroke:#397baa; stroke-opacity:.25; }
+.catan-play[data-catan-theme=winter] .catan-roll-halo.is-inner>polygon:not(.is-blocked) { stroke:#286494; stroke-opacity:.5; }
+.catan-play[data-catan-theme=winter] .catan-robber-dust>circle { fill:#e8f7ff; stroke:#8daec7; stroke-width:.35; }
 /* The first path point remains on the rotated pier. Only the boat attachment
    and the rope's soft curve move, in the same phase as the world-up sprite. */
 .catan-harbor-mooring { animation:catan-harbor-mooring var(--catan-boat-period,6.5s) ease-in-out infinite; animation-delay:var(--catan-boat-delay,0ms); animation-play-state:paused; }

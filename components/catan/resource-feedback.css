@@ -4,6 +4,13 @@
 .catan-hand-feedback:has(.catan-hand-loss:not([hidden])) { justify-content:space-between; }
 .catan-hand-bar .catan-hand-feedback :is(.catan-hand-gain,.catan-hand-loss) { position:static; min-width:0; max-width:none; padding:1px 2px; }
 .catan-hand-strip>.catan-hand-resource.is-losing:not(.is-gaining) { border-color:#956b59; }
+.catan-play[data-catan-theme=winter] .catan-hand-gain { background:#1c4946; color:#c9fbed; }
+.catan-play[data-catan-theme=winter] .catan-hand-loss { background:#50383c; color:#ffdcce; }
+.catan-play[data-catan-theme=winter] .catan-hand-gain,
+.catan-play[data-catan-theme=winter] .catan-hand-loss { box-shadow:inset 0 0 0 1px #e2f6ff38; }
+.catan-play[data-catan-theme=winter] .catan-hand-bar:not(.is-fading) .catan-hand-resource.is-gaining { border-color:#98dacc; box-shadow:0 0 0 2px #92dcd03b; }
+.catan-play[data-catan-theme=winter] .catan-hand-bar:not(.is-fading) .catan-hand-count.is-gaining { color:#c9fbed; }
+.catan-play[data-catan-theme=winter] .catan-hand-resource.is-losing:not(.is-gaining) { border-color:#c69988; }
 .catan-ambient-preference { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px; border:1px solid #3d5762; border-radius:9px; background:#132730; cursor:pointer; }
 .catan-ambient-preference span { display:grid; gap:3px; }
 .catan-ambient-preference small { color:#aabfc6; font-size:.8rem; }

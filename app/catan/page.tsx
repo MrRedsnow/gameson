@@ -235,6 +235,7 @@ function CatanEntry() {
   const islandSize = state?.lobby.islandSize ?? "auto";
   const islandTier = state?.lobby.islandTier ?? playerTier;
   const mapTheme = state?.lobby.mapTheme ?? DEFAULT_CATAN_MAP_THEME;
+  const gameMapTheme = localGame ? DEFAULT_CATAN_MAP_THEME : mapTheme;
   const capacity = state?.lobby.capacity ?? classicCapacity;
   const { min, max } = CATAN_PLAYER_TIERS[playerTier];
   const missingPlayers = Math.max(0, min - memberCount);
@@ -251,7 +252,7 @@ function CatanEntry() {
       <LockKeyhole aria-hidden="true" /><span className="catan-kicker">{localGame.phase === "map_vote" ? "Eure Kartenabstimmung" : "Handkarten bleiben geheim"}</span><h1>Weitergeben an<br /><span style={{ color: PLAYER_COLORS[localGame.players.find((p) => p.id === actor)!.color] }}>{localGame.players.find((p) => p.id === actor)!.name}</span></h1>
       <p>{localGame.phase === "map_vote" ? Object.keys(localGame.mapVote!.votes).length === localGame.players.length ? "Gleichstand: Du entscheidest als Spielleitung, ob ihr die Karte annehmt oder eine neue erzeugt." : "Schau dir die Karte an und stimme ab. Alle dürfen die Karte gemeinsam ansehen." : <>{localGame.phase === "discard" ? "Du musst Rohstoffe abgeben." : localGame.trade ? "Für dich liegt ein Handelsangebot vor." : "Dein nächster Spielzug wartet."} Nur du schaust auf den Bildschirm.</>}</p>
       <Button className="catan-primary" onClick={() => setUnlocked(actor)}>Ich bin {localGame.players.find((p) => p.id === actor)!.name}</Button>
-    </section> : active ? <CatanGameUI key={localGame ? `${localGame.id}-${viewActor}` : state!.game!.id} game={localGame ? catanView(localGame, viewActor!) : state!.game!} defaultMapTheme={localGame ? DEFAULT_CATAN_MAP_THEME : mapTheme} animationBaseline={animationBaseline} send={localGame ? sendLocal : (move) => post("move", { move })} busy={busy || Boolean(session && !connected)} local={Boolean(localGame)} offline={Boolean(session && !connected)} afterNotificationSequence={localGame ? localSeen[viewActor!] ?? localGame.sequence : undefined} onActivityRead={localGame ? readLocalActivity : undefined} onHide={() => { buildHandoff.finish(); setUnlocked(null); }} onRematch={localGame ? () => { buildHandoff.finish(); setNames([...localGame.players].sort((a, b) => a.color - b.color).map((p) => p.name)); setTarget(localGame.targetPoints); setLocalGame(null); setMode("local"); store(LOCAL_KEY, null); setLocalSaved(false); } : isHost ? () => void post("reset") : undefined} /> : state ? <>
+    </section> : active ? <CatanGameUI key={localGame ? `${localGame.id}-${viewActor}` : state!.game!.id} game={localGame ? catanView(localGame, viewActor!) : state!.game!} defaultMapTheme={gameMapTheme} animationBaseline={animationBaseline} send={localGame ? sendLocal : (move) => post("move", { move })} busy={busy || Boolean(session && !connected)} local={Boolean(localGame)} offline={Boolean(session && !connected)} afterNotificationSequence={localGame ? localSeen[viewActor!] ?? localGame.sequence : undefined} onActivityRead={localGame ? readLocalActivity : undefined} onHide={() => { buildHandoff.finish(); setUnlocked(null); }} onRematch={localGame ? () => { buildHandoff.finish(); setNames([...localGame.players].sort((a, b) => a.color - b.color).map((p) => p.name)); setTarget(localGame.targetPoints); setLocalGame(null); setMode("local"); store(LOCAL_KEY, null); setLocalSaved(false); } : isHost ? () => void post("reset") : undefined} /> : state ? <>
       <section className="catan-lobby-heading"><span className="catan-kicker">Eure Catan-Lobby</span><h1>{state.lobby.name}</h1><p>Teilt den Code oder Einladungslink.</p></section>
       <LobbyToolbar onInvite={() => setInviteOpen(true)} onSettings={isHost ? () => setSettingsOpen(true) : undefined} busy={busy} />
       <section className="catan-panel">
@@ -323,7 +324,7 @@ function CatanEntry() {
       </section>}
       <CatanRules />
     </>}
-    <CatanDiceOverlay game={active} animationBaseline={animationBaseline} />
+    <CatanDiceOverlay game={active} animationBaseline={animationBaseline} defaultMapTheme={gameMapTheme} />
     {storedSession && !returningToMenu && <ResumeSessionDialog theme="catan" lobby={storedLobby} onResume={resumeStoredSession} onDiscard={discardStoredSession} />}
     {confirmNew && <ConfirmDialog theme="catan" title="Neue lokale Partie starten?" description="Die bisher auf diesem Gerät gespeicherte Catan-Partie wird ersetzt." confirmLabel="Neue Partie starten" cancelLabel="Gespeicherte Partie behalten" onCancel={() => setConfirmNew(false)} onConfirm={() => { setConfirmNew(false); startLocal(); }} />}
   </main>;

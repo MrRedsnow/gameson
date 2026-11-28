@@ -35,6 +35,18 @@
 .catan-event-notice.is-card .catan-event-icon { color:#ffe1a0; filter:drop-shadow(0 2px 5px #000a); }
 .catan-event-notice.is-card .catan-event-icon>svg { width:42px; height:42px; }
 
+.catan-play[data-catan-theme=winter] .catan-event-card-front { color:#e3eef5; }
+.catan-play[data-catan-theme=winter] .catan-event-card-front small { color:#c4d9e6; }
+.catan-play[data-catan-theme=winter] .catan-event-heading>strong { color:#f0faff; }
+.catan-play[data-catan-theme=winter] .catan-event-card-back { background:repeating-linear-gradient(45deg,#24445e 0 8px,#2d516c 8px 16px); }
+.catan-play[data-catan-theme=winter] :is(.catan-event-card-back>svg,.catan-event-notice.is-card .catan-event-icon) { color:#d3efff; }
+.catan-play[data-catan-theme=winter] .catan-event-notice.is-award .catan-event-card-front { background:linear-gradient(135deg,#294a62f5,#163148f5); }
+.catan-play[data-catan-theme=winter] .catan-event-notice.is-card .catan-event-card-front::before {
+  border-color:#a9d9f1;
+  background:radial-gradient(ellipse at 30% 12%,#446987,#132d46 76%);
+  box-shadow:inset 0 0 0 1px #e5f6ff42,0 8px 24px #0006;
+}
+
 @media (max-width:420px) {
   .catan-event-notice.is-award .catan-event-card-front { padding:11px; column-gap:8px; font-size:12px; }
   .catan-event-notice.is-award .catan-event-heading>strong { font-size:15px; }

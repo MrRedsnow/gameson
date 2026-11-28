@@ -177,6 +177,78 @@ async function motionOff(page) {
   await movement(page, '[data-atmosphere-kind="cloud"]');
 }
 
+const winterArt = [
+  ["ambient-atlas", "ambient-atlas-v1.png", "ambient-atlas-winter-v1.png"],
+  ["wildlife-atlas", "wildlife-atlas-v1.png", "wildlife-atlas-winter-v1.png"],
+  ["field-forest-atlas", "field-forest-wildlife-v1.png", "field-forest-wildlife-winter-v1.png"],
+  ["robber", "robber-v2.png", "robber-winter-v1.png"],
+];
+const spriteImage = (page, id) => page.locator(`.catan-board image[id$="-${id}"]`);
+const winterDesign = (page) => page.getByLabel("Winterdesign", { exact: true });
+const dustColor = (page) => page.locator('radialGradient[id$="-ambient-dust-feather"] > stop').first().getAttribute("stop-color");
+
+async function winterMotion(page) {
+  await page.goto(baseURL);
+  const board = page.locator(".catan-board");
+  const snow = page.locator(".catan-winter-snow");
+  await movement(page, '[data-atmosphere-kind="cloud"]');
+  const fittedView = await board.getAttribute("viewBox");
+  const classicDust = await dustColor(page);
+  const cloud = page.locator('[data-atmosphere-kind="cloud"] svg').first();
+  const classicCloud = await cloud.evaluate((element) => getComputedStyle(element).filter);
+  for (const [id, classic] of winterArt) await expect(spriteImage(page, id)).toHaveAttribute("href", `/catan/${classic}`);
+
+  await qa(page, () => winterDesign(page).check());
+  for (const [id, , winter] of winterArt) await expect(spriteImage(page, id)).toHaveAttribute("href", `/catan/${winter}`);
+  await expect(board).toHaveAttribute("viewBox", fittedView);
+  await expect(snow).toBeVisible();
+  await expect(snow).toHaveCSS("pointer-events", "none");
+  await expect(page.locator('[data-atmosphere-kind="surf"]')).toHaveCount(0);
+  await expect(cloud).not.toHaveCSS("filter", classicCloud);
+  await movement(page, '[data-atmosphere-kind="cloud"]');
+
+  for (const kind of ["gull", "sheep", "pedestrian", "ore_wildlife", "forest_wildlife"]) {
+    const scene = await pick(page, kind);
+    await expect(scene.locator(".catan-ambient-pose").first()).toBeAttached();
+    await movement(page, `[data-ambient-kind="${kind}"]`);
+  }
+  await pick(page, "desert_dust");
+  assert.notEqual(await dustColor(page), classicDust, "Winter gusts use their own particle color.");
+  await movement(page, '[data-ambient-kind="desert_dust"]');
+  await pick(page, "wind");
+  await expect(page.locator(".catan-ambient-wind-patch").first()).not.toHaveCSS("filter", "none");
+  await selectionThroughScenery(page);
+
+  await qa(page, () => page.getByLabel("Passiver Effekt", { exact: true }).selectOption("sailboat"));
+  await expect(page.locator('[data-ambient-kind="sailboat"]')).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(board).toHaveAttribute("data-catan-ambient-active", "false");
+  await expect(snow).toBeHidden();
+  await expect(page.locator("[data-ambient-scene]")).toHaveCount(0);
+  await expect(spriteImage(page, "ambient-atlas")).toHaveAttribute("href", "/catan/ambient-atlas-winter-v1.png");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(snow).toBeVisible();
+
+  await qa(page, () => winterDesign(page).uncheck());
+  for (const [id, classic] of winterArt) await expect(spriteImage(page, id)).toHaveAttribute("href", `/catan/${classic}`);
+  assert.equal(await dustColor(page), classicDust);
+  await expect(snow).toHaveCount(0);
+}
+
+async function winterMotionFallback(page) {
+  const missing = ["ambient-atlas-winter-v1.png", "robber-winter-v1.png"];
+  for (const asset of missing) await page.route(`**/catan/${asset}`, (route) => route.abort());
+  await page.goto(baseURL);
+  await Promise.all([
+    ...missing.map((asset) => page.waitForEvent("requestfailed", (request) => request.url().endsWith(`/catan/${asset}`))),
+    qa(page, () => winterDesign(page).check()),
+  ]);
+  for (const [id, classic, winter] of winterArt) await expect(spriteImage(page, id)).toHaveAttribute("href", `/catan/${missing.includes(winter) ? classic : winter}`);
+  const sheep = await pick(page, "sheep");
+  await expect(sheep.locator(".is-winter-fallback")).toHaveCount(1);
+  await movement(page, '[data-ambient-kind="sheep"]');
+}
+
 try {
   for (const [width, height] of sizes) {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "no-preference" });
@@ -268,8 +340,16 @@ try {
     await page.screenshot({ path: `${output}failed-${assets.length === 3 ? "all" : assets.length === 2 ? "both" : assets[0].startsWith("cloud") ? "cloud" : assets[0].startsWith("pirate") ? "pirate" : "boat"}.png` });
     await page.close();
   }
+  const winterPage = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "no-preference" });
+  monitor(winterPage);
+  await winterMotion(winterPage);
+  await winterPage.close();
+  const winterFallback = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "no-preference" });
+  monitor(winterFallback);
+  await winterMotionFallback(winterFallback);
+  await winterFallback.close();
   assert.deepEqual(errors, [], "Atmosphere fixture browser errors");
-  console.log("Catan atmosphere checks passed across four screen sizes, zoom .55–6 and fullscreen. Ships and sea creatures move, scenery preserves map selection, and motion preferences and asset failure handling still work.");
+  console.log("Catan atmosphere checks passed across four screen sizes, zoom .55–6 and fullscreen. Both themes preserve map selection and motion preferences, and fallback artwork survives failed assets.");
 } finally {
   await browser.close();
 }

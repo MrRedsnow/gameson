@@ -62,6 +62,53 @@ Built-in ImageGen used the [winter terrain atlas](../../public/catan/terrain-atl
 
 </details>
 
+### Winter figures and wildlife
+
+These built-in ImageGen edits retain transparent backgrounds, sprite crops and frame positions.
+
+| Asset | Dimensions |
+| --- | --- |
+| [Winter ambience and pedestrians](../../public/catan/ambient-atlas-winter-v1.png) | 1448 × 1086 |
+| [Winter wildlife](../../public/catan/wildlife-atlas-winter-v1.png) | 1254 × 1254 |
+| [Winter field and forest wildlife](../../public/catan/field-forest-wildlife-winter-v1.png) | 1254 × 1254 |
+| [Winter robber](../../public/catan/robber-winter-v1.png) | 1254 × 1254 |
+
+<details>
+<summary>ambient-atlas-winter-v1.png</summary>
+
+Input image was [ambient-atlas-v1.png](../../public/catan/ambient-atlas-v1.png).
+
+> Use case: precise-object-edit. This is a precise production sprite-sheet edit for an overhead miniature game. Image 1 is the edit target. Match the reference canvas and equal square atlas grid, identical cell order, visual scale in each cell, positions and two-pose movement silhouettes per pair. Keep each figure complete and isolated within the exact same cell. Preserve actual transparent alpha throughout negative space, no checkerboard, no tiled backgrounds, no ground, no shadows outside the original silhouette, no text or rules. Do not add, double, reorder, or remove figures. Keep the original matte hand-painted gouache brushwork, directional silhouette and small-scale readability. Use soft winter daylight and pale snow accents, keeping species-specific marks, faces and pose differences clearly legible. The canvas is 4:3, precisely FOUR equal columns by THREE equal rows, 12 cells. In row 1 retain two right-facing gull poses (wings high then level) and two right-facing dark woodland songbird poses (raised and lower wings). Color the birds in cold-season slate, soft off-white and dark charcoal with subtle fluffed plumage and restrained snowy highlights, retaining bill and dark eyes. Row 2 retain two butterfly poses (spread, folded), ice-gray wing markings and a bit of subdued copper, and two dolphin poses in their original blue-gray shades (horizontal, diagonally jumping). Row 3 retain two black-faced sheep poses (feeding, looking up) with thicker cool cream wool, frost at the crown and spine and dark legs. Alter the final two right-facing walking pedestrian frames to an unmistakably winter-clad traveler, navy blue wool coat, muted berry-red scarf, gray fur cap, mittens and dark boots. Preserve the original two stepping positions, the same right-facing direction, hat and foot locations, all other anatomy, scale, silhouette, and spacing. Output one transparent grid of twelve isolated sprites, no margins or dividers between the four-by-three cells.
+
+</details>
+
+<details>
+<summary>wildlife-atlas-winter-v1.png</summary>
+
+Input image was [wildlife-atlas-v1.png](../../public/catan/wildlife-atlas-v1.png).
+
+> Use case: precise-object-edit. This is a precise production sprite-sheet edit for an overhead miniature game. Image 1 is the edit target. Match the reference canvas and equal square atlas grid, identical cell order, visual scale in each cell, positions and two-pose movement silhouettes per pair. Keep each figure complete and isolated within the exact same cell. Preserve actual transparent alpha throughout negative space, no checkerboard, no tiled backgrounds, no ground, no shadows outside the original silhouette, no text or rules. Do not add, double, reorder, or remove figures. Keep the original matte hand-painted gouache brushwork, directional silhouette and small-scale readability. Use soft winter daylight and pale snow accents, keeping species-specific marks, faces and pose differences clearly legible. Square canvas, FOUR equal columns by FOUR equal rows, sixteen cells. Row 1 consists of two walking antlerless deer followed by two walking antlered stags; give them heavier ash-brown winter coats with natural ivory-gray shoulder frost and preserve antlers and individual legs. Row 2 retains two red foxes and two wild boars. Foxes wear fuller muted russet coats with cool cream winter tufts and lightly snowy backs, boars thicker dark gray-brown bristles with fine white frost. Row 3 retains paired black/yellow salamanders and paired brown toads with a subtle blue-gray cold-light rim, keeping their patterns and recognizability. Row 4 retains the first two orange-bellied newt poses with cool brown tones and fine frosty highlights. Leave the third and fourth cells of row 4 completely empty. Output all 14 sprites on actual transparent alpha in exactly their previous positions.
+
+</details>
+
+<details>
+<summary>field-forest-wildlife-winter-v1.png</summary>
+
+Input image was [field-forest-wildlife-v1.png](../../public/catan/field-forest-wildlife-v1.png).
+
+> Use case: precise-object-edit. This is a precise production sprite-sheet edit for an overhead miniature game. Image 1 is the edit target. Match the reference canvas and equal square atlas grid, identical cell order, visual scale in each cell, positions and two-pose movement silhouettes per pair. Keep each figure complete and isolated within the exact same cell. Preserve actual transparent alpha throughout negative space, no checkerboard, no tiled backgrounds, no ground, no shadows outside the original silhouette, no text or rules. Do not add, double, reorder, or remove figures. Keep the original matte hand-painted gouache brushwork, directional silhouette and small-scale readability. Use soft winter daylight and pale snow accents, keeping species-specific marks, faces and pose differences clearly legible. Square canvas, FOUR equal columns by FOUR equal rows. Row 1 retains two right-facing hare poses and two field-mouse poses: hare should now have a noticeable off-white winter coat with dark ear tips, while the mice retain brown-gray coats with cool cream highlights. Row 2 retains two pheasant walking poses and two red squirrel walking poses. Pheasants keep identifiable red head markings, cool rust and slate flecked winter plumage; squirrels keep red-brown bushy tails and ear tufts with streaks of cool silver fur and fine frost. Row 3 retains two badger poses and two hedgehog poses, with frost-lit salt-and-pepper fur and quills preserving the black-and-white badger faces. The entire fourth row must remain empty, fully transparent. All 12 animals remain recognizable and centered within their original crop, each original stride pose exactly retained.
+
+</details>
+
+<details>
+<summary>robber-winter-v1.png</summary>
+
+Input image was [robber-v2.png](../../public/catan/robber-v2.png).
+
+> Use case: precise-object-edit. Image 1 is the edit target. Seasonally dress the same existing full-body miniature medieval traveler holding the bright gold coin bag. Preserve exactly the pose, body proportions, existing basic distinct silhouette, hood and beard, posture, grip, feet and framing, centered square transparent canvas, and the warm glowing sack and visible coin shapes. Keep the gold localized to the sack so it remains a visual gameplay identifier. Change only clothing finish for an unmistakable winter look: heavy midnight slate-blue wool cloak with narrow pale gray shearling hood and collar, a restrained deep burgundy scarf tucked under the hood, warm mittens and sturdy snow-dusted boots. Snow crumbs cling to the top of his hood and shoulders, pale blue cold daylight edges. Natural handmade gouache painting matching the reference, legible at 32 pixels. Output actual transparent alpha everywhere outside the one full-body character, no checkerboard, cast ground shadow, pedestal, base snow, surroundings, other person, letters or logo.
+
+</details>
+
 ## Living island and action details
 
 The cloud/shadow atlas and six directional sailboat views were generated with the built-in ImageGen tool on 2026-10-13. The v3 terrain and existing directional rowing boats were inspected as style references. Both new PNGs preserve the tool's generated RGBA pixels and alpha without postprocessing. The cloud sheet received one ImageGen layout edit to improve transparent cell margins. Clouds and their matching shadow silhouettes occupy separate cells; the sailboat sheet contains no painted wake or sea. Both files are included in the version 30 service-worker cache for offline play. Read-only image inspection confirmed RGBA, alpha ranges of 0–255 and 0–254 respectively, and approximately 85%/78% fully transparent pixels. The sailboat image retains warm RGB values beneath some fully transparent pixels; an alpha-ignoring viewer may show these as a vignette. Pixel sampling and a real Chromium render over a blue-gray background confirmed that those pixels are invisible and only the hull, masts and sails are composited, without a glow or painted backdrop.

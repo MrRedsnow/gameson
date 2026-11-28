@@ -1,7 +1,9 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { CatanGame } from "@/lib/catan";
+import { DEFAULT_CATAN_MAP_THEME, type CatanMapTheme } from "@/lib/catan-map-theme";
+import { useMapThemePreference } from "./use-map-theme-preference";
 
 const ROLL_MS = 960;
 const HOLD_MS = 650;
@@ -13,11 +15,17 @@ export function CatanDice({ dice }: { dice: [number, number] | null }) {
   </div>;
 }
 
-function showRoll(values: [number, number]) {
+function applyDiceTheme(overlay: HTMLDivElement, theme: CatanMapTheme) {
+  if (theme === "winter") overlay.dataset.catanTheme = theme;
+  else delete overlay.dataset.catanTheme;
+}
+
+function showRoll(values: [number, number], theme: CatanMapTheme) {
   if (typeof Element.prototype.animate !== "function") return;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const overlay = document.createElement("div");
   overlay.className = "catan-dice-overlay";
+  applyDiceTheme(overlay, theme);
   overlay.setAttribute("aria-hidden", "true");
   const slots = values.map((value) => {
     const slot = document.createElement("span");
@@ -110,22 +118,31 @@ function showRoll(values: [number, number]) {
     }, ROLL_MS));
     timers.push(window.setTimeout(dock, ROLL_MS + HOLD_MS));
   }
-  return finish;
+  return { overlay, finish };
 }
 
 /** Mounted at page level so every online viewer and the local handoff screen see new rolls. */
-export function CatanDiceOverlay({ game, animationBaseline = 0 }: { game: Pick<CatanGame, "id" | "turn" | "dice"> | null | undefined; animationBaseline?: number }) {
+export function CatanDiceOverlay({ game, animationBaseline = 0, defaultMapTheme = DEFAULT_CATAN_MAP_THEME }: { game: Pick<CatanGame, "id" | "turn" | "dice"> | null | undefined; animationBaseline?: number; defaultMapTheme?: CatanMapTheme }) {
   const gameId = game?.id;
   const [first, second] = game?.dice ?? [0, 0];
   const rollKey = game?.dice ? `${game.id}:${game.turn}:${first}:${second}` : null;
   const seen = useRef({ gameId, rollKey, animationBaseline });
+  const roll = useRef<ReturnType<typeof showRoll>>(undefined);
+  const { override } = useMapThemePreference();
+  const theme = override ?? defaultMapTheme;
+  const startRoll = useEffectEvent(() => showRoll([first, second], theme));
+  useLayoutEffect(() => {
+    if (roll.current) applyDiceTheme(roll.current.overlay, theme);
+  }, [theme]);
   useLayoutEffect(() => {
     const previous = seen.current;
     seen.current = { gameId, rollKey, animationBaseline };
     // A restored game is already known. Polls and actions within this turn must
     // not replay it; an identical result on a later turn is still a new roll.
     if (previous.gameId !== gameId || previous.animationBaseline !== animationBaseline || !rollKey || previous.rollKey === rollKey || document.hidden) return;
-    return showRoll([first, second]);
-  }, [gameId, rollKey, first, second, animationBaseline]);
+    const activeRoll = startRoll();
+    roll.current = activeRoll;
+    return () => { activeRoll?.finish(); roll.current = undefined; };
+  }, [gameId, rollKey, animationBaseline]);
   return null;
 }

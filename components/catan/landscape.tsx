@@ -13,6 +13,10 @@ export const CATAN_TERRAIN_ARTWORK = {
   classic: { terrainSrc: "/catan/terrain-atlas-v4.jpg", pastureSrc: "/catan/pasture-v2.png" },
   winter: { terrainSrc: "/catan/terrain-atlas-winter-v1.jpg", pastureSrc: "/catan/pasture-winter-v1.jpg" },
 };
+export const CATAN_ROBBER_ARTWORK = {
+  classic: "/catan/robber-v2.png",
+  winter: "/catan/robber-winter-v1.png",
+};
 
 const BUILDING_ATLAS_COLUMNS = 4;
 const BLUE_ROOF_COLUMN = 1;
@@ -60,7 +64,9 @@ function BuildingRoofTints({ id }: { id: string }) {
 
 // Six scenes share one image request. Nested view boxes select the atlas cells;
 // the board's hexagonal clip paths trim them without stretching the terrain.
-export function LandscapeDefinitions({ id, cleanPasture = false, artwork = CATAN_TERRAIN_ARTWORK.classic }: { id: string; cleanPasture?: boolean; artwork?: typeof CATAN_TERRAIN_ARTWORK.classic }) {
+export function LandscapeDefinitions({ id, cleanPasture = false, artwork = CATAN_TERRAIN_ARTWORK.classic, robberSrc = CATAN_ROBBER_ARTWORK.classic }: {
+  id: string; cleanPasture?: boolean; artwork?: typeof CATAN_TERRAIN_ARTWORK.classic; robberSrc?: string;
+}) {
   return <>
     <NumberBackdropDefinitions id={id} cells={TERRAIN_CELLS} terrainSrc={artwork.terrainSrc} pastureSrc={cleanPasture ? artwork.pastureSrc : undefined} />
     <image id={`${id}-terrain-atlas`} href={artwork.terrainSrc} width="324" height="216" preserveAspectRatio="none" />
@@ -76,7 +82,7 @@ export function LandscapeDefinitions({ id, cleanPasture = false, artwork = CATAN
     <BuildingRoofTints id={id} />
     <image id={`${id}-harbor-atlas`} href="/catan/harbor-atlas-v3.png" width="200" height="100" preserveAspectRatio="none" />
     <clipPath id={`${id}-boat-sprite-clip`} clipPathUnits="userSpaceOnUse"><rect x={-HARBOR_BOAT_SIZE / 2} y={-HARBOR_BOAT_SIZE / 2} width={HARBOR_BOAT_SIZE} height={HARBOR_BOAT_SIZE} /></clipPath>
-    <image id={`${id}-robber`} href="/catan/robber-v2.png" width="40" height="40" />
+    <image id={`${id}-robber`} href={robberSrc} width="40" height="40" />
     {cleanPasture && <image id={`${id}-pasture`} href={artwork.pastureSrc} width="108" height="108" preserveAspectRatio="none" />}
     {Object.entries(TERRAIN_CELLS).map(([resource, [column, row]]) => <g key={resource} id={`${id}-${resource}`}>
       <rect x="-54" y="-54" width="108" height="108" fill={TERRAIN_FALLBACKS[resource as Resource | "desert"]} />
