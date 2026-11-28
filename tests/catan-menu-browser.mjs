@@ -147,7 +147,7 @@ async function assertResourceHand(page, { expanded, mobile }) {
   await expect(icons).toHaveCount(6);
   await expect(counts).toHaveText(["5", "5", "5", "5", "5", "25"]);
   await expect(total).toHaveClass(/\bcatan-hand-total\b/);
-  await expect(total).toHaveCSS("background-color", "rgb(251, 250, 248)");
+  await expect(total).toHaveCSS("background-color", "rgba(56, 65, 68, 0.6)");
   await expect(total).toHaveAccessibleName(/^25 Rohstoffkarten\./);
   await expect(total.locator("svg")).toHaveClass(/\blucide-wallet-cards\b/);
   const labels = hand.locator(".catan-hand-resource > small");

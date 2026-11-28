@@ -327,8 +327,7 @@
 .catan-hand-resource>svg { justify-self:end; width:clamp(25px,5.4vw,44px); height:clamp(25px,5.4vw,44px); filter:drop-shadow(0 3px 3px #0003); }
 .catan-hand-resource b { justify-self:start; color:#fff8ed; font-size:clamp(1.25rem,3.5vw,2.25rem); font-weight:750; line-height:1; }
 .catan-hand-resource small { grid-column:1/-1; color:#f0ede4; font-size:clamp(.6875rem,1.8vw,1.125rem); font-weight:400; line-height:1.2; text-align:center; overflow-wrap:anywhere; }
-.catan-hand-strip>.catan-hand-total { --resource-bg:#fbfaf8; --resource-border:#e5e1d9; color:#22343d; }
-.catan-hand-total :is(b,small) { color:inherit; }
+.catan-hand-strip>.catan-hand-total { --resource-bg:rgba(56,65,68,var(--catan-glass-alpha,.6)); --resource-border:rgba(204,214,216,.32); color:#d9e1df; }
 .catan-hand-bar.is-warn .catan-hand-total { --resource-border:#b8772a; }
 .catan-hand-bar.is-alert .catan-hand-total { --resource-border:#c74a3c; }
 .catan-supply { display:flex; align-items:center; gap:11px; font-size:.9375rem; font-weight:650; color:#cddada; font-variant-numeric:tabular-nums; }
@@ -591,7 +590,6 @@
 .catan-hand-bar .catan-hand-gain[hidden] { display:none; }
 .catan-hand-bar:not(.is-fading) .catan-hand-strip>.catan-hand-resource.is-gaining { border-color:#83c996; box-shadow:0 0 0 2px #57976d33; }
 .catan-hand-bar .catan-hand-count.is-gaining { color:#baf7cb; }
-.catan-hand-total .catan-hand-count.is-gaining { color:#235c37; }
 .catan-hand-bar.is-fading .catan-hand-gain { opacity:0; }
 .catan-hand-bar.is-fading .catan-hand-count.is-gaining { color:inherit; }
 .catan-resource-flights { position:fixed; inset:0; z-index:80; pointer-events:none; user-select:none; overflow:hidden; }
