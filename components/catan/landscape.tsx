@@ -14,6 +14,24 @@ const BUILDING_ATLAS_COLUMNS = 4;
 const BLUE_ROOF_COLUMN = 1;
 const CITY_SIZE = 56;
 const CITY_BASELINE = .81;
+// The atlas columns share the same façades. These paths follow the plaster below the eaves in each 100 × 100 cell.
+const BUILDING_WALLS = {
+  settlement: [
+    "M20 56 35 41 50 58 50 84 47 84 46 76 44 74 41 74 39 79 25 78 25 69 20 67Z",
+    "M54 64 83 49 83 60 81 63 77 63 73 67 71 71 67 71 64 75 56 81 54 83Z",
+  ],
+  city: [
+    "M33 29 41 23 52 36 52 64 48 71 37 70 36 61 37 53 38 50 34 46 33 42Z",
+    "M55 36 72 28 72 34 68 37 68 41 55 48Z",
+    "M5 50 14 44 23 54 23 73 20 71 18 68 16 68 13 66 9 65 6 62 5 63Z",
+    "M25 57 37 52 36 64 34 70 29 73 25 75Z",
+    "M54 53 65 62 65 74 64 76 57 74 54 70Z",
+    "M67 61 76 54 76 68 73 71 68 76Z",
+    "M79 54 95 45 96 56 93 58 92 62 86 65 83 69 79 70Z",
+  ],
+};
+// Lift the plaster's midtones while retaining dark window recesses and the brightest highlights.
+const WALL_LIGHTNESS = "0 .125 .265 .433 .585 .715 .824 .917 1";
 const ROOF_TINTS = PLAYER_COLORS.slice(BUILDING_ATLAS_COLUMNS).map((color) => [1, 3, 5].map((offset) => {
   // The green and blue channels carry the lighting of the original blue tiles.
   const strength = parseInt(color.slice(offset, offset + 2), 16) / (255 * .68);
@@ -38,6 +56,14 @@ export function LandscapeDefinitions({ id, cleanPasture = false }: { id: string;
     <NumberBackdropDefinitions id={id} cleanPasture={cleanPasture} cells={TERRAIN_CELLS} />
     <image id={`${id}-terrain-atlas`} href="/catan/terrain-atlas-v4.jpg" width="324" height="216" preserveAspectRatio="none" />
     <image id={`${id}-buildings-atlas`} href="/catan/buildings-v4.png" width={BUILDING_ATLAS_COLUMNS * 100} height="200" preserveAspectRatio="none" />
+    {Object.entries(BUILDING_WALLS).map(([building, paths]) => <clipPath key={building} id={`${id}-${building}-walls`} clipPathUnits="userSpaceOnUse"><path d={paths.join(" ")} /></clipPath>)}
+    <filter id={`${id}-wall-light`} x="0" y="0" width="100" height="100" filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
+      <feComponentTransfer>
+        <feFuncR type="table" tableValues={WALL_LIGHTNESS} />
+        <feFuncG type="table" tableValues={WALL_LIGHTNESS} />
+        <feFuncB type="table" tableValues={WALL_LIGHTNESS} />
+      </feComponentTransfer>
+    </filter>
     <BuildingRoofTints id={id} />
     <image id={`${id}-harbor-atlas`} href="/catan/harbor-atlas-v3.png" width="200" height="100" preserveAspectRatio="none" />
     <clipPath id={`${id}-boat-sprite-clip`} clipPathUnits="userSpaceOnUse"><rect x={-HARBOR_BOAT_SIZE / 2} y={-HARBOR_BOAT_SIZE / 2} width={HARBOR_BOAT_SIZE} height={HARBOR_BOAT_SIZE} /></clipPath>
@@ -103,14 +129,19 @@ export function BuildingPiece({ id, building, colorIndex, x, y }: { id: string; 
   const city = building === "city";
   const size = city ? CITY_SIZE : 44;
   const tinted = colorIndex >= BUILDING_ATLAS_COLUMNS;
-  const column = tinted ? BLUE_ROOF_COLUMN : colorIndex;
+  const cropX = (tinted ? BLUE_ROOF_COLUMN : colorIndex) * 100;
+  const cropY = city ? 100 : 0;
+  const atlas = `#${id}-buildings-atlas`;
   // The two atlas rows have different transparent margins below the buildings.
   const baseline = city ? CITY_BASELINE : .88;
   return <g className="catan-building-piece" data-building={building} transform={`translate(${x} ${y})`} aria-hidden="true">
     <ellipse cy="9" rx={city ? 24 : 16} ry="4" fill="#142725" opacity=".3" />
     <g transform="translate(0 11)"><g className="catan-building-structure" filter={tinted ? `url(#${id}-roof-${colorIndex})` : undefined}>
-      <svg x={-size / 2} y={-size * baseline} width={size} height={size} viewBox={`${column * 100} ${city ? 100 : 0} 100 100`} overflow="hidden">
-        <use href={`#${id}-buildings-atlas`} />
+      <svg x={-size / 2} y={-size * baseline} width={size} height={size} viewBox={`${cropX} ${cropY} 100 100`} overflow="hidden">
+        <use href={atlas} />
+        <g transform={`translate(${cropX} ${cropY})`} clipPath={`url(#${id}-${building}-walls)`} filter={`url(#${id}-wall-light)`}>
+          <use href={atlas} x={-cropX} y={-cropY} />
+        </g>
       </svg>
     </g></g>
   </g>;

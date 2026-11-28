@@ -86,7 +86,7 @@ test("the largest island defines and uses a road paint for all eight player colo
   assert.deepEqual(new Set(usedPaints), new Set(paints));
 });
 
-test("settlements and cities use a valid atlas crop in all eight player colors", () => {
+test("settlements and cities use a valid atlas crop and wall lighting in all eight player colors", () => {
   const allSeats = Array.from({ length: 8 }, (_, index) => ({ id: String(index), name: `Person ${index}` }));
   const large = createCatanGame(allSeats, 12, () => 0, "0", "7-8");
   for (const player of large.players) {
@@ -94,12 +94,21 @@ test("settlements and cities use a valid atlas crop in all eight player colors",
     Object.assign(large.board.vertices[player.color * 2 + 1], { owner: player.id, building: "city" });
   }
   const html = render(large);
-  const pieces = [...html.matchAll(/data-catan-building="(\d+)"[^>]*>[\s\S]*?class="catan-building-structure"([^>]*)>[\s\S]*?viewBox="([^"]+)"/g)];
+  const pieces = [...html.matchAll(/data-catan-building="(\d+)"[^>]*>[\s\S]*?class="catan-building-structure"([^>]*)>[\s\S]*?viewBox="([^"]+)"[^>]*>([\s\S]*?)<\/svg>/g)];
   assert.equal(pieces.length, 16);
-  for (const [, vertex, attributes, crop] of pieces) {
+  for (const [, vertex, attributes, crop, layers] of pieces) {
     const color = Math.floor(Number(vertex) / 2);
-    const row = Number(vertex) % 2 * 100;
-    assert.equal(crop, `${(color < 4 ? color : 1) * 100} ${row} 100 100`);
+    const cropX = (color < 4 ? color : 1) * 100;
+    const city = Number(vertex) % 2 === 1;
+    const cropY = city ? 100 : 0;
+    assert.equal(crop, `${cropX} ${cropY} 100 100`);
+    const wall = layers.match(/<g transform="translate\((\d+) (\d+)\)" clip-path="url\(#([^)]+)\)" filter="url\(#([^)]+)\)">/);
+    assert.ok(wall, "The wall lightening is clipped inside the building crop.");
+    const [, maskX, maskY, wallMask, wallLight] = wall;
+    assert.deepEqual([Number(maskX), Number(maskY)], [cropX, cropY]);
+    assert.ok(wallMask.endsWith(city ? "-city-walls" : "-settlement-walls"));
+    assert.ok(html.includes(`<clipPath id="${wallMask}"`));
+    assert.ok(html.includes(`<filter id="${wallLight}"`));
     const tint = attributes.match(/filter="url\(#([^)]*)\)"/)?.[1];
     if (color < 4) assert.equal(tint, undefined);
     else {
@@ -114,9 +123,10 @@ test("a pink player in a small lobby has a visible settlement and city preview c
   small.players.find((player) => player.id === "0").color = 7;
   for (const [mode, row] of [["settlement", 0], ["city", 100]]) {
     const html = render(small, { mode, choices: [0], selected: 0 });
-    const preview = html.match(/data-catan-building-preview="0">[\s\S]*?viewBox="([^"]+)"/)?.[0];
+    const preview = html.match(/data-catan-building-preview="0">[\s\S]*?<\/svg>/)?.[0];
     assert.ok(preview);
     assert.match(preview, /filter="url\(#[^)]+-roof-7\)"/);
     assert.ok(preview.includes(`viewBox="100 ${row} 100 100"`));
+    assert.match(preview, new RegExp(`clip-path="url\\(#[^)]+-${mode}-walls\\)" filter="url\\(#[^)]+-wall-light\\)"`));
   }
 });
