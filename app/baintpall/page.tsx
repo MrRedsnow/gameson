@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense, lazy, type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Copy, Crosshair, Link2, LogOut, Map, Plus, Trophy, Users } from "lucide-react";
+import { Suspense, lazy, type FormEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, Copy, Crosshair, Link2, LogOut, Map, Maximize2, Minimize2, Plus, Trophy, Users } from "lucide-react";
 import { GameBackLink } from "@/components/game-entry";
 import {
   BAINTPALL_DEFAULT_MAP_ID,
@@ -31,6 +31,7 @@ import {
   type BaintpallTeam,
   type BaintpallWallSplash,
 } from "@/lib/baintpall";
+import { ElementFullscreenController } from "@/lib/element-fullscreen";
 import "./baintpall.css";
 
 const BaintpallArena = lazy(() => import("@/components/baintpall/arena").then((module) => ({ default: module.BaintpallArena })));
@@ -328,24 +329,14 @@ export default function BaintpallPage() {
   const map = BAINTPALL_MAPS[mapId];
   if (session && state?.phase === "playing" && own && !own.waiting) {
     const canPlay = hasConnectedOpponent(state, own);
-    return <main className="baintpall-match">
-      <header className="baintpall-match-header">
-        <div className="baintpall-match-caption">
-          <strong className="baintpall-match-title">{map.name}</strong>
-          <span>Ziel {state.target}</span>
-        </div>
-        <Scoreboard state={state} playerId={session.playerId} compact />
-        <button className="baintpall-match-leave" type="button" onClick={leaveRoom} aria-label="Raum verlassen" title="Raum verlassen"><LogOut aria-hidden="true" /></button>
-      </header>
-      <section className="baintpall-match-stage" aria-label="Laufende Runde">
-        <Suspense fallback={<p className="baintpall-stage-notice" role="status">Arena wird geladen …</p>}>
-          <BaintpallArena state={state} playerId={session.playerId} onInput={setInput} onFire={fire} shot={shot} wallPaint={wallPaint} disabled={!connected || !canPlay} />
-        </Suspense>
-        {!connected ? <p className="baintpall-stage-notice" role="status">Verbindung wird wiederhergestellt …</p>
-          : !canPlay ? <p className="baintpall-stage-notice" role="status">Warte auf die Rückkehr der Gegenseite …</p>
-            : !own.alive ? <p className="baintpall-stage-notice" data-testid="baintpall-respawn" role="status">Wiedereinstieg …</p> : null}
-      </section>
-    </main>;
+    return <BaintpallMatch state={state} playerId={session.playerId} onLeave={leaveRoom}>
+      <Suspense fallback={<p className="baintpall-stage-notice" role="status">Arena wird geladen …</p>}>
+        <BaintpallArena state={state} playerId={session.playerId} onInput={setInput} onFire={fire} shot={shot} wallPaint={wallPaint} disabled={!connected || !canPlay} />
+      </Suspense>
+      {!connected ? <p className="baintpall-stage-notice" role="status">Verbindung wird wiederhergestellt …</p>
+        : !canPlay ? <p className="baintpall-stage-notice" role="status">Warte auf die Rückkehr der Gegenseite …</p>
+          : !own.alive ? <p className="baintpall-stage-notice" data-testid="baintpall-respawn" role="status">Wiedereinstieg …</p> : null}
+    </BaintpallMatch>;
   }
 
   const roster = state?.players.filter((player) => player.connected) ?? [];
@@ -464,6 +455,58 @@ export default function BaintpallPage() {
         <button className="baintpall-leave" type="button" onClick={leaveRoom}><ArrowLeft aria-hidden="true" />Raum verlassen</button>
       </section>}
     </div>
+  </main>;
+}
+
+function BaintpallMatch({ state, playerId, onLeave, children }: {
+  state: BaintpallState;
+  playerId: string;
+  onLeave: () => void;
+  children: ReactNode;
+}) {
+  const matchRef = useRef<HTMLElement>(null);
+  const fullscreenRef = useRef<ElementFullscreenController>(null);
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    const match = matchRef.current;
+    if (!match) return;
+    const fullscreen = new ElementFullscreenController(match.ownerDocument, match, setExpanded);
+    fullscreenRef.current = fullscreen;
+    return () => {
+      fullscreenRef.current = null;
+      fullscreen.dispose();
+    };
+  }, []);
+
+  const toggleFullscreen = () => {
+    const fullscreen = fullscreenRef.current;
+    if (fullscreen?.expanded) fullscreen.exit();
+    else fullscreen?.enter();
+  };
+  const fullscreenLabel = expanded ? "Maximierte Spielansicht verlassen" : "Spielansicht maximieren";
+  const FullscreenIcon = expanded ? Minimize2 : Maximize2;
+
+  return <main ref={matchRef} className={expanded ? "baintpall-match baintpall-match--expanded" : "baintpall-match"}>
+    <header className="baintpall-match-header">
+      <div className="baintpall-match-caption">
+        <strong className="baintpall-match-title">{BAINTPALL_MAPS[state.mapId].name}</strong>
+        <span>Ziel {state.target}</span>
+      </div>
+      <Scoreboard state={state} playerId={playerId} compact />
+      <div className="baintpall-match-actions">
+        <button className="baintpall-match-button" type="button" onClick={toggleFullscreen}
+          aria-pressed={expanded} aria-label={fullscreenLabel} title={fullscreenLabel}>
+          <FullscreenIcon aria-hidden="true" />
+        </button>
+        <button className="baintpall-match-button" type="button" onClick={onLeave} aria-label="Raum verlassen" title="Raum verlassen">
+          <LogOut aria-hidden="true" />
+        </button>
+      </div>
+    </header>
+    <section className="baintpall-match-stage" aria-label="Laufende Runde">
+      {children}
+    </section>
   </main>;
 }
 

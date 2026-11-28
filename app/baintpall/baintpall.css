@@ -138,7 +138,7 @@
 
 .baintpall-panel button,
 .baintpall-invite-link,
-.baintpall-match-leave {
+.baintpall-match-button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -153,7 +153,7 @@
 
 .baintpall-panel button svg,
 .baintpall-invite-link svg,
-.baintpall-match-leave svg {
+.baintpall-match-button svg {
   width: 18px;
   height: 18px;
   flex: 0 0 auto;
@@ -170,7 +170,7 @@
 }
 
 .baintpall-panel .baintpall-secondary,
-.baintpall-match-leave {
+.baintpall-match-button {
   border-color: var(--bp-line);
   background: #2c3543;
   color: var(--bp-ink);
@@ -255,7 +255,7 @@
 }
 
 .baintpall-panel :is(input, select, button, a):focus-visible,
-.baintpall-match-leave:focus-visible {
+.baintpall-match-button:focus-visible {
   outline: 2px solid var(--bp-blue);
   outline-offset: 3px;
 }
@@ -581,7 +581,31 @@
 }
 
 .baintpall-match-header .baintpall-scoreboard {
-  justify-self: center;
+  min-width: 0;
+}
+
+.baintpall-match-header .baintpall-scoreboard span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.baintpall-match--expanded .baintpall-match-header {
+  padding-block: max(2px, env(safe-area-inset-top)) 2px;
+}
+
+.baintpall-match--expanded .baintpall-scoreboard {
+  gap: 4px;
+}
+
+.baintpall-match--expanded .baintpall-scoreboard > div {
+  gap: 4px;
+  padding-block: 3px;
+}
+
+.baintpall-match--expanded .baintpall-scoreboard strong {
+  font-size: .9rem;
 }
 
 .baintpall-match-caption {
@@ -613,21 +637,27 @@
 }
 
 .baintpall-scoreboard-many span {
-  min-width: 0;
-  overflow: hidden;
   font-size: .75rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .baintpall-scoreboard-many strong {
   font-size: .9rem;
 }
 
-.baintpall-match-leave {
+.baintpall-match-actions {
+  display: flex;
   flex: 0 0 auto;
+  gap: 4px;
+}
+
+.baintpall-match-button {
   min-width: 44px;
   padding: 6px;
+}
+
+.baintpall-match-button:hover,
+.baintpall-match-button[aria-pressed="true"] {
+  border-color: var(--bp-orange);
 }
 
 .baintpall-match-stage {

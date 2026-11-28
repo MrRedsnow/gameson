@@ -96,6 +96,9 @@ try {
     isMobile: true,
     hasTouch: true,
   }, "Handy");
+  await mobile.page.addInitScript(() => {
+    Object.defineProperty(Element.prototype, "requestFullscreen", { configurable: true, value: undefined });
+  });
   const observer = await device({ viewport: { width: 850, height: 700 } }, "Lobby-Liste");
   const isDiscovery = (request) => request.url() === roomsURL && request.method() === "GET";
   let discoveryRequests = 0;
@@ -159,6 +162,9 @@ try {
   await expect(start).toBeEnabled();
   const guestStart = mobile.page.getByRole("button", { name: "Runde starten", exact: true });
   assert.equal(await guestStart.count() > 0 && await guestStart.isEnabled(), false, "Only the host can start");
+  for (const { page } of [desktop, mobile]) {
+    await expect(page.getByRole("button", { name: /Spielansicht/ })).toHaveCount(0);
+  }
   await start.click();
   await expect.poll(() => [desktop.state?.phase, mobile.state?.phase]).toEqual(["playing", "playing"]);
   await expect(listedRoom(observer.page, desktopName)).toHaveCount(0, { timeout: discoveryTimeout });
@@ -175,6 +181,21 @@ try {
   }
   await expect(mobile.page.getByRole("group", { name: "Bewegungsjoystick" })).toBeVisible();
   await expect(desktop.page.getByTestId("baintpall-joystick")).toBeHidden();
+
+  const desktopMatch = desktop.page.locator(".baintpall-match");
+  const mobileMatch = mobile.page.locator(".baintpall-match");
+  const desktopMaximize = desktop.page.getByRole("button", { name: "Spielansicht maximieren", exact: true });
+  const mobileMaximize = mobile.page.getByRole("button", { name: "Spielansicht maximieren", exact: true });
+  const desktopRestore = desktop.page.getByRole("button", { name: "Maximierte Spielansicht verlassen", exact: true });
+  const mobileRestore = mobile.page.getByRole("button", { name: "Maximierte Spielansicht verlassen", exact: true });
+  const expandedClass = /\bbaintpall-match--expanded\b/;
+  await expect(mobileMaximize).toHaveAttribute("aria-pressed", "false");
+  await mobileMaximize.tap();
+  await expect(mobileRestore).toHaveAttribute("aria-pressed", "true");
+  await expect(mobileMatch).toHaveClass(expandedClass);
+  assert.equal(await mobile.page.evaluate(() => document.fullscreenElement), null, "The mobile layout expands without native fullscreen");
+  await expect(desktopMaximize).toHaveAttribute("aria-pressed", "false");
+  await expect(desktopMatch).not.toHaveClass(expandedClass);
 
   await mobile.page.setViewportSize({ width: 844, height: 390 });
   const touchSession = await mobile.context.newCDPSession(mobile.page);
@@ -215,7 +236,24 @@ try {
   await expect.poll(() => player(desktop, desktopName).alive).toBe(true);
 
   await desktop.page.bringToFront();
-  const mouseControl = await centerOf(desktop.page.getByRole("button", { name: "Maussteuerung aktivieren", exact: true }));
+  const activateMouse = desktop.page.getByRole("button", { name: "Maussteuerung aktivieren", exact: true });
+  await desktopMaximize.click();
+  await expect(desktopRestore).toHaveAttribute("aria-pressed", "true");
+  await expect(desktopMatch).toHaveClass(expandedClass);
+  await desktop.page.waitForFunction(() => document.fullscreenElement?.matches(".baintpall-match"));
+  await activateMouse.click();
+  await desktop.page.waitForFunction(() => document.pointerLockElement?.matches(".baintpall-arena"));
+  await desktop.page.evaluate(async () => {
+    await document.exitFullscreen();
+    document.exitPointerLock();
+  });
+  await expect(desktopMaximize).toHaveAttribute("aria-pressed", "false");
+  await expect(desktopMatch).not.toHaveClass(expandedClass);
+  await expect(mobileRestore).toHaveAttribute("aria-pressed", "true");
+
+  await desktopMaximize.click();
+  await desktop.page.waitForFunction(() => document.fullscreenElement?.matches(".baintpall-match"));
+  const mouseControl = await centerOf(activateMouse);
   const pointer = { x: Math.round(mouseControl.x), y: Math.round(mouseControl.y) };
   await desktop.page.mouse.click(pointer.x, pointer.y);
   await desktop.page.waitForFunction(() => document.pointerLockElement !== null);
@@ -250,10 +288,15 @@ try {
   await expect.poll(() => player(desktop, "Handy").alive).toBe(true);
 
   await faceMobile(desktop, pointer);
+  await desktop.page.waitForFunction(() => document.fullscreenElement?.matches(".baintpall-match") &&
+    document.pointerLockElement?.matches(".baintpall-arena"));
   await desktop.page.mouse.down();
   await desktop.page.mouse.up();
   for (const device of [desktop, mobile]) {
     await expect(device.page.getByTestId("baintpall-winner")).toContainText(desktopName);
+    await expect(device.page.locator(".baintpall-match")).toHaveCount(0);
+    await expect(device.page.getByRole("button", { name: /Spielansicht/ })).toHaveCount(0);
+    await device.page.waitForFunction(() => document.fullscreenElement === null && document.pointerLockElement === null);
     assert.equal(device.state.phase, "finished");
     assert.equal(device.state.winnerId, player(device, desktopName).id);
     assert.equal(player(device, desktopName).score, 2);
