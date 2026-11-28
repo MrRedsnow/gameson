@@ -1,5 +1,6 @@
 import { COSTS, DEVELOPMENT_INFO, RESOURCE_INFO, RESOURCES, legalCities, legalRoads, legalSettlements, type CatanView, type DevCard, type Development, type Resources } from "./catan";
 
+export const CATAN_MENU_PATH = "/catan?menu=1";
 export type BuildKind = keyof typeof COSTS;
 
 export function developmentUnavailable(game: CatanView, card: DevCard): string | undefined {

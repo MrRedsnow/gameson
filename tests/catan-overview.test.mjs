@@ -37,6 +37,7 @@ test("overview groups the visible player list above history and settings", () =>
   assert.equal((sections[0].match(/class="catan-player-card"/g) ?? []).length, 4);
   assert.match(sections[1], /<h3\b[^>]*>Verlauf und Einstellungen<\/h3>/);
   for (const text of ["Spielverlauf", "Deine Meldungen", "Spielregeln &amp; Baukosten", "Lebendige Insel", "Bewegtes Wasser", "Zur Spielauswahl"]) assert.ok(sections[1].includes(text), `${text} belongs to the lower section.`);
+  assert.match(sections[1], /<a class="game-back-link" href="\/catan\?menu=1">/);
   assert.equal((sections[1].match(/class="catan-overview-link"/g) ?? []).length, 3);
   assert.doesNotMatch(sections[0], /<details\b[^>]*class="catan-overview-section"/, "Player scores remain visible immediately.");
 });

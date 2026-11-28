@@ -13,6 +13,7 @@ import { useBuildHandoff } from "@/components/catan/use-build-handoff";
 import { DEFAULT_TARGET_POINTS, PLAYER_COLORS, applyCatanAction, catanView, createCatanGame, localActorId, type CatanAction, type CatanGame } from "@/lib/catan";
 import { buildHandoffViewer } from "@/lib/catan-build-handoff";
 import { restoreLocalSeen } from "@/lib/catan-notifications";
+import { CATAN_MENU_PATH } from "@/lib/catan-ux";
 import { CATAN_DEFAULT_PLAYER_TIER, CATAN_PLAYER_MODES, CATAN_PLAYER_TIERS, isCatanPlayerMode, type CatanPlayerTier } from "@/lib/catan-player-count";
 import { describeLobby, resolveOnlineGameStartup, type GameSession } from "@/lib/game-session";
 import { startCatanLive, type CatanLiveConnection } from "@/lib/catan-live-client";
@@ -41,7 +42,27 @@ function loadLocal(): { game: CatanGame; seen: Record<string, number> } | null {
   return { game: value, seen: restoreLocalSeen(value, localSeen, localReceipts) };
 }
 
+function openCatanRound(path: string) {
+  const { history, location } = window;
+  if (history.state?.catanRound && `${location.pathname}${location.search}` === path) return;
+  // Keep the Catan menu in the browser history when entering a round.
+  history.replaceState({ catanRound: true }, "", CATAN_MENU_PATH);
+  history.pushState({ catanRound: true }, "", path);
+}
+
 export default function CatanPage() {
+  const [historyEntry, setHistoryEntry] = useState(0);
+  useEffect(() => {
+    const restoreEntry = (event: PopStateEvent) => {
+      if (window.location.pathname === "/catan" && event.state?.catanRound) setHistoryEntry((entry) => entry + 1);
+    };
+    window.addEventListener("popstate", restoreEntry);
+    return () => window.removeEventListener("popstate", restoreEntry);
+  }, []);
+  return <CatanEntry key={historyEntry} />;
+}
+
+function CatanEntry() {
   const [mode, setMode] = useState<EntryMode>("home"); const [ready, setReady] = useState(false);
   const [session, setSession] = useState<GameSession | null>(null); const [state, setState] = useState<LobbyState | null>(null);
   const [localGame, setLocalGame] = useState<CatanGame | null>(null); const [localSaved, setLocalSaved] = useState(false); const [unlocked, setUnlocked] = useState<string | null>(null);
@@ -52,6 +73,7 @@ export default function CatanPage() {
   const [confirmNew, setConfirmNew] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false); const [settingsOpen, setSettingsOpen] = useState(false); const [leaveOpen, setLeaveOpen] = useState(false);
   const [storedSession, setStoredSession] = useState<GameSession | null>(null); const [storedLobby, setStoredLobby] = useState<ResumeLobbyInfo | null | undefined>(undefined);
+  const [returningToMenu, setReturningToMenu] = useState(false);
   const [nearby, setNearby] = useState<NearbyLobby[]>([]);
   const [animationBaseline, setAnimationBaseline] = useState(0);
   const stateRef = useRef<LobbyState | null>(null); const locked = useRef(false);
@@ -75,6 +97,7 @@ export default function CatanPage() {
     const frame = requestAnimationFrame(() => {
     try {
       const startup = resolveOnlineGameStartup(window.location.search, localStorage.getItem(SESSION_KEY));
+      setReturningToMenu(new URLSearchParams(window.location.search).get("menu") === "1");
       setLocalSaved(Boolean(localStorage.getItem(LOCAL_KEY)));
       if (startup.kind === "resume") setSession(startup.session);
       if (startup.kind === "choose") setStoredSession(startup.session);
@@ -128,18 +151,18 @@ export default function CatanPage() {
   }, [session, localGame, mode]);
   // Describe the stored round while the player decides; an invalid session leaves only "new game" to choose.
   useEffect(() => {
-    if (!storedSession) return;
+    if (!storedSession || returningToMenu) return;
     let active = true;
     request<LobbyState>(`/api/catan?lobby=${encodeURIComponent(storedSession.lobbyId)}`, { headers: { Authorization: `Bearer ${storedSession.token}` } })
       .then((next) => { if (active) setStoredLobby({ name: next.lobby.name, detail: describeLobby(next.members.length, next.game ? next.game.phase === "finished" ? "Partie beendet" : next.game.phase === "map_vote" ? "Kartenabstimmung läuft" : "Partie läuft" : "Lobby wartet auf den Start") }); })
       .catch((error: unknown) => { if (active) setStoredLobby(error instanceof ApiError && [401, 404].includes(error.status) ? null : { detail: "Gerade keine Verbindung. Du kannst trotzdem entscheiden." }); });
     return () => { active = false; };
-  }, [storedSession]);
+  }, [storedSession, returningToMenu]);
   async function enter(kind: "create" | "join") {
     if (locked.current) return; locked.current = true; setBusy(true); setNotice("");
     try {
       const data = await request<ResponseData>("/api/catan", { method: "POST", body: JSON.stringify({ action: kind, playerName, name: groupName, code, targetPoints: target }) });
-      if (data.session && data.state) { store(SESSION_KEY, JSON.stringify(data.session)); acceptState(data.state); setSession(data.session); window.history.replaceState({}, "", `/catan?lobby=${data.session.lobbyId}`); }
+      if (data.session && data.state) { store(SESSION_KEY, JSON.stringify(data.session)); setStoredSession(null); acceptState(data.state); setSession(data.session); openCatanRound(`/catan?lobby=${data.session.lobbyId}`); }
     } catch (error) { setNotice(error instanceof ApiError ? error.message : "Keine Verbindung. Deine Eingaben bleiben erhalten; versuche es erneut."); }
     finally { locked.current = false; setBusy(false); }
   }
@@ -171,7 +194,7 @@ export default function CatanPage() {
       const game = createCatanGame(names.map((name, i) => ({ id: `local-${i}`, name })), target);
       const seen = Object.fromEntries(game.players.map((p) => [p.id, 0]));
       store(LOCAL_KEY, JSON.stringify({ ...game, localSeen: seen })); setLocalGame(game); setLocalSeen(seen); setLocalSaved(true); setUnlocked(null); setNotice("");
-      window.history.replaceState({}, "", "/catan?local=1");
+      openCatanRound("/catan?local=1");
     } catch (error) { setNotice((error as Error).message); }
   }
   async function sendLocal(action: CatanAction) {
@@ -191,7 +214,7 @@ export default function CatanPage() {
     } catch (error) { setNotice((error as Error).message); return false; }
     finally { if (!holding) locked.current = false; }
   }
-  const resumeStoredSession = () => { if (!storedSession) return; setStoredSession(null); setStoredLobby(undefined); setSession(storedSession); window.history.replaceState({}, "", `/catan?lobby=${storedSession.lobbyId}`); };
+  const resumeStoredSession = () => { if (!storedSession) return; setStoredSession(null); setStoredLobby(undefined); setSession(storedSession); openCatanRound(`/catan?lobby=${storedSession.lobbyId}`); };
   const discardStoredSession = () => { store(SESSION_KEY, null); setStoredSession(null); setStoredLobby(undefined); };
   const actor = localGame ? localActorId(localGame) : null;
   const holdingBuild = Boolean(localGame && buildHandoff.transition?.gameId === localGame.id && buildHandoff.transition.sequence === localGame.sequence);
@@ -213,11 +236,11 @@ export default function CatanPage() {
   const waitingFor = missingPlayers === 1 ? "Noch 1 Person fehlt" : `Noch ${missingPlayers} Personen fehlen`;
   const active = localGame || state?.game;
   const needsHandoff = localGame && actor && !holdingBuild && unlocked !== actor && localGame.phase !== "finished";
-  const back = () => { setMode("home"); setNotice(""); window.history.replaceState({}, "", "/catan"); };
+  const back = () => { setMode("home"); setNotice(""); window.history.replaceState(window.history.state, "", returningToMenu ? CATAN_MENU_PATH : "/catan"); };
   // A running game owns the whole screen: the page header steps aside, and the way out moves into "Übersicht".
   const playing = Boolean(active) && !needsHandoff;
   return <main className={`catan-shell ${playing ? "catan-shell-wide catan-shell-play" : needsHandoff ? "catan-shell-handoff" : ""}`}>
-    {!playing && <header className="catan-header"><GameBackLink /><div className="catan-brand"><Flag aria-hidden="true" /><span>CATAN <small>by Gameson</small></span></div><span className={`catan-connection ${!connected && session ? "is-offline" : ""}`}>{localGame || mode === "local" ? "Ein Gerät · lokal" : session ? connected ? "Verbunden" : "Verbindung unterbrochen" : "3–8 Personen online"}</span></header>}
+    {!playing && <header className="catan-header"><GameBackLink href={session || localGame ? CATAN_MENU_PATH : undefined} /><div className="catan-brand"><Flag aria-hidden="true" /><span>CATAN <small>by Gameson</small></span></div><span className={`catan-connection ${!connected && session ? "is-offline" : ""}`}>{localGame || mode === "local" ? "Ein Gerät · lokal" : session ? connected ? "Verbunden" : "Verbindung unterbrochen" : "3–8 Personen online"}</span></header>}
     {notice && <div className="catan-notice" role="alert"><p>{notice}</p><Button variant="ghost" size="icon" aria-label="Hinweis schließen" onClick={() => setNotice("")}><X /></Button></div>}
     {!ready ? <p role="status">Spiel wird geladen …</p> : session && !state ? <section className="catan-panel"><h1>Lobby wird geladen …</h1><p role="status">{connected ? "Deine letzte Partie wird fortgesetzt." : "Die Verbindung fehlt. Wir versuchen es erneut."}</p><Button variant="outline" onClick={() => { setSession(null); back(); }}>Zur Spielauswahl von Catan</Button></section> : needsHandoff ? <section className="catan-handoff">
       <LockKeyhole aria-hidden="true" /><span className="catan-kicker">{localGame.phase === "map_vote" ? "Eure Kartenabstimmung" : "Handkarten bleiben geheim"}</span><h1>Weitergeben an<br /><span style={{ color: PLAYER_COLORS[localGame.players.find((p) => p.id === actor)!.color] }}>{localGame.players.find((p) => p.id === actor)!.name}</span></h1>
@@ -255,7 +278,8 @@ export default function CatanPage() {
       <section className={`catan-intro ${mode !== "home" ? "is-compact" : ""}`}><span className="catan-kicker">Handel · Strategie · Inselglück</span><h1>Die Siedler{mode === "home" ? <br /> : " "}von <span>Catan.</span></h1><p>Straßen verbinden. Siedlungen wachsen.<br />Wer erreicht zuerst das Punktziel?</p><div className="catan-intro-meta"><span>{mode === "local" ? "3–4 Personen" : "3–8 Personen online"}</span><span>60–120 Minuten</span><span>Ab 10 Jahren</span></div></section>
       {mode === "home" ? <>
         <GameModes onCreate={() => setMode("create")} onJoin={() => setMode("join")} onLocal={() => setMode("local")} />
-        {localSaved && <Button className="catan-resume" variant="outline" onClick={() => { try { const saved = loadLocal(); if (saved) { setLocalGame(saved.game); setLocalSeen(saved.seen); setUnlocked(null); window.history.replaceState({}, "", "/catan?local=1"); } else setLocalSaved(false); } catch (error) { setNotice((error as Error).message); } }}><RotateCcw />Lokale Partie fortsetzen</Button>}
+        {returningToMenu && storedSession && <Button className="catan-resume" variant="outline" onClick={resumeStoredSession}><RotateCcw />Online-Partie fortsetzen</Button>}
+        {localSaved && <Button className="catan-resume" variant="outline" onClick={() => { try { const saved = loadLocal(); if (saved) { setLocalGame(saved.game); setLocalSeen(saved.seen); setUnlocked(null); openCatanRound("/catan?local=1"); } else setLocalSaved(false); } catch (error) { setNotice((error as Error).message); } }}><RotateCcw />Lokale Partie fortsetzen</Button>}
       </> : <section className="catan-panel catan-setup"><Button variant="ghost" onClick={back}><ArrowLeft />Zurück</Button><h2>{mode === "create" ? "Lobby erstellen" : mode === "join" ? "Lobby beitreten" : "Ein Gerät für alle"}</h2>
         {mode === "join" && (selectedLobby ? <div className="selected-lobby"><span><small>Ausgewählte Lobby</small><strong>{selectedLobby.name}</strong></span><Button type="button" variant="outline" onClick={() => setCode("")}>Ändern</Button></div> : nearby.length > 0 && <section className="nearby-section" aria-label="Lobbys in deiner Nähe"><div className="section-heading"><strong>In deiner Nähe</strong><span>automatisch erkannt</span></div><div className="nearby-list">{nearby.map((item) => <button type="button" key={item.id} onClick={() => setCode(item.id)}><span className="nearby-pulse" /><span><strong>{item.name}</strong><small>{item.player_count} von {item.capacity ?? classicCapacity} Personen</small></span><b>→</b></button>)}</div></section>)}
         {mode === "local" ? <><p>Tragt eure Namen ein. Beim Wechsel verdecken wir die Handkarten, bis die nächste Person übernimmt.</p>{names.map((name, i) => <label className="catan-field" key={i}><span>Person {i + 1}</span><div className="catan-name-field"><Input autoComplete="off" maxLength={24} aria-label={`Name von Person ${i + 1}`} value={name} onChange={(e) => setNames(names.map((n, j) => i === j ? e.target.value : n))} placeholder={`Name ${i + 1}`} />{i === 3 && <Button variant="ghost" size="icon" aria-label="Vierte Person entfernen" onClick={() => setNames(names.slice(0, 3))}><X /></Button>}</div></label>)}
@@ -269,7 +293,7 @@ export default function CatanPage() {
       <CatanRules />
     </>}
     <CatanDiceOverlay game={active} animationBaseline={animationBaseline} />
-    {storedSession && <ResumeSessionDialog theme="catan" lobby={storedLobby} onResume={resumeStoredSession} onDiscard={discardStoredSession} />}
+    {storedSession && !returningToMenu && <ResumeSessionDialog theme="catan" lobby={storedLobby} onResume={resumeStoredSession} onDiscard={discardStoredSession} />}
     {confirmNew && <ConfirmDialog theme="catan" title="Neue lokale Partie starten?" description="Die bisher auf diesem Gerät gespeicherte Catan-Partie wird ersetzt." confirmLabel="Neue Partie starten" cancelLabel="Gespeicherte Partie behalten" onCancel={() => setConfirmNew(false)} onConfirm={() => { setConfirmNew(false); startLocal(); }} />}
   </main>;
 }

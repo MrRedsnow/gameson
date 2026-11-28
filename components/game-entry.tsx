@@ -7,10 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { RESUME_DISCARD_SECONDS } from "@/lib/game-session";
 
-export function GameBackLink() {
-  // Full page navigation keeps the two game routes independent in vinext.
-  // eslint-disable-next-line @next/next/no-html-link-for-pages
-  return <a className="game-back-link" href="/"><ArrowLeft aria-hidden="true" />Zur Spielauswahl</a>;
+export function GameBackLink({ href = "/" }: { href?: string }) {
+  // Full page navigation resets the game UI in vinext.
+  return <a className="game-back-link" href={href}><ArrowLeft aria-hidden="true" />Zur Spielauswahl</a>;
 }
 
 export function GameModes({ onCreate, onJoin, onLocal }: {

@@ -98,13 +98,19 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false } = {}
   document.createTextNode = (text) => { const node = new HostNode(document, 3, "#text"); node.nodeValue = text; return node; };
   document.documentElement = document.createElement("html"); document.body = document.createElement("body"); document.activeElement = document.body;
   document.appendChild(document.documentElement); document.documentElement.appendChild(document.body);
-  const window = {
+  const location = { origin: "https://gameson.test", pathname: "/catan", search: storedPrompt ? "" : `?lobby=${session.lobbyId}` };
+  const updateLocation = (url) => { location.search = new URL(url, location.origin).search; };
+  const window = Object.assign(new EventTarget(), {
     document, HTMLElement: HostNode, HTMLIFrameElement: class {},
-    location: { origin: "https://gameson.test", search: storedPrompt ? "" : `?lobby=${session.lobbyId}` },
-    history: { replaceState(_state, _title, url) { history.push(url); } },
+    location,
+    history: {
+      state: null,
+      replaceState(state, _title, url) { this.state = state; history.push(url); updateLocation(url); },
+      pushState(state, title, url) { this.replaceState(state, title, url); },
+    },
     setTimeout(callback, delay) { const id = ++nextId; timeouts.set(id, { callback, at: clock + delay }); return id; },
     clearTimeout(id) { timeouts.delete(id); },
-  };
+  });
   document.defaultView = window;
   const boundary = {
     connect(current, callbacks) {
@@ -170,6 +176,13 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false } = {}
   }
   return {
     container, posts, gets, liveConnections, history, stored, find, click,
+    async traverse(url) {
+      const state = window.history.state;
+      assert.ok(state?.catanRound, "Round navigation records Catan entries in the browser history.");
+      updateLocation(url);
+      await act(async () => { window.dispatchEvent(Object.assign(new Event("popstate"), { state })); await flush(); });
+      await act(async () => { const queued = [...frames.values()]; frames.clear(); queued.forEach((callback) => callback()); await flush(); });
+    },
     async advance(milliseconds) {
       const until = clock + milliseconds;
       while (true) {
@@ -260,6 +273,26 @@ test("stored round can be kept during and after the countdown, then rejoined", a
   assert.equal(env.liveConnections.length, 1);
   assert.deepEqual(env.liveConnections[0].session, session);
   assert.equal(env.stored.has(SESSION_KEY), true);
+  assert.equal(env.posts.length, 0);
+});
+
+test("Catan browser Back opens the mode selection and keeps the online round resumable", async (t) => {
+  const env = await harness(t, { storedPrompt: true });
+  await env.click((button) => button.textContent === "Zurück zur Runde");
+  const [menu, round] = env.history;
+  assert.deepEqual([menu, round], ["/catan?menu=1", `/catan?lobby=${session.lobbyId}`]);
+
+  await env.traverse(menu);
+  assert.match(env.container.textContent, /Lobby erstellen.*Lobby beitreten/);
+  assert.doesNotMatch(env.container.textContent, /Laufende Runde verlassen/);
+  assert.equal(env.liveConnections[0].disposals, 1);
+  assert.equal(env.stored.has(SESSION_KEY), true);
+
+  await env.traverse(round);
+  assert.deepEqual(env.liveConnections[1].session, session);
+  await env.traverse(menu);
+  await env.click((button) => button.textContent === "Online-Partie fortsetzen");
+  assert.deepEqual(env.liveConnections[2].session, session);
   assert.equal(env.posts.length, 0);
 });
 
