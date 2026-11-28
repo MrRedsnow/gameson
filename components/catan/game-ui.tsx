@@ -174,6 +174,10 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const sounds = useCatanSounds(game, animationBaseline);
   const ambient = useAmbientPreference();
   const water = useWaterPreference();
+  const setBatterySaver = (enabled: boolean) => {
+    ambient.setEnabled(!enabled);
+    water.setEnabled(!enabled);
+  };
   const send: Send = async (action) => {
     if (externalBusy || pending.current) return false;
     pending.current = true; setInFlight(true);
@@ -338,7 +342,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     <div data-state="active" className="catan-tab-panel catan-tab-insel">
       <section className="catan-screen catan-island-screen" inert={activeMenu !== null}>
         <div className="catan-island-canvas">
-          <CatanBoard key={game.mapVote?.id ?? "accepted"} game={game} mode={mode} choices={choices} selected={selected} onSelect={selectPlace} disabled={busy} onInspect={sounds.preview} islandVisible animationBaseline={animationBaseline} ambientEnabled={ambient.enabled} waterEnabled={water.enabled} seaTarget={seaTarget} controlsTarget={controlsTarget} fullscreen={expanded} />
+          <CatanBoard key={game.mapVote?.id ?? "accepted"} game={game} mode={mode} choices={choices} selected={selected} onSelect={selectPlace} disabled={busy} onInspect={sounds.preview} islandVisible animationBaseline={animationBaseline} ambientEnabled={ambient.enabled} waterEnabled={water.enabled} onBatterySaverChange={setBatterySaver} seaTarget={seaTarget} controlsTarget={controlsTarget} fullscreen={expanded} />
         </div>
         <section className={`catan-island-dock${own && game.phase === "steal" ? " is-steal" : ""}`} aria-label={islandTitle} data-menu-hidden={activeMenu ? "true" : undefined} aria-hidden={activeMenu ? true : undefined} inert={activeMenu !== null}>
           {!voting && <div className="catan-island-context">

@@ -434,7 +434,7 @@
 .catan-board-viewport[data-interacting=true], .catan-board-viewport[data-interacting=true] .catan-map-target { cursor:grabbing; }
 .catan-board-viewport:focus-visible { outline:3px solid #ffe2a0; outline-offset:-3px; }
 .catan-board { width:100%; height:100%; overflow:hidden; background:transparent; }
-.catan-board-controls { position:absolute; bottom:12px; left:clamp(12px,2.2vw,24px); z-index:3; display:flex; padding:0; border:0; background:transparent; }
+.catan-board-controls { position:absolute; bottom:12px; left:clamp(12px,2.2vw,24px); z-index:3; display:flex; flex-direction:column; gap:4px; padding:0; border:0; background:transparent; }
 .catan-theme .catan-board-controls [data-slot=button] { width:clamp(44px,6.8vw,68px); height:clamp(44px,6.8vw,68px); min-height:44px; padding:10px; border:1px solid #608b9f; border-radius:14px; background:#0b2e40ed; color:#edf5f5; box-shadow:0 3px 12px #0003; }
 .catan-theme .catan-board-controls [data-slot=button][data-size=icon] { min-width:44px; }
 .catan-theme .catan-map-overview { display:flex; flex:0 0 auto; min-width:44px; }
@@ -674,6 +674,7 @@
 .catan-menu-stage .catan-board-controls { position:static; z-index:3; }
 .catan-world .catan-menu-stage .catan-island-tools { position:static; z-index:3; flex-direction:column; gap:4px; padding:0; border:0; border-radius:var(--catan-glass-button-radius); background:transparent; }
 .catan-theme .catan-world .catan-menu-stage :is(.catan-board-controls,.catan-island-tools) [data-slot=button] { width:44px; min-width:44px; height:44px; min-height:44px; padding:8px; border:1px solid var(--catan-glass-edge); border-radius:var(--catan-glass-button-radius); background:var(--catan-glass-opal),rgba(12,48,63,var(--catan-glass-alpha)); color:var(--catan-glass-text); box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 3px 12px rgba(4,32,43,.16); pointer-events:auto; }
+.catan-theme .catan-board-controls .catan-map-battery-saver[data-slot=button][aria-pressed=true] { border-color:#efcb7d; background:#394335; color:#fff1ce; }
 .catan-theme .catan-world .catan-board-field-info { border-color:var(--catan-glass-inner-edge); border-radius:var(--catan-glass-button-radius); background:var(--catan-glass-opal),rgba(12,48,63,var(--catan-glass-alpha)); color:var(--catan-glass-text); }
 .catan-theme .catan-menu-stage :is(.catan-board-controls,.catan-island-tools) [data-slot=button]>svg { width:22px; height:22px; }
 .catan-theme .catan-menu-stage .catan-board-field-info { top:8px; max-width:min(360px,calc(100% - 16px)); }

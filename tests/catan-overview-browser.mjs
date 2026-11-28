@@ -10,6 +10,8 @@ const browser = await chromium.launch({ headless: true });
 const errors = [];
 const sizes = [[320, 568], [390, 844], [1440, 1000]];
 const overview = (page) => page.locator('[data-catan-menu-panel="uebersicht"]');
+const batterySaver = (page) => page.getByRole("button", { name: "Batteriesparmodus", exact: true });
+const centerMap = (page) => page.getByRole("button", { name: "Ganze Insel anzeigen und zentrieren", exact: true });
 async function qa(page, change) {
   const controls = page.locator(".qa-controls");
   if (!await controls.evaluate((element) => element.open)) await controls.locator("summary").click();
@@ -19,6 +21,19 @@ async function qa(page, change) {
 async function openOverview(page) {
   await page.locator('[data-catan-menu-trigger="uebersicht"]').click();
   await expect(overview(page)).toBeVisible();
+}
+async function assertBatterySaverPlacement(page) {
+  const saver = batterySaver(page);
+  const center = centerMap(page);
+  await expect(saver).toBeInViewport({ ratio: 1 });
+  await expect(center).toBeInViewport({ ratio: 1 });
+  const [saverBox, centerBox, toolbarBox] = await Promise.all([
+    saver.boundingBox(), center.boundingBox(), page.locator(".catan-island-toolbar").boundingBox(),
+  ]);
+  assert.ok(saverBox && centerBox && toolbarBox, "Both map controls fit in the visible toolbar.");
+  assert.ok(saverBox.y + saverBox.height <= centerBox.y, "The battery saver sits above the center button.");
+  assert.ok(Math.abs(saverBox.x - centerBox.x) < 1, "The two buttons share a column.");
+  assert.ok(saverBox.x >= toolbarBox.x && saverBox.x - toolbarBox.x <= 12, "The column sits at the left edge of the map toolbar.");
 }
 async function assertStatColumns(page, width, snapshotName) {
   const panel = overview(page);
@@ -81,38 +96,72 @@ async function preferences(page) {
   const panel = overview(page);
   const island = panel.getByLabel("Lebendige Insel", { exact: true });
   const water = panel.getByLabel("Bewegtes Wasser", { exact: true });
+  const closeMenu = panel.getByRole("button", { name: "Menü schließen", exact: true });
+  const saver = batterySaver(page);
+  const board = page.locator(".catan-board");
   await island.scrollIntoViewIfNeeded();
   await expect(island).toBeChecked();
   await expect(water).toBeChecked();
   await island.uncheck();
   await expect(water).toBeChecked();
-  await expect(page.locator(".catan-board")).toHaveAttribute("data-catan-ambient-active", "false");
-  await expect(page.locator(".catan-board")).toHaveAttribute("data-catan-water-enabled", "true");
-  await water.uncheck();
-  await expect(page.locator(".catan-board")).toHaveAttribute("data-catan-water-enabled", "false");
+  await expect(board).toHaveAttribute("data-catan-ambient-active", "false");
+  await expect(board).toHaveAttribute("data-catan-water-enabled", "true");
+  await closeMenu.click();
+  await expect(saver).toHaveAttribute("aria-pressed", "false");
+  await saver.click();
+  await expect(saver).toHaveAttribute("aria-pressed", "true");
+  await expect(board).toHaveAttribute("data-catan-ambient-active", "false");
+  await expect(board).toHaveAttribute("data-catan-water-enabled", "false");
   await expect(page.locator(".catan-sea-surface")).toHaveCSS("opacity", "0");
   await expect(page.locator("[data-catan-sea-ready]")).toHaveAttribute("data-catan-sea-ready", "false");
+  const seaBackground = () => page.locator(".catan-world-sea").evaluate((element) => {
+    const { backgroundPosition, backgroundSize } = getComputedStyle(element);
+    return { backgroundPosition, backgroundSize };
+  });
+  const staticSea = await seaBackground();
+  await page.getByRole("group", { name: "Catan-Kartensteuerung", exact: true }).press("+");
+  await expect(board).not.toHaveAttribute("data-zoom", "1");
+  assert.deepEqual(await seaBackground(), staticSea, "Zoom leaves the sea background centered and still while saving battery.");
+  await centerMap(page).click();
+  await expect(board).toHaveAttribute("data-zoom", "1");
   const before = await page.evaluate(() => window.qaWaterDraws);
   await page.waitForTimeout(250);
   assert.equal(await page.evaluate(() => window.qaWaterDraws), before, "Disabled water performs no continuous canvas draws.");
   assert.deepEqual(await page.evaluate(() => [localStorage.getItem("catan-ambient-enabled"), localStorage.getItem("catan-water-enabled")]), ["false", "false"]);
+  await openOverview(page);
+  await expect(island).not.toBeChecked();
+  await expect(water).not.toBeChecked();
   await page.reload();
-  await expect(page.locator(".catan-board")).toBeVisible();
+  await expect(saver).toHaveAttribute("aria-pressed", "true");
   await openOverview(page);
   await island.scrollIntoViewIfNeeded();
   await expect(island).not.toBeChecked();
   await expect(water).not.toBeChecked();
-  await expect(page.locator(".catan-board")).toHaveAttribute("data-catan-water-enabled", "false");
+  await expect(board).toHaveAttribute("data-catan-water-enabled", "false");
   await island.check();
   await expect(water).not.toBeChecked();
-  await expect(page.locator(".catan-board")).toHaveAttribute("data-catan-ambient-active", "true");
+  await expect(board).toHaveAttribute("data-catan-ambient-active", "true");
   await expect(page.locator(".catan-sea-surface")).toHaveCSS("opacity", "0");
   await water.check();
-  await expect(page.locator(".catan-board")).toHaveAttribute("data-catan-water-enabled", "true");
+  await expect(board).toHaveAttribute("data-catan-water-enabled", "true");
   await expect(page.locator("[data-catan-sea-ready]")).toHaveAttribute("data-catan-sea-ready", "true");
+  await closeMenu.click();
+  await expect(saver).toHaveAttribute("aria-pressed", "false");
+  await saver.press("Enter");
+  await expect(saver).toHaveAttribute("aria-pressed", "true");
+  await expect(board).toHaveAttribute("data-catan-ambient-active", "false");
+  await expect(board).toHaveAttribute("data-catan-water-enabled", "false");
   const resumed = await page.evaluate(() => window.qaWaterDraws);
+  await saver.press("Enter");
+  await expect(saver).toHaveAttribute("aria-pressed", "false");
+  await expect(board).toHaveAttribute("data-catan-ambient-active", "true");
+  await expect(board).toHaveAttribute("data-catan-water-enabled", "true");
   await expect.poll(() => page.evaluate(() => window.qaWaterDraws)).toBeGreaterThan(resumed);
+  await openOverview(page);
+  await expect(island).toBeChecked();
+  await expect(water).toBeChecked();
   await page.reload();
+  await expect(saver).toHaveAttribute("aria-pressed", "false");
   await openOverview(page);
   await expect(island).toBeChecked();
   await expect(water).toBeChecked();
@@ -135,6 +184,7 @@ try {
     await qa(page, () => page.getByLabel("Prüfsituation").selectOption("overview-stats"));
     for (const expanded of [false, true]) {
       if (expanded) await page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
+      await assertBatterySaverPlacement(page);
       for (const largeText of [false, true]) {
         await qa(page, () => page.getByLabel("Text 200%", { exact: true }).setChecked(largeText));
         await openOverview(page);
@@ -156,5 +206,5 @@ try {
     await page.close();
   }
   assert.deepEqual(errors, [], "Overview changes cause no browser runtime errors.");
-  console.log("Catan overview passed: aligned symbol/count columns, two-digit values, grouped settings and persistent independent motion preferences at three sizes and 200% text.");
+  console.log("Catan overview passed: aligned stats, grouped settings, battery saver placement and persistent motion preferences at three sizes.");
 } finally { await browser.close(); }

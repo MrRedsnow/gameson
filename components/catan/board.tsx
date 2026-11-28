@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { Anchor, LocateFixed } from "lucide-react";
+import { Anchor, BatteryLow, LocateFixed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PLAYER_COLORS, RESOURCE_INFO, type CatanAction, type CatanView, type Hex, type Resource } from "@/lib/catan";
 import type { BoardCamera } from "@/lib/catan-camera";
@@ -42,14 +42,16 @@ function HexNumber({ artId, hex, blocked = false }: { artId: string; hex: Hex; b
   </> : null;
 }
 
-export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, onInspect, fullscreen = false, islandVisible = true, animationBaseline = 0, ambientEnabled = true, waterEnabled = true, seaTarget, controlsTarget, ambientPreviewKind, ambientPreviewAtmosphere = false }: {
+export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, onInspect, fullscreen = false, islandVisible = true, animationBaseline = 0, ambientEnabled = true, waterEnabled = true, onBatterySaverChange, seaTarget, controlsTarget, ambientPreviewKind, ambientPreviewAtmosphere = false }: {
   game: CatanView; mode: BoardMode; choices: number[]; selected: number | null;
   onSelect: (id: number) => void; disabled: boolean; onInspect?: (resource: Resource) => void; fullscreen?: boolean; islandVisible?: boolean; animationBaseline?: number; ambientEnabled?: boolean; waterEnabled?: boolean; seaTarget?: HTMLElement | null; controlsTarget?: HTMLElement | null;
-  ambientPreviewKind?: AmbientKind; ambientPreviewAtmosphere?: boolean;
+  onBatterySaverChange?: (enabled: boolean) => void; ambientPreviewKind?: AmbientKind; ambientPreviewAtmosphere?: boolean;
 }) {
   const artId = `catan-${useId().replace(/:/g, "")}`;
-  const { svgRef, effectsRef } = useConstructionPlayback(game, islandVisible, animationBaseline);
-  const { boardEffectsRef, rollEffectsRef, effectsBusy } = useBoardEffects(svgRef, game, islandVisible, animationBaseline);
+  const batterySaver = !ambientEnabled && !waterEnabled;
+  const showEffects = islandVisible && !batterySaver;
+  const { svgRef, effectsRef } = useConstructionPlayback(game, showEffects, animationBaseline);
+  const { boardEffectsRef, rollEffectsRef, effectsBusy } = useBoardEffects(svgRef, game, showEffects, animationBaseline);
   const [pastureReady, setPastureReady] = useState(false);
   useEffect(() => preloadAmbientArtwork(setPastureReady), []);
   const [size, setSize] = useState({ width: 360, height: 300, measured: false });
@@ -94,14 +96,13 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     const nextZoom = String(nextCamera.zoom);
     if (svg.getAttribute("data-zoom") !== nextZoom) svg.setAttribute("data-zoom", nextZoom);
     svg.style.setProperty("--catan-camera-scale", String(nextScale));
-    const nextSea = seaParallax({ x: left, y: top, width, height }, seaViewport, nextCamera);
-    seaRef.current?.setCameraLayout(nextSea);
-  }, [svgRef, left, top, width, height, seaViewport]);
+    if (!batterySaver) seaRef.current?.setCameraLayout(seaParallax({ x: left, y: top, width, height }, seaViewport, nextCamera));
+  }, [svgRef, left, top, width, height, seaViewport, batterySaver]);
   const { camera, viewBox, scale, reset, zoomBy, viewportProps, viewportRef, interactionActive } = useBoardCamera(boardBounds, size, {
     onFrame: paintCamera,
     coordinateRef: svgRef,
   });
-  const sea = seaParallax(boardBounds, seaViewport, camera);
+  const sea = batterySaver ? { size: Math.max(seaViewport.width, seaViewport.height), x: 0, y: 0 } : seaParallax(boardBounds, seaViewport, camera);
   const seaStyle = size.measured ? { "--catan-sea-size": `${sea.size}px`, "--catan-sea-x": `${sea.x}px`, "--catan-sea-y": `${sea.y}px` } as CSSProperties : undefined;
   useLayoutEffect(() => {
     const cameraFrame = svgRef.current;
@@ -217,6 +218,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const seaSurface = <CatanSeaBackground ref={seaRef} width={seaViewport.width} height={seaViewport.height} size={sea.size} x={sea.x} y={sea.y} active={islandVisible && seaViewport.measured} interacting={interactionActive} ambientEnabled={ambientEnabled} waterEnabled={waterEnabled} />;
   // Only the controls move into the shared toolbar; the camera and map stay mounted.
   const controls = <div className="catan-board-controls">
+    {onBatterySaverChange && <Button type="button" variant="outline" size="icon" className="catan-map-battery-saver" aria-label="Batteriesparmodus" aria-pressed={batterySaver} title={batterySaver ? "Batteriesparmodus ausschalten" : "Batteriesparmodus einschalten"} onClick={() => onBatterySaverChange(!batterySaver)}><BatteryLow aria-hidden="true" /></Button>}
     <Button type="button" variant="outline" size="icon" className="catan-map-overview" aria-label="Ganze Insel anzeigen und zentrieren" title="Ganze Insel zentrieren" onClick={() => { reset(); setInspect(null); }}><LocateFixed /></Button>
   </div>;
   return <section className="catan-board-panel" aria-label="Catan-Spielbrett">
