@@ -876,6 +876,13 @@ test("Übersicht zeigt sofort alle Punktestände, Listenlinks und nur zusätzlic
   }
 });
 
+test("Ungelesene Meldungen werden in der Übersicht angezeigt, nicht in der Menüleiste", () => {
+  const game = foundedGame();
+  const html = ui(game, game.players[0].id, { afterNotificationSequence: 0 });
+  assert.doesNotMatch(labelledButton(html, "Übersicht öffnen"), /catan-nav-badge|Neue Meldungen/);
+  assert.match(menu(html, "uebersicht"), /Deine Meldungen<\/strong><small[^>]*>[^<]*<b> · [1-9]\d* neu<\/b>/);
+});
+
 test("Übersicht bietet Verdecken ausschließlich in laufenden lokalen Partien mit Übergabe an", () => {
   const playing = foundedGame();
   const voting = createCatanGame(seats, 10, sequence([0]));
