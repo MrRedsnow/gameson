@@ -42,18 +42,16 @@ function player(device, name) {
 }
 
 function listedRoom(page, hostName) {
-  return page.getByRole("form", { name: "Raum beitreten" }).getByRole("button", { name: new RegExp(hostName) });
+  return page.getByRole("form", { name: "Lobby beitreten", exact: true }).getByRole("button", { name: new RegExp(hostName) });
 }
 
 async function joinByInvitation(device, invitation, code, name) {
   await device.page.goto(new URL(invitation, baseURL).href);
-  const joinForm = device.page.getByRole("form", { name: "Raum beitreten" });
-  const codeInput = joinForm.getByLabel("Raumcode");
-  await expect(codeInput).toHaveValue(code);
-  await codeInput.clear();
-  await codeInput.fill(code);
+  const joinForm = device.page.getByRole("form", { name: "Lobby beitreten", exact: true });
+  await expect(joinForm.getByLabel("Raumcode")).toHaveValue(code);
+  await expect(device.page.getByRole("form", { name: "Lobby erstellen", exact: true })).toHaveCount(0);
   await joinForm.getByLabel("Name", { exact: true }).fill(name);
-  await joinForm.getByRole("button", { name: "Raum beitreten", exact: true }).click();
+  await joinForm.getByRole("button", { name: "Lobby beitreten", exact: true }).click();
   await expect(device.page.getByRole("heading", { name: "Lobby", exact: true })).toBeVisible();
 }
 
@@ -99,27 +97,51 @@ try {
     hasTouch: true,
   }, "Handy");
   const observer = await device({ viewport: { width: 850, height: 700 } }, "Lobby-Liste");
-  const firstDiscovery = observer.page.waitForResponse((response) => response.url() === roomsURL && response.request().method() === "GET");
+  const isDiscovery = (request) => request.url() === roomsURL && request.method() === "GET";
+  let discoveryRequests = 0;
+  const countDiscovery = (request) => {
+    if (isDiscovery(request)) discoveryRequests += 1;
+  };
+  observer.page.on("request", countDiscovery);
+  await observer.page.bringToFront();
   await observer.page.goto(gameURL);
+  const observerCreateChoice = observer.page.getByRole("button", { name: "Lobby erstellen", exact: true });
+  const observerJoinChoice = observer.page.getByRole("button", { name: "Lobby beitreten", exact: true });
+  const observerCreateForm = observer.page.getByRole("form", { name: "Lobby erstellen", exact: true });
+  const observerJoinForm = observer.page.getByRole("form", { name: "Lobby beitreten", exact: true });
+  await expect(observerCreateChoice).toBeVisible();
+  await expect(observerJoinChoice).toBeVisible();
+  await expect(observerCreateForm).toHaveCount(0);
+  await expect(observerJoinForm).toHaveCount(0);
+  assert.equal(discoveryRequests, 0, "The entry choices do not load the lobby directory");
+  observer.page.off("request", countDiscovery);
+
+  const firstDiscovery = observer.page.waitForResponse((response) => isDiscovery(response.request()));
+  await observerJoinChoice.click();
   await expect(observer.page.getByRole("heading", { name: "Offene Lobbys" })).toBeVisible();
+  await expect(observerJoinForm).toBeVisible();
+  await expect(observerCreateForm).toHaveCount(0);
   assert.ok((await firstDiscovery).ok(), "Available rooms load when opening the join form");
   await expect(listedRoom(observer.page, desktopName)).toHaveCount(0);
 
   await desktop.page.goto(baseURL);
   await desktop.page.getByRole("link", { name: /baintpall/i }).click();
   await expect(desktop.page.getByRole("heading", { name: "Baintpall", exact: true })).toBeVisible();
-  const createForm = desktop.page.getByRole("form", { name: "Raum erstellen" });
+  await desktop.page.getByRole("button", { name: "Lobby erstellen", exact: true }).click();
+  const createForm = desktop.page.getByRole("form", { name: "Lobby erstellen", exact: true });
   await expect(createForm.getByRole("checkbox", { name: /In der Lobby-Liste anzeigen/ })).toBeChecked();
   await createForm.getByLabel("Name", { exact: true }).fill(desktopName);
   await createForm.getByLabel("Punkteziel").fill("2");
-  await createForm.getByRole("button", { name: "Raum erstellen", exact: true }).click();
+  await createForm.getByRole("button", { name: "Lobby erstellen", exact: true }).click();
   await expect(desktop.page.getByRole("heading", { name: "Lobby", exact: true })).toBeVisible();
   const roomCode = (await desktop.page.getByTestId("baintpall-room-code").innerText()).trim();
   assert.ok(roomCode, "Room code is shown in the lobby");
 
   await expect(listedRoom(observer.page, desktopName)).toBeVisible({ timeout: discoveryTimeout });
   await mobile.page.goto(gameURL);
-  const joinForm = mobile.page.getByRole("form", { name: "Raum beitreten" });
+  await mobile.page.bringToFront();
+  await mobile.page.getByRole("button", { name: "Lobby beitreten", exact: true }).click();
+  const joinForm = mobile.page.getByRole("form", { name: "Lobby beitreten", exact: true });
   const codeInput = joinForm.getByLabel("Raumcode");
   await expect(codeInput).toHaveValue("");
   const publicRoom = listedRoom(mobile.page, desktopName);
@@ -129,7 +151,7 @@ try {
   const joinName = joinForm.getByLabel("Name", { exact: true });
   await expect(joinName).toBeFocused();
   await joinName.fill("Handy");
-  await joinForm.getByRole("button", { name: "Raum beitreten", exact: true }).click();
+  await joinForm.getByRole("button", { name: "Lobby beitreten", exact: true }).click();
   await expect(mobile.page.getByRole("heading", { name: "Lobby", exact: true })).toBeVisible();
   assert.ok(await mobile.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "The portrait lobby fits the phone viewport");
   await expect(listedRoom(observer.page, desktopName)).toContainText("2 von 8 Plätzen belegt", { timeout: discoveryTimeout });
@@ -245,10 +267,14 @@ try {
   await mobile.page.getByRole("button", { name: "Raum verlassen", exact: true }).click();
   await expect(listedRoom(observer.page, desktopName)).toContainText("1 von 8 Plätzen belegt", { timeout: discoveryTimeout });
 
-  const privateForm = observer.page.getByRole("form", { name: "Raum erstellen" });
-  await privateForm.getByLabel("Name", { exact: true }).fill("Privater Gastgeber");
-  await privateForm.getByRole("checkbox", { name: /In der Lobby-Liste anzeigen/ }).uncheck();
-  await privateForm.getByRole("button", { name: "Raum erstellen", exact: true }).click();
+  await observer.page.getByRole("button", { name: "Zurück", exact: true }).click();
+  await expect(observerJoinForm).toHaveCount(0);
+  await expect(observerJoinChoice).toBeVisible();
+  await observerCreateChoice.click();
+  await expect(observerJoinForm).toHaveCount(0);
+  await observerCreateForm.getByLabel("Name", { exact: true }).fill("Privater Gastgeber");
+  await observerCreateForm.getByRole("checkbox", { name: /In der Lobby-Liste anzeigen/ }).uncheck();
+  await observerCreateForm.getByRole("button", { name: "Lobby erstellen", exact: true }).click();
   await expect.poll(() => player(observer, "Privater Gastgeber")?.connected).toBe(true);
   const privateCode = (await observer.page.getByTestId("baintpall-room-code").innerText()).trim();
   const listing = await mobile.context.request.get(roomsURL);

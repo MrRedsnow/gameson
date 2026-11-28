@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, lazy, type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Copy, Crosshair, Link2, LogOut, Map, Trophy, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, Copy, Crosshair, Link2, LogOut, Map, Plus, Trophy, Users } from "lucide-react";
 import { GameBackLink } from "@/components/game-entry";
 import {
   BAINTPALL_DEFAULT_MAP_ID,
@@ -43,6 +43,8 @@ const LOBBY_REQUEST_TIMEOUT_MS = 8000;
 const TEAMS: BaintpallTeam[] = ["orange", "blue"];
 const MODES = { ffa: "Alle gegen alle", teams: "Zwei Teams" } as const;
 const MARKER_IDS = Object.keys(BAINTPALL_MARKERS) as BaintpallMarkerId[];
+
+type EntryView = "menu" | "create" | "join";
 
 function roomCode(input: string) {
   return input.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, ROOM_CODE_LENGTH);
@@ -101,6 +103,10 @@ export default function BaintpallPage() {
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState("");
   const [copied, setCopied] = useState(false);
+  const [entryView, setEntryView] = useState<EntryView>("menu");
+  const entryHeadingRef = useRef<HTMLHeadingElement>(null);
+  const createChoiceRef = useRef<HTMLButtonElement>(null);
+  const joinChoiceRef = useRef<HTMLButtonElement>(null);
   const joinNameRef = useRef<HTMLInputElement>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const inputRef = useRef<BaintpallInput | null>(null);
@@ -114,10 +120,16 @@ export default function BaintpallPage() {
       if (stored && (!invite || invite === stored.code)) {
         window.history.replaceState(null, "", invitationPath(stored.code));
         setSession(stored);
+      } else if (invite.length === ROOM_CODE_LENGTH) {
+        setEntryView((current) => current === "menu" ? "join" : current);
       }
     });
     return () => window.cancelAnimationFrame(frame);
   }, []);
+
+  useEffect(() => {
+    if (!session && entryView !== "menu") entryHeadingRef.current?.focus();
+  }, [entryView, session]);
 
   const send = useCallback((message: BaintpallClientMessage) => {
     const socket = socketRef.current;
@@ -150,6 +162,8 @@ export default function BaintpallPage() {
     const discard = (message: string) => {
       stopPlaying();
       storeSession(null);
+      setCode(session.code);
+      setEntryView("join");
       setSession(null);
       setState(null);
       setShot(null);
@@ -232,6 +246,15 @@ export default function BaintpallPage() {
     };
   }, [send, session]);
 
+  const selectEntryView = (view: EntryView) => {
+    setError("");
+    setEntryView(view);
+    if (view === "menu") {
+      const previousChoice = entryView === "join" ? joinChoiceRef : createChoiceRef;
+      window.requestAnimationFrame(() => previousChoice.current?.focus());
+    }
+  };
+
   const enterRoom = async (event: FormEvent<HTMLFormElement>, joining: boolean) => {
     event.preventDefault();
     if (busy) return;
@@ -280,6 +303,7 @@ export default function BaintpallPage() {
     storeSession(null);
     window.history.replaceState(null, "", "/baintpall");
     setCode("");
+    setEntryView("menu");
     setSession(null);
     setState(null);
     setShot(null);
@@ -350,24 +374,36 @@ export default function BaintpallPage() {
       </header>
       {error && <p className="baintpall-error" role="alert">{error}</p>}
       {!session ? <div className="baintpall-entry">
-        <form className="baintpall-panel" aria-label="Raum erstellen" onSubmit={(event) => void enterRoom(event, false)}>
-          <h2>Raum erstellen</h2>
-          <label>Name<input name="name" autoComplete="nickname" maxLength={BAINTPALL_MAX_NAME_LENGTH} required /></label>
-          <RoomSettingsFields mode="ffa" mapId={BAINTPALL_DEFAULT_MAP_ID} manualTarget={null} />
-          <label className="baintpall-visibility"><input name="discoverable" type="checkbox" defaultChecked />In der Lobby-Liste anzeigen</label>
-          <button className="baintpall-primary" type="submit" disabled={busy}>Raum erstellen<ArrowRight aria-hidden="true" /></button>
-        </form>
-        <form className="baintpall-panel" aria-label="Raum beitreten" onSubmit={(event) => void enterRoom(event, true)}>
-          <h2>Raum beitreten</h2>
-          <LobbyDiscovery code={code} busy={busy} onSelect={(room) => {
-            setCode(room);
-            setError("");
-            joinNameRef.current?.focus();
-          }} />
-          <label>Raumcode<input name="code" autoComplete="off" autoCapitalize="characters" spellCheck={false} value={code} onChange={(event) => setCode(roomCode(event.target.value))} minLength={ROOM_CODE_LENGTH} required /></label>
-          <label>Name<input ref={joinNameRef} name="name" autoComplete="nickname" maxLength={BAINTPALL_MAX_NAME_LENGTH} required /></label>
-          <button className="baintpall-secondary" type="submit" disabled={busy}>Raum beitreten<ArrowRight aria-hidden="true" /></button>
-        </form>
+        {entryView === "menu" ? <div className="baintpall-panel baintpall-entry-actions">
+          <button ref={createChoiceRef} className="baintpall-primary" type="button" onClick={() => selectEntryView("create")}>
+            <Plus aria-hidden="true" />Lobby erstellen
+          </button>
+          <button ref={joinChoiceRef} className="baintpall-secondary" type="button" onClick={() => selectEntryView("join")}>
+            Lobby beitreten<ArrowRight aria-hidden="true" />
+          </button>
+        </div> : <form className="baintpall-panel" aria-labelledby="baintpall-entry-title" onSubmit={(event) => void enterRoom(event, entryView === "join")}>
+          <button className="baintpall-entry-back" type="button" disabled={busy} onClick={() => selectEntryView("menu")}>
+            <ArrowLeft aria-hidden="true" />Zurück
+          </button>
+          <h2 ref={entryHeadingRef} id="baintpall-entry-title" tabIndex={-1}>
+            {entryView === "create" ? "Lobby erstellen" : "Lobby beitreten"}
+          </h2>
+          {entryView === "create" ? <>
+            <label>Name<input name="name" autoComplete="nickname" maxLength={BAINTPALL_MAX_NAME_LENGTH} required /></label>
+            <RoomSettingsFields mode="ffa" mapId={BAINTPALL_DEFAULT_MAP_ID} manualTarget={null} />
+            <label className="baintpall-visibility"><input name="discoverable" type="checkbox" defaultChecked />In der Lobby-Liste anzeigen</label>
+            <button className="baintpall-primary" type="submit" disabled={busy}>Lobby erstellen<ArrowRight aria-hidden="true" /></button>
+          </> : <>
+            <LobbyDiscovery code={code} busy={busy} onSelect={(room) => {
+              setCode(room);
+              setError("");
+              joinNameRef.current?.focus();
+            }} />
+            <label>Raumcode<input name="code" autoComplete="off" autoCapitalize="characters" spellCheck={false} value={code} onChange={(event) => setCode(roomCode(event.target.value))} minLength={ROOM_CODE_LENGTH} required /></label>
+            <label>Name<input ref={joinNameRef} name="name" autoComplete="nickname" maxLength={BAINTPALL_MAX_NAME_LENGTH} required /></label>
+            <button className="baintpall-secondary" type="submit" disabled={busy}>Lobby beitreten<ArrowRight aria-hidden="true" /></button>
+          </>}
+        </form>}
       </div> : <section className="baintpall-panel baintpall-room" aria-labelledby="baintpall-room-title">
         {state?.phase === "finished" ? <>
           <h2 id="baintpall-room-title"><Trophy aria-hidden="true" /> Runde beendet</h2>

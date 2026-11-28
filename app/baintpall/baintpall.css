@@ -66,9 +66,11 @@
 }
 
 .baintpall-entry {
-  display: grid;
+  max-width: 540px;
+}
+
+.baintpall-entry-actions {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
 }
 
 .baintpall-panel {
@@ -171,6 +173,17 @@
 .baintpall-match-leave {
   border-color: var(--bp-line);
   background: #2c3543;
+  color: var(--bp-ink);
+}
+
+.baintpall-panel .baintpall-entry-back {
+  justify-self: start;
+  padding-inline: 0;
+  background: transparent;
+  color: var(--bp-muted);
+}
+
+.baintpall-panel .baintpall-entry-back:hover {
   color: var(--bp-ink);
 }
 
@@ -646,7 +659,7 @@
 }
 
 @media (max-width: 599px) {
-  .baintpall-entry {
+  .baintpall-entry-actions {
     grid-template-columns: minmax(0, 1fr);
   }
 

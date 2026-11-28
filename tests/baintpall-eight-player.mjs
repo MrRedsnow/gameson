@@ -54,19 +54,18 @@ async function centerOf(locator) {
 }
 
 async function join(player, code, invitation) {
-  if (invitation) await player.page.bringToFront();
-  const discovery = player.page.waitForResponse(response => response.url() === roomsURL && response.request().method() === "GET");
-  await player.page.goto(invitation ? new URL(invitation, baseURL).href : gameURL);
+  const { page } = player;
+  await page.bringToFront();
+  const discovery = page.waitForResponse(response => response.url() === roomsURL && response.request().method() === "GET");
+  await page.goto(invitation ? new URL(invitation, baseURL).href : gameURL);
+  if (!invitation) await page.getByRole("button", { name: "Lobby beitreten", exact: true }).click();
   assert.ok((await discovery).ok(), "The join form has hydrated and loaded its lobby directory");
-  const form = player.page.getByRole("form", { name: "Raum beitreten" });
+  const form = page.getByRole("form", { name: "Lobby beitreten", exact: true });
   const codeField = form.getByLabel("Raumcode");
-  if (!invitation) {
-    await codeField.fill(code);
-    await player.page.bringToFront();
-  }
+  if (!invitation) await codeField.fill(code);
   await form.getByLabel("Name", { exact: true }).fill(player.name);
   await expect(codeField).toHaveValue(code, { timeout });
-  await form.getByRole("button", { name: "Raum beitreten", exact: true }).click();
+  await form.getByRole("button", { name: "Lobby beitreten", exact: true }).click();
 }
 
 async function selectMap(host, mapId) {
@@ -170,12 +169,13 @@ try {
   await host.page.goto(baseURL);
   await host.page.getByRole("link", { name: /Baintpall/i }).click();
   await expect(host.page).toHaveURL(gameURL, { timeout });
-  const create = host.page.getByRole("form", { name: "Raum erstellen" });
+  await host.page.getByRole("button", { name: "Lobby erstellen", exact: true }).click();
+  const create = host.page.getByRole("form", { name: "Lobby erstellen", exact: true });
   await create.getByLabel("Name", { exact: true }).fill(host.name);
   await create.getByLabel("Punkteziel").fill("2");
   await create.getByLabel("Karte", { exact: true }).selectOption("lagerhalle");
   await create.getByRole("checkbox", { name: /In der Lobby-Liste anzeigen/ }).uncheck();
-  await create.getByRole("button", { name: "Raum erstellen", exact: true }).click();
+  await create.getByRole("button", { name: "Lobby erstellen", exact: true }).click();
   await expect(host.page.getByRole("heading", { name: "Lobby", exact: true })).toBeVisible({ timeout });
   const code = (await host.page.getByTestId("baintpall-room-code").innerText()).trim();
   const invite = await host.page.getByRole("link", { name: "Einladungslink", exact: true }).getAttribute("href");
