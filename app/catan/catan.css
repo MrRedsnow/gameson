@@ -1014,7 +1014,16 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
   .catan-play.is-board-expanded .catan-island-toolbar>.catan-screen-actions button>svg { display:none; }
 }
 @media(min-width:900px) {
-  .catan-play.is-board-expanded>.catan-status-bar { width:min(760px,100%); margin-inline:auto; padding-inline:12px 4px; }
+  .catan-play.is-board-expanded { --catan-expanded-hud-width:min(760px,100%); }
+  .catan-play.is-board-expanded>.catan-status-bar { width:var(--catan-expanded-hud-width); margin-inline:auto; padding-inline:12px 4px; }
+}
+@media(min-width:900px) and (pointer:fine) {
+  .catan-play .catan-world>.catan-hand-bar { width:var(--catan-expanded-hud-width,100%); }
+  .catan-play .catan-hand-strip { gap:8px; }
+  .catan-world .catan-hand-strip>.catan-hand-resource { gap:2px 8px; padding-block:6px; }
+  .catan-play .catan-hand-resource>svg { flex-basis:28px; width:28px; height:28px; }
+  .catan-play .catan-hand-resource b { font-size:1.375rem; }
+  .catan-play .catan-hand-resource small { font-size:.875rem; }
 }
 @media(width < 900px), (max-height:450px) and (pointer:coarse) {
   .catan-play.is-board-expanded>.catan-status-bar, .catan-play.is-board-expanded .catan-hand-bar { width:100%; }

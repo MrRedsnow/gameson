@@ -76,8 +76,10 @@ async function assertSlidingHighlight(page, reducedMotion) {
 async function assertResourceHand(page, { expanded, mobile }) {
   const hand = page.getByRole("group", { name: /^Deine Rohstoffe:/ });
   await expect(hand).toHaveAccessibleName(/5 Holz, 5 Lehm, 5 Wolle, 5 Getreide, 5 Erz/);
-  await expect(hand.locator(".catan-hand-resource > svg")).toHaveCount(5);
-  await expect(hand.locator(".catan-hand-count")).toHaveText(["5", "5", "5", "5", "5"]);
+  const icons = hand.locator(".catan-hand-resource > svg");
+  const counts = hand.locator(".catan-hand-count");
+  await expect(icons).toHaveCount(5);
+  await expect(counts).toHaveText(["5", "5", "5", "5", "5"]);
   const labels = hand.locator(".catan-hand-resource > small");
   await expect(labels).toHaveText(["Holz", "Lehm", "Wolle", "Getreide", "Erz"]);
   assert.ok(await labels.evaluateAll((entries) => entries.every((label) => {
@@ -88,13 +90,20 @@ async function assertResourceHand(page, { expanded, mobile }) {
     return getComputedStyle(label).visibility === "visible" && bounds.width > 1 && bounds.height > 1 && gap >= 0 && gap <= 3;
   })), "Each resource name is visible directly beneath its icon and count");
   const { x, width, height } = await hand.boundingBox();
-  if (expanded && mobile) {
+  if (expanded || !mobile) {
     const status = await page.locator(".catan-status-bar").boundingBox();
-    assert.ok(Math.abs(x - status.x) <= 1 && Math.abs(width - status.width) <= 1, "The fullscreen hand aligns with the status bar");
+    assert.ok(Math.abs(x - status.x) <= 1 && Math.abs(x + width - status.x - status.width) <= 1, "The resource hand aligns with both edges of the status bar");
+  }
+  if (!mobile) {
+    await expect(icons.first()).toHaveCSS("width", "28px");
+    await expect(counts.first()).toHaveCSS("font-size", "22px");
+    await expect(labels.first()).toHaveCSS("font-size", "14px");
+    assert.ok(height >= 56 && height <= 62, "Desktop tiles leave room for the larger icon, count and label");
+  } else if (expanded) {
     assert.ok(width >= page.viewportSize().width - 12, "The fullscreen hand fills the viewport inside its side padding");
     assert.ok(height >= 42 && height <= 46, "Fullscreen mobile tiles leave room above and below their contents");
   } else {
-    assert.ok(width <= (expanded ? 360 : 400) && height <= 40, "The hand stays compact");
+    assert.ok(width <= 400 && height <= 40, "The mobile hand stays compact in normal view");
   }
   assert.ok(await hand.locator(".catan-hand-resource").evaluateAll((tiles) => tiles.every((tile) => {
     const style = getComputedStyle(tile);
