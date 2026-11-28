@@ -36,27 +36,39 @@ export function CoreBallGameUI({ game, meId, local = false, busy = false, connec
   const [flight, setFlight] = useState<CoreBallFlight | null>(null);
   const [remoteFlight, setRemoteFlight] = useState<CoreBallFlight | null>(null);
   const [pending, setPending] = useState(false);
-  const [timeLocked, setTimeLocked] = useState(false);
+  const [, setUnlockRevision] = useState(0);
   const pendingRef = useRef(false); const flightRef = useRef(false); const flightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previousGame = useRef(game); const remoteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const current = activeCoreBallPlayer(game); const isHost = local || meId === hostPlayerId;
   const turn = local || meId === current.id;
   const visibleFlight = flight ?? remoteFlight;
-  const usable = !busy && !pending && connected && clockReady && !timeLocked && !visibleFlight && now() >= game.lockedUntil;
-  const playable = coreBallInputAllowed(game, meId, local, busy || pending, connected, clockReady, now(), Boolean(dialog || visibleFlight || timeLocked));
+  const time = now();
+  const timeLocked = time < game.lockedUntil;
+  const usable = !busy && !pending && connected && clockReady && !timeLocked && !visibleFlight;
+  const playable = coreBallInputAllowed(game, meId, local, busy || pending, connected, clockReady, time, Boolean(dialog || visibleFlight));
   const identity = `${game.id}:${game.attemptId}:${game.turnId}`;
   useEffect(() => {
-    const frame = requestAnimationFrame(() => setTimeLocked(now() < game.lockedUntil));
-    const timer = setTimeout(() => setTimeLocked(false), Math.min(CORE_BALL_SHOT_MS + 50, Math.max(0, game.lockedUntil - now())));
-    return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
-  }, [game.lockedUntil, now, connected, clockReady, clockRevision]);
+    if (!timeLocked) return;
+    const remaining = () => Math.ceil(game.lockedUntil - now());
+    let timer = setTimeout(checkDeadline, Math.max(0, remaining()));
+    function checkDeadline() {
+      const delay = remaining();
+      if (delay > 0) timer = setTimeout(checkDeadline, delay);
+      else setUnlockRevision((revision) => revision + 1);
+    }
+    return () => clearTimeout(timer);
+  }, [timeLocked, game.lockedUntil, now, clockRevision]);
   useEffect(() => {
     const previous = previousGame.current; previousGame.current = game;
     const next = coreBallRemoteFlight(previous, game, baselineEventId, now());
     if (!next || flightRef.current) return;
-    if (remoteTimer.current) clearTimeout(remoteTimer.current);
-    const frame = requestAnimationFrame(() => setRemoteFlight(next));
-    remoteTimer.current = setTimeout(() => { setRemoteFlight(null); remoteTimer.current = null; }, coreBallFlightRemaining(next.firedAt, now()));
+    const frame = requestAnimationFrame(() => {
+      const remaining = coreBallFlightRemaining(next.firedAt, now());
+      if (remaining === 0) return;
+      if (remoteTimer.current) clearTimeout(remoteTimer.current);
+      setRemoteFlight(next);
+      remoteTimer.current = setTimeout(() => { setRemoteFlight(null); remoteTimer.current = null; }, Math.ceil(remaining));
+    });
     return () => cancelAnimationFrame(frame);
   }, [game, baselineEventId, now]);
   useEffect(() => () => { if (flightTimer.current) clearTimeout(flightTimer.current); if (remoteTimer.current) clearTimeout(remoteTimer.current); }, []);
@@ -71,9 +83,12 @@ export function CoreBallGameUI({ game, meId, local = false, busy = false, connec
     if (pendingRef.current || flightRef.current || !playable) return;
     flightRef.current = true;
     const firedAt = now(); setFlight({ game, firedAt, playerId: current.id });
-    await command({ type: "shoot", gameId: game.id, attemptId: game.attemptId, turnId: game.turnId, firedAt });
-    const remaining = coreBallFlightRemaining(firedAt, now());
-    flightTimer.current = setTimeout(() => { flightRef.current = false; setFlight(null); flightTimer.current = null; }, remaining);
+    try {
+      await command({ type: "shoot", gameId: game.id, attemptId: game.attemptId, turnId: game.turnId, firedAt });
+    } finally {
+      const remaining = coreBallFlightRemaining(firedAt, now());
+      flightTimer.current = setTimeout(() => { flightRef.current = false; setFlight(null); flightTimer.current = null; }, Math.ceil(remaining));
+    }
   }, [playable, now, game, current.id, command]);
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {

@@ -108,14 +108,14 @@ const waitGame = (page, phase, person) => page.waitForFunction(({ phase, person 
 }, { phase, person });
 const heading = (page, person) => expect(page.getByRole("heading", { name: `${person} ist dran`, exact: true })).toBeVisible();
 
-async function tapSafe(page, local = false) {
+async function tapSafe(page, { local = false, earlyShotTimers = false } = {}) {
   const button = page.getByRole("button", { name: "Kugel setzen", exact: true });
   await expect(button).toBeEnabled();
   await button.scrollIntoViewIfNeeded();
   const sample = await page.evaluate(({ local, localKey }) => {
     if (local) {
       const game = JSON.parse(localStorage.getItem(localKey));
-      // Persisted snapshots are paused copies. The real UI began this first shot's turn at its ready event.
+      // Resume the saved rotation from the event that caused this snapshot to be written.
       game.phase = "playing";
       game.runningSince = game.lastEvent.at;
       return { game, clock: { server: Date.now(), at: performance.now() }, now: Date.now() };
@@ -133,12 +133,31 @@ async function tapSafe(page, local = false) {
   }
   assert.ok(widest > 2 * CORE_BALL_PIN_RADIUS + 0.08, "Selected shot has a wide collision-free timing margin");
   const performanceTarget = sample.clock.at + target - sample.clock.server;
-  await page.evaluate(async (at) => {
+  const earlyTimers = await page.evaluate(async ({ at, earlyShotTimers }) => {
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, at - performance.now())));
     const button = document.querySelector('button[aria-label="Kugel setzen"]');
     if (!button || button.disabled) throw new Error("Shot UI became disabled before the timed tap");
-    button.click();
-  }, performanceTarget);
+    if (!earlyShotTimers) { button.click(); return 0; }
+
+    // Advance the shot callbacks while leaving the game clock and its unlock deadline intact.
+    const nativeSetTimeout = window.setTimeout;
+    let accelerated = 0;
+    window.setTimeout = (callback, delay, ...args) => {
+      if (delay >= 100 && delay <= 200) {
+        accelerated++;
+        delay -= 60;
+      }
+      return nativeSetTimeout(callback, delay, ...args);
+    };
+    try {
+      button.click();
+      await new Promise((resolve) => nativeSetTimeout(resolve, 200));
+      return accelerated;
+    } finally {
+      window.setTimeout = nativeSetTimeout;
+    }
+  }, { at: performanceTarget, earlyShotTimers });
+  if (earlyShotTimers) assert.ok(earlyTimers > 0, "A shot timer was scheduled to fire before the game unlock deadline");
   const previousId = sample.game.lastEvent?.id;
   if (local) await page.waitForFunction(({ key, previousId }) => {
     const event = JSON.parse(localStorage.getItem(key)).lastEvent;
@@ -151,8 +170,10 @@ async function tapSafe(page, local = false) {
   const game = local ? await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), localKey) : (await gameState(page)).game;
   assert.equal(game.collisions, 0);
   assert.ok(["shot", "level-complete"].includes(game.lastEvent.type));
-  if (game.lastEvent.type === "shot") await expect(page.getByRole("button", { name: "Abgeben", exact: true })).toBeEnabled();
-  else await expect(page.locator(".core-ball-ready")).toBeVisible();
+  if (game.lastEvent.type === "shot") {
+    await expect(button).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Abgeben", exact: true })).toBeEnabled();
+  } else await expect(page.locator(".core-ball-ready")).toBeVisible();
   return game;
 }
 
@@ -301,8 +322,10 @@ async function local() {
   await heading(page, "Anna");
   await noHorizontalOverflow(page, "local phone");
   await page.getByRole("button", { name: "Bereit", exact: true }).click();
-  const shot = await tapSafe(page, true);
+  const shot = await tapSafe(page, { local: true, earlyShotTimers: true });
   assert.equal(shot.remaining, 7);
+  const second = await tapSafe(page, { local: true });
+  assert.equal(second.remaining, 6);
   await handoff(page, "Clara");
   const paused = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), localKey);
   assert.equal(paused.phase, "awaiting-ready");
@@ -327,7 +350,7 @@ async function local() {
   const final = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), localKey);
   assert.equal(final.phase, "finished");
   assert.equal(final.players.reduce((total, player) => total + player.score, 0), 0);
-  console.log("PASS local: 5 names, safe shot, chosen recipient, ready, wall clock jump, reload pauses same player, finish");
+  console.log("PASS local: 5 names, shooting and handoff re-enabled after early shot timers, chosen recipient, ready, wall clock jump, reload pauses same player, finish");
 }
 
 try {
