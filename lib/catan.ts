@@ -91,6 +91,9 @@ export function canAfford(resources: Resources, cost: Partial<Resources>) { retu
 export function isTradeRecipient(offer: TradeOffer | null, playerId: string): boolean {
   return Boolean(offer && offer.fromId !== playerId && (offer.toId === null || offer.toId === playerId) && !offer.declinedBy?.includes(playerId));
 }
+export function isCatanPlayerColor(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < PLAYER_COLORS.length;
+}
 export function validateTargetPoints(value: unknown): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < MIN_TARGET_POINTS || value > MAX_TARGET_POINTS) throw new Error(`Wählt ${MIN_TARGET_POINTS} bis ${MAX_TARGET_POINTS} Siegpunkte.`);
   return value;
@@ -234,17 +237,42 @@ export function createBoard(random: Random = randomIndex, tier: CatanPlayerTier 
   return board;
 }
 
-export function createCatanGame(seats: { id: string; name: string }[], targetPoints = DEFAULT_TARGET_POINTS, random: Random = randomIndex, hostPlayerId = seats[0]?.id, playerTier: CatanPlayerTier = CATAN_DEFAULT_PLAYER_TIER): CatanGame {
+function drawPlayerColors(seats: { id: string }[], preferences: ReadonlyMap<string, number | null | undefined>, random: Random): number[] {
+  const assignments = new Map<string, number>();
+  const unclaimedColors: number[] = [];
+  for (const [color] of PLAYER_COLORS.entries()) {
+    const contenders = seats.filter((seat) => preferences.get(seat.id) === color);
+    if (contenders.length > 0) {
+      assignments.set(contenders[random(contenders.length)].id, color);
+    } else {
+      unclaimedColors.push(color);
+    }
+  }
+  const remainingColors = shuffled(unclaimedColors, random);
+  return seats.map((seat) => assignments.get(seat.id) ?? remainingColors.pop()!);
+}
+
+export function createCatanGame(
+  seats: { id: string; name: string }[],
+  targetPoints = DEFAULT_TARGET_POINTS,
+  random: Random = randomIndex,
+  hostPlayerId = seats[0]?.id,
+  playerTier: CatanPlayerTier = CATAN_DEFAULT_PLAYER_TIER,
+  colorPreferences?: ReadonlyMap<string, number | null | undefined>,
+): CatanGame {
   const { min, max } = CATAN_PLAYER_TIERS[playerTier];
   assert(seats.length >= min && seats.length <= max, `Catan wird mit ${min} bis ${max} Personen gespielt.`);
   assert(new Set(seats.map((p) => p.id)).size === seats.length, "Jede Person braucht einen eigenen Platz.");
   assert(seats.some((p) => p.id === hostPlayerId), "Die Spielleitung muss Teil der Partie sein.");
   const names = seats.map((p) => p.name.trim().normalize("NFKC").toLocaleLowerCase("de"));
   assert(names.every((name) => name.length >= 1 && name.length <= 24) && new Set(names).size === names.length, "Bitte gebt unterschiedliche Namen mit 1 bis 24 Zeichen ein.");
+  const colors = colorPreferences ? drawPlayerColors(seats, colorPreferences, random) : undefined;
   const board = createBoard(random, playerTier); const start = random(seats.length);
   const layout = CATAN_LAYOUTS[playerTier];
   const developmentOrder = ["knight", "victory", "road_building", "plenty", "monopoly"] as const;
-  const players = seats.map((p, color) => ({ id: p.id, name: p.name.trim(), color, resources: emptyResources(), development: [], knights: 0 }));
+  const players = seats.map((p, index) => ({
+    id: p.id, name: p.name.trim(), color: colors?.[index] ?? index, resources: emptyResources(), development: [], knights: 0,
+  }));
   const game: CatanGame = {
     version: 1, id: crypto.randomUUID(), board, playerTier, players: [...players.slice(start), ...players.slice(0, start)], targetPoints: validateTargetPoints(targetPoints),
     bank: emptyResources(layout.resourceCards),

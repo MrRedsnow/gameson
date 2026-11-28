@@ -14,15 +14,47 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const output = resolve(root, `.wrangler/test-artifacts/catan-ui-${process.pid}.cjs`);
 await mkdir(dirname(output), { recursive: true });
 await build({
-  stdin: { contents: 'export * from "./components/catan/game-ui";\nexport { CatanBoard, WoodIcon, ResourceIcon } from "./components/catan/board";\nexport { CardsPanel } from "./components/catan/cards-panel";\nexport { OverviewPanel } from "./components/catan/overview-panel";\nexport { ResourceAmounts } from "./components/catan/play-primitives";\nexport { TradeInventoryPreview } from "./components/catan/trade-panel";\nexport * from "./lib/catan";\nexport * from "./lib/catan-ux";', resolveDir: root, loader: "tsx" },
+  stdin: { contents: 'export * from "./components/catan/game-ui";\nexport { CatanBoard, WoodIcon, ResourceIcon } from "./components/catan/board";\nexport { CardsPanel } from "./components/catan/cards-panel";\nexport { LobbyPlayerColors } from "./components/catan/lobby-player-colors";\nexport { OverviewPanel } from "./components/catan/overview-panel";\nexport { ResourceAmounts } from "./components/catan/play-primitives";\nexport { TradeInventoryPreview } from "./components/catan/trade-panel";\nexport * from "./lib/catan";\nexport * from "./lib/catan-ux";', resolveDir: root, loader: "tsx" },
   absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", jsx: "automatic", outfile: output, logLevel: "silent",
 });
 after(() => rm(output, { force: true }));
-const { CatanGameUI, CatanRules, CatanBoard, CardsPanel, OverviewPanel, ResourceAmounts, TradeInventoryPreview, CATAN_TABS, suggestedTab, navigationTask, resolveNavigation, WoodIcon, ResourceIcon, createCatanGame, applyCatanAction, catanView, legalSettlements, legalRoads, tradeRatio, COSTS, RESOURCES, RESOURCE_INFO, emptyResources, buildUnavailable, hasBuildOption, buildingPreview, developmentGroups } = createRequire(import.meta.url)(output);
+const { CatanGameUI, CatanRules, CatanBoard, CardsPanel, LobbyPlayerColors, OverviewPanel, ResourceAmounts, TradeInventoryPreview, CATAN_TABS, suggestedTab, navigationTask, resolveNavigation, WoodIcon, ResourceIcon, createCatanGame, applyCatanAction, catanView, legalSettlements, legalRoads, tradeRatio, COSTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, emptyResources, buildUnavailable, hasBuildOption, buildingPreview, developmentGroups } = createRequire(import.meta.url)(output);
 const render = (component, props) => renderToStaticMarkup(createElement(component, props));
 const send = async () => true;
 const seats = [{ id: "a", name: "Robin" }, { id: "b", name: "Mara" }, { id: "c", name: "Lea" }];
 const sequence = (values) => { let i = 0; return (length) => values[i++ % values.length] % length; };
+
+test("a small lobby offers eight optional colors and displays every member's current wish", () => {
+  const html = render(LobbyPlayerColors, {
+    members: [{ ...seats[0], preferredColor: 0 }, { ...seats[1], preferredColor: 0 }, seats[2]],
+    playerId: "a", hostId: "a", busy: false, onColorChange() {}, onRemove() {},
+  });
+  const options = [...html.matchAll(/<option\b[^>]*>([^<]*)<\/option>/g)].map(([, label]) => label);
+  assert.deepEqual(options, ["Kein Wunsch", ...PLAYER_COLOR_NAMES]);
+  assert.match(html, /<option value="0" selected="">Rot<\/option>/);
+  const rows = [...html.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(([, row]) => row);
+  assert.equal(rows.length, 3);
+  assert.match(rows[0], /Robin \(du\)[\s\S]*Rot[\s\S]*Spielleitung/);
+  assert.doesNotMatch(rows[0], /aus der Lobby entfernen/);
+  assert.match(rows[1], /Mara[\s\S]*--player-color:#eb7959[\s\S]*Rot[\s\S]*Mara aus der Lobby entfernen/);
+  assert.match(rows[2], /Lea[\s\S]*Kein Wunsch/);
+  assert.doesNotMatch(rows[2], /catan-player-dot/);
+});
+
+test("online map voting and the overview both pair each name with its assigned color", () => {
+  const eightSeats = [...seats, ...["Dana", "Ari", "Jana", "Kim", "Luca"].map((name) => ({ id: name, name }))];
+  const game = createCatanGame(eightSeats, 12, sequence([0]), "a", "7-8");
+  const mapHtml = statusRow(ui(game, "a"));
+  const overviewHtml = overview(game, "a");
+  const rows = [...mapHtml.matchAll(/<li style="--player-color:([^"]+)"[^>]*>[\s\S]*?<strong>([^<]+)<\/strong><span class="catan-player-color-name"> · ([^<]+)<\/span>/g)];
+  assert.equal(rows.length, 8);
+  for (const [i, player] of game.players.entries()) {
+    const colorName = PLAYER_COLOR_NAMES[player.color];
+    assert.deepEqual(rows[i].slice(1), [PLAYER_COLORS[player.color], player.name, colorName]);
+    assert.ok(overviewHtml.includes(`${player.name}${player.id === "a" ? " (du)" : ""}<span class="catan-player-color-name"> · ${colorName}</span>`));
+  }
+  assert.doesNotMatch(statusRow(ui(acceptMap(game, applyCatanAction), "a")), /catan-map-player-colors/);
+});
 
 test("map voting keeps the island clear and shows vote status and host-only tie actions", () => {
   let game = createCatanGame([...seats, { id: "d", name: "Dana" }], 12, sequence([0]));

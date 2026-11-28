@@ -1,12 +1,14 @@
 import type { CatanView } from "./catan";
 import type { CatanPlayerMode, CatanPlayerTier } from "./catan-player-count";
 
+export type CatanLobbyPlayer = { id: string; name: string; preferredColor?: number };
+
 export type CatanLobbyState = {
   lobby: {
     id: string; name: string; hostPlayerId: string; targetPoints: number; discoverable: boolean; revision: number;
     playerMode: CatanPlayerMode; playerTier: CatanPlayerTier; capacity: number;
   };
-  members: { id: string; name: string }[];
+  members: CatanLobbyPlayer[];
   me: { id: string; name: string };
   game: CatanView | null;
 };

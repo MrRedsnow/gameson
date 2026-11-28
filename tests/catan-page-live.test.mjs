@@ -40,6 +40,7 @@ class HostNode {
   }
   get firstChild() { return this.childNodes[0] ?? null; }
   get lastChild() { return this.childNodes.at(-1) ?? null; }
+  get options() { return this.childNodes.filter((node) => node.nodeName === "OPTION"); }
   get textContent() { return this.nodeType === 3 ? this.nodeValue : this.childNodes.map((child) => child.textContent).join(""); }
   set textContent(value) {
     for (const child of this.childNodes) child.parentNode = null;
@@ -54,7 +55,10 @@ class HostNode {
     assert.ok(index >= 0); this.childNodes.splice(index, 0, child); child.parentNode = this; return child;
   }
   removeChild(child) { const index = this.childNodes.indexOf(child); assert.ok(index >= 0); this.childNodes.splice(index, 1); child.parentNode = null; return child; }
-  setAttribute(name, value) { this.attributes.set(name, String(value)); }
+  setAttribute(name, value) {
+    this.attributes.set(name, String(value));
+    if (this.nodeName === "OPTION" && name === "value") this.value = String(value);
+  }
   setAttributeNS(namespace, name, value) { this.setAttribute(name, value); }
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   removeAttribute(name) { this.attributes.delete(name); }

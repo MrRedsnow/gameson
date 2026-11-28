@@ -115,6 +115,39 @@ test("Catan-Lobby: Standard 12, einstellbar, Beitritt per Name/Code, maximal vie
   assert.equal((await command(a.session, "reset")).status, 400);
 });
 
+test("public color wishes survive concurrent lobby writes and are drawn once at launch", async () => {
+  const host = await create("Farbwünsche");
+  const guest = confirmed(await join(host.session.lobbyId, "Ben"));
+  const third = confirmed(await join(host.session.lobbyId, "Clara"));
+  const revision = third.state.lobby.revision;
+  const players = [host, guest, third];
+  const ids = players.map((player) => player.state.me.id);
+  const wish = (player, preferredColor) => post({ action: "color", lobbyId: host.session.lobbyId, revision, preferredColor }, player.session);
+  const pending = await Promise.all([wish(host, 6), wish(guest, 6), wish(third, 7)]);
+  pending.forEach(confirmed);
+
+  const waiting = confirmed(await get(guest.session));
+  assert.deepEqual(waiting.members.map((member) => member.preferredColor), [6, 6, 7]);
+  assert.equal(waiting.game, null);
+  assert.ok(waiting.members.every((member) => !("tokenHash" in member)));
+  for (const invalid of [undefined, -1, 8, 1.5, "6"]) assert.equal((await wish(guest, invalid)).status, 400);
+  const cleared = confirmed(await wish(guest, null)).state;
+  assert.deepEqual(cleared.members.map((member) => member.preferredColor), [6, undefined, 7]);
+  assert.equal(confirmed(await wish(guest, null)).state.lobby.revision, cleared.lobby.revision);
+  const red = confirmed(await wish(guest, 0)).state;
+  assert.equal(red.members[1].preferredColor, 0);
+  confirmed(await wish(guest, 6));
+
+  const started = confirmed(await command(host.session, "start")).state;
+  const colors = new Map(started.game.players.map((player) => [player.id, player.color]));
+  assert.equal(started.game.phase, "map_vote");
+  assert.equal(colors.get(ids[2]), 7);
+  assert.equal([colors.get(ids[0]), colors.get(ids[1])].filter((color) => color === 6).length, 1);
+  assert.equal(new Set(colors.values()).size, 3);
+  assert.equal((await wish(guest, null)).status, 409);
+  assert.deepEqual(confirmed(await get(guest.session)).game.players.map(({ id, color }) => [id, color]), [...colors]);
+});
+
 test("automatic lobbies follow the current roster and keep up to eight places open", async () => {
   const wlan = "203.0.113.56";
   const host = await create("Automatische Größe", 12, wlan);

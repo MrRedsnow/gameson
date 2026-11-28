@@ -18,7 +18,7 @@ import { MapVoteActions } from "./map-vote";
 import { TradePanel } from "./trade-panel";
 import { useIslandFullscreen } from "./use-island-fullscreen";
 import { useFullscreenMenu, type FullscreenMenu } from "./use-fullscreen-menu";
-import { COSTS, MAX_TARGET_POINTS, MIN_TARGET_POINTS, PLAYER_COLORS, RESOURCES, RESOURCE_INFO, canAfford, isTradeRecipient, legalCities, legalRoads, legalSettlements, mapVoteProgress, resourceCount, victoryPoints, type CatanView, type Resources } from "@/lib/catan";
+import { COSTS, MAX_TARGET_POINTS, MIN_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, canAfford, isTradeRecipient, legalCities, legalRoads, legalSettlements, mapVoteProgress, resourceCount, victoryPoints, type CatanView, type Resources } from "@/lib/catan";
 import { buildPhaseUnavailable, buildUnavailable, missingResources, type BuildKind } from "@/lib/catan-ux";
 export { TradePanel } from "./trade-panel";
 
@@ -318,6 +318,12 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
           <div className="catan-status-points" role="status" aria-label={`Punktestand: Du hast ${points} von ${game.targetPoints} Siegpunkten`}><span>{points}<small> / {game.targetPoints}</small></span><span className="catan-status-metric-label">Punkte</span></div>
         </div>}
       </div>
+      {voting && !local && <ul className="catan-map-player-colors" aria-label="Spielerfarben">
+        {game.players.map((player) => <li key={player.id} style={{ "--player-color": PLAYER_COLORS[player.color] } as React.CSSProperties}>
+          <i className="catan-player-dot" aria-hidden="true" />
+          <span><strong>{player.name}</strong><span className="catan-player-color-name"> · {PLAYER_COLOR_NAMES[player.color]}</span></span>
+        </li>)}
+      </ul>}
     </div>
     <div className="catan-world">
     <div ref={setSeaTarget} className="catan-world-sea" aria-hidden="true" />

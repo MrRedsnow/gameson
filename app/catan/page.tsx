@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { CatanGameUI, CatanRules, TargetPoints } from "@/components/catan/game-ui";
 import { CatanDiceOverlay } from "@/components/catan/dice";
+import { LobbyPlayerColors } from "@/components/catan/lobby-player-colors";
 import { useBuildHandoff } from "@/components/catan/use-build-handoff";
 import { DEFAULT_TARGET_POINTS, PLAYER_COLORS, applyCatanAction, catanView, createCatanGame, localActorId, type CatanAction, type CatanGame } from "@/lib/catan";
 import { buildHandoffViewer } from "@/lib/catan-build-handoff";
@@ -227,7 +228,7 @@ export default function CatanPage() {
       <LobbyToolbar onInvite={() => setInviteOpen(true)} onSettings={isHost ? () => setSettingsOpen(true) : undefined} busy={busy} />
       <section className="catan-panel">
         <div className="catan-section-heading"><h2><Users />Mitspielende</h2><span aria-live="polite">{memberCount} von {capacity} Plätzen</span></div>
-        <ul className="catan-lobby-players">{state.members.map((p, i) => <li key={p.id}><span style={{ background: PLAYER_COLORS[i] }}>{p.name.slice(0, 1)}</span><div><strong>{p.name}{p.id === state.me.id ? " (du)" : ""}</strong>{p.id === state.lobby.hostPlayerId && <small>Spielleitung</small>}</div>{isHost && p.id !== state.me.id && <Button variant="ghost" size="icon" disabled={busy} onClick={() => void post("remove", { playerId: p.id })} aria-label={`${p.name} aus der Lobby entfernen`}><X /></Button>}</li>)}</ul>
+        <LobbyPlayerColors members={state.members} playerId={state.me.id} hostId={state.lobby.hostPlayerId} busy={busy} onColorChange={(preferredColor) => void post("color", { preferredColor })} onRemove={isHost ? (playerId) => void post("remove", { playerId }) : undefined} />
         <div className="catan-target"><div><strong>Eure Spielregeln</strong><p aria-live="polite">{tierLabel(playerTier)} {playerMode === "auto" ? "· automatisch" : "· manuell gewählt"}</p><p>Siegpunktziel {state.lobby.targetPoints} · {state.lobby.discoverable ? "in der Nähe sichtbar" : "nicht in der Nähe sichtbar"}</p></div></div>
         {isHost ? <Button className="catan-primary" disabled={busy || missingPlayers > 0 || memberCount > max} onClick={() => void post("start")}><Flag />{missingPlayers > 0 ? waitingFor : "Partie starten"}</Button> : <p className="catan-muted" aria-live="polite">{missingPlayers > 0 ? `${waitingFor}.` : "Die Spielleitung kann die Partie starten."}</p>}
       </section><LobbyLeaveButton busy={busy} onClick={() => setLeaveOpen(true)} /><CatanRules />

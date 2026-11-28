@@ -26,7 +26,7 @@ test("smoke starts on the real atlas chimney after each BuildingPiece transform,
   for (const [building, mouth] of [["settlement", { x: [.36, .42], y: [.18, .25] }], ["city", { x: [.445, .49], y: [.055, .11] }]]) {
     const game = makeGame(building); const vertex = game.board.vertices[0];
     const scene = createAmbientScene("smoke", game, bounds, () => 0); assert.ok(scene);
-    for (let colorIndex = 0; colorIndex < 4; colorIndex++) {
+    for (let colorIndex = 0; colorIndex < 8; colorIndex++) {
       const html = renderToStaticMarkup(React.createElement(BuildingPiece, { id: "art", building, colorIndex, x: vertex.x, y: vertex.y }));
       const crop = html.match(/<svg x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/).slice(1).map(Number);
       const structureY = Number(html.match(/transform="translate\(0 ([^)]+)\)"/)[1]);

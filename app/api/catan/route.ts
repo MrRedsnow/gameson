@@ -1,6 +1,6 @@
 import { ensureSchema, getD1 } from "../../../db";
-import { applyCatanAction, createCatanGame, DEFAULT_TARGET_POINTS, randomIndex, validateTargetPoints, type CatanAction } from "../../../lib/catan";
-import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyView as view, catanTokenDigest as digest, readCatanLobby, type CatanLobby as Lobby } from "../../../lib/catan-lobby-server";
+import { applyCatanAction, createCatanGame, DEFAULT_TARGET_POINTS, isCatanPlayerColor, randomIndex, validateTargetPoints, type CatanAction } from "../../../lib/catan";
+import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyView as view, catanTokenDigest as digest, readCatanLobby, type CatanLobby as Lobby, type CatanLobbyMember } from "../../../lib/catan-lobby-server";
 import { publishCatanLobby } from "../../../lib/catan-live-server";
 import { CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS, catanLobbyPlayerLimits, isCatanPlayerMode } from "../../../lib/catan-player-count";
 
@@ -24,6 +24,28 @@ async function save(lobby: Lobby, previousRevision: number) {
   const result = await getD1().prepare("UPDATE catan_lobbies SET host_player_id = ?, target_points = ?, members = ?, game = ?, discoverable = ?, player_mode = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?")
     .bind(lobby.host_player_id, lobby.target_points, lobby.members, lobby.game, lobby.discoverable, modeOf(lobby), Date.now(), lobby.id, previousRevision).run();
   return result.meta.changes === 1;
+}
+async function saveColorPreference(lobby: Lobby, me: CatanLobbyMember, preferredColor: number | undefined) {
+  // Updating one member's wish can be retried against the latest waiting lobby.
+  for (let attempt = 0; attempt < CATAN_MAX_PLAYERS; attempt++) {
+    const seats = members(lobby);
+    const member = seats.find((seat) => seat.id === me.id && seat.tokenHash === me.tokenHash);
+    if (!member) return fail("Du bist nicht in dieser Lobby angemeldet.", 401);
+    if (lobby.game) return fail("Die Partie hat begonnen. Die Spielerfarben stehen fest.", 409);
+    if (member.preferredColor === preferredColor) return reply({ state: view(lobby, member) });
+
+    member.preferredColor = preferredColor;
+    lobby.members = JSON.stringify(seats);
+    if (await save(lobby, lobby.revision)) {
+      lobby.revision++;
+      await publishCatanLobby(lobby);
+      return reply({ state: view(lobby, member) });
+    }
+    const latest = await readLobby(lobby.id);
+    if (!latest) return fail("Diese Lobby gibt es nicht mehr.", 404);
+    lobby = latest;
+  }
+  return fail("Die Lobby wurde gerade geändert. Bitte wähle deine Wunschfarbe erneut.", 409);
 }
 async function rateLimit(request: Request, action: string) {
   const ip = request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0] ?? "local";
@@ -125,6 +147,11 @@ export async function POST(request: Request) {
     }
     const lobby = await readLobby(clean(body.lobbyId, 40)); if (!lobby) return fail("Diese Lobby gibt es nicht mehr.", 404);
     const me = await authenticate(request, lobby); if (!me) return fail("Du bist nicht in dieser Lobby angemeldet.", 401);
+    if (action === "color") {
+      const color = body.preferredColor;
+      if (color !== null && !isCatanPlayerColor(color)) return fail("Wähle eine gültige Wunschfarbe.");
+      return await saveColorPreference(lobby, me, color ?? undefined);
+    }
     if (body.revision !== lobby.revision) return fail("Der Spielstand hat sich geändert. Er wurde neu geladen; bitte wähle deinen Zug erneut.", 409);
     const isHost = me.id === lobby.host_player_id; const game = gameOf(lobby);
     if (["settings", "start", "reset", "remove"].includes(String(action)) && !isHost) return fail("Das kann nur die Spielleitung tun.", 403);
@@ -147,7 +174,10 @@ export async function POST(request: Request) {
       const seats = members(lobby);
       const { tier, minPlayers, maxPlayers } = catanLobbyPlayerLimits(modeOf(lobby), seats.length);
       if (seats.length < minPlayers || seats.length > maxPlayers) return fail(`Diese Größenstufe ist für ${minPlayers} bis ${maxPlayers} Personen.`);
-      try { lobby.game = JSON.stringify(createCatanGame(seats, lobby.target_points, randomIndex, lobby.host_player_id, tier)); } catch (e) { return fail((e as Error).message); }
+      try {
+        const colorPreferences = new Map(seats.map((seat) => [seat.id, seat.preferredColor]));
+        lobby.game = JSON.stringify(createCatanGame(seats, lobby.target_points, randomIndex, lobby.host_player_id, tier, colorPreferences));
+      } catch (e) { return fail((e as Error).message); }
     } else if (action === "move") {
       if (!game) return fail("Startet zuerst eine Partie.");
       try {

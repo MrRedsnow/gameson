@@ -1,8 +1,8 @@
 import { catanView, type CatanGame } from "./catan";
-import type { CatanLobbyState } from "./catan-live";
+import type { CatanLobbyPlayer, CatanLobbyState } from "./catan-live";
 import { CATAN_DEFAULT_PLAYER_TIER, catanLobbyPlayerLimits, isCatanPlayerMode, type CatanPlayerMode } from "./catan-player-count";
 
-export type CatanLobbyMember = { id: string; name: string; tokenHash: string };
+export type CatanLobbyMember = CatanLobbyPlayer & { tokenHash: string };
 export type CatanLobby = {
   id: string; name: string; normalized_name: string; host_player_id: string; target_points: number;
   members: string; game: string | null; discoverable: number; network_hash: string;
@@ -40,7 +40,7 @@ export function catanLobbyView(lobby: CatanLobby, me: CatanLobbyMember): CatanLo
   const { tier: playerTier, capacity } = catanLobbyPlayerLimits(playerMode, members.length);
   return {
     lobby: { id: lobby.id, name: lobby.name, hostPlayerId: lobby.host_player_id, targetPoints: lobby.target_points, discoverable: Boolean(lobby.discoverable), revision: lobby.revision, playerMode, playerTier, capacity },
-    members: members.map(({ id, name }) => ({ id, name })),
+    members: members.map(({ id, name, preferredColor }) => ({ id, name, preferredColor })),
     me: { id: me.id, name: me.name },
     game: game ? catanView(game, me.id) : null,
   };

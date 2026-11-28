@@ -18,7 +18,7 @@ after(() => rm(output, { force: true }));
 const { CatanBoard, coastlinePath, createBoard, createCatanGame, catanView } = createRequire(import.meta.url)(output);
 const seats = ["Robin", "Mara", "Lea", "Dana"].map((name, index) => ({ id: String(index), name }));
 const game = createCatanGame(seats, 12, () => 0);
-const render = (state = game) => renderToStaticMarkup(createElement(CatanBoard, { game: catanView(state, "0"), mode: null, choices: [], selected: null, onSelect() {}, disabled: false }));
+const render = (state = game, props = {}) => renderToStaticMarkup(createElement(CatanBoard, { game: catanView(state, "0"), mode: null, choices: [], selected: null, onSelect() {}, disabled: false, ...props }));
 const edgeKey = (a, b) => [a, b].sort().join("|");
 
 test("the closed coastline follows every exposed edge exactly once without artificial diagonals", () => {
@@ -84,4 +84,39 @@ test("the largest island defines and uses a road paint for all eight player colo
   const usedPaints = [...html.matchAll(/stroke="url\(#([^)]+-road-\d)\)"/g)].map((match) => match[1]);
   assert.equal(new Set(paints).size, 8);
   assert.deepEqual(new Set(usedPaints), new Set(paints));
+});
+
+test("settlements and cities use a valid atlas crop in all eight player colors", () => {
+  const allSeats = Array.from({ length: 8 }, (_, index) => ({ id: String(index), name: `Person ${index}` }));
+  const large = createCatanGame(allSeats, 12, () => 0, "0", "7-8");
+  for (const player of large.players) {
+    Object.assign(large.board.vertices[player.color * 2], { owner: player.id, building: "settlement" });
+    Object.assign(large.board.vertices[player.color * 2 + 1], { owner: player.id, building: "city" });
+  }
+  const html = render(large);
+  const pieces = [...html.matchAll(/data-catan-building="(\d+)"[^>]*>[\s\S]*?class="catan-building-structure"([^>]*)>[\s\S]*?viewBox="([^"]+)"/g)];
+  assert.equal(pieces.length, 16);
+  for (const [, vertex, attributes, crop] of pieces) {
+    const color = Math.floor(Number(vertex) / 2);
+    const row = Number(vertex) % 2 * 100;
+    assert.equal(crop, `${(color < 4 ? color : 1) * 100} ${row} 100 100`);
+    const tint = attributes.match(/filter="url\(#([^)]*)\)"/)?.[1];
+    if (color < 4) assert.equal(tint, undefined);
+    else {
+      assert.match(tint, new RegExp(`-roof-${color}$`));
+      assert.ok(html.includes(`id="${tint}"`), `Roof tint ${color} is defined on the board.`);
+    }
+  }
+});
+
+test("a pink player in a small lobby has a visible settlement and city preview crop", () => {
+  const small = structuredClone(game);
+  small.players.find((player) => player.id === "0").color = 7;
+  for (const [mode, row] of [["settlement", 0], ["city", 100]]) {
+    const html = render(small, { mode, choices: [0], selected: 0 });
+    const preview = html.match(/data-catan-building-preview="0">[\s\S]*?viewBox="([^"]+)"/)?.[0];
+    assert.ok(preview);
+    assert.match(preview, /filter="url\(#[^)]+-roof-7\)"/);
+    assert.ok(preview.includes(`viewBox="100 ${row} 100 100"`));
+  }
 });

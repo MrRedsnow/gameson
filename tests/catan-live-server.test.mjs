@@ -149,6 +149,20 @@ test("lobby size changes reach connected guests and survive a reconnect", async 
   assert.deepEqual((await reconnect.next((message) => message.type === "hello")).state, manual);
 });
 
+test("color wishes and their removal reach the other players live", async () => {
+  const host = await create("Live-Wunschfarben");
+  const guest = await join(host.session, "Ben");
+  const watcher = await connect(host.session);
+  await watcher.next((message) => message.type === "hello");
+  for (const preferredColor of [7, null]) {
+    const response = await command(guest.session, "color", { preferredColor });
+    assert.equal(response.status, 200);
+    const revision = response.body.state.lobby.revision;
+    const { state } = await watcher.next((message) => message.type === "state" && message.state.lobby.revision === revision);
+    assert.equal(state.members.find((member) => member.id === guest.state.me.id).preferredColor, preferredColor ?? undefined);
+  }
+});
+
 test("duplicate and out-of-order publications never regress or repeat a viewer state", async () => {
   const a = await create("Live-Reihenfolge"); const b = await join(a.session, "Ben");
   const client = await connect(a.session); await client.next((message) => message.type === "hello");

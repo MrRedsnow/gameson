@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { Board, Resource } from "@/lib/catan";
+import { PLAYER_COLORS, type Board, type Resource } from "@/lib/catan";
 import { HARBOR_BOAT_SIZE, harborMooringPath, type HarborLayout } from "@/lib/catan-harbor";
 import { robberMarkerOffset } from "@/lib/catan-presentation";
 import { NumberBackdropDefinitions } from "./number-backdrop";
@@ -10,13 +10,35 @@ const TERRAIN_CELLS: Record<Resource | "desert", readonly [number, number]> = {
 };
 const TERRAIN_FALLBACKS = { wood: "#3d5431", wool: "#78904e", grain: "#c6a264", brick: "#a57957", ore: "#788384", desert: "#ceae79" };
 
+const BUILDING_ATLAS_COLUMNS = 4;
+const BLUE_ROOF_COLUMN = 1;
+const CITY_SIZE = 56;
+const CITY_BASELINE = .81;
+const ROOF_TINTS = PLAYER_COLORS.slice(BUILDING_ATLAS_COLUMNS).map((color) => [1, 3, 5].map((offset) => {
+  // The green and blue channels carry the lighting of the original blue tiles.
+  const strength = parseInt(color.slice(offset, offset + 2), 16) / (255 * .68);
+  return `0 ${(.56 * strength).toFixed(4)} ${(.44 * strength).toFixed(4)} 0 0`;
+}).join(" "));
+
+function BuildingRoofTints({ id }: { id: string }) {
+  return ROOF_TINTS.map((tint, index) => <filter key={index} id={`${id}-roof-${index + BUILDING_ATLAS_COLUMNS}`} x={-CITY_SIZE / 2} y={-CITY_SIZE * CITY_BASELINE} width={CITY_SIZE} height={CITY_SIZE} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
+    {/* Blue in excess of red selects the roof while leaving the warm walls and foliage intact. */}
+    <feColorMatrix in="SourceGraphic" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -6 0 6 0 -.22" result="roofMask" />
+    <feColorMatrix in="SourceGraphic" values={`${tint}  0 0 0 1 0`} result="tint" />
+    <feComposite in="tint" in2="roofMask" operator="in" result="tintedRoof" />
+    <feComposite in="SourceGraphic" in2="roofMask" operator="out" result="rest" />
+    <feComposite in="tintedRoof" in2="rest" operator="arithmetic" k2="1" k3="1" />
+  </filter>);
+}
+
 // Six scenes share one image request. Nested view boxes select the atlas cells;
 // the board's hexagonal clip paths trim them without stretching the terrain.
 export function LandscapeDefinitions({ id, cleanPasture = false }: { id: string; cleanPasture?: boolean }) {
   return <>
     <NumberBackdropDefinitions id={id} cleanPasture={cleanPasture} cells={TERRAIN_CELLS} />
     <image id={`${id}-terrain-atlas`} href="/catan/terrain-atlas-v4.jpg" width="324" height="216" preserveAspectRatio="none" />
-    <image id={`${id}-buildings-atlas`} href="/catan/buildings-v4.png" width="400" height="200" preserveAspectRatio="none" />
+    <image id={`${id}-buildings-atlas`} href="/catan/buildings-v4.png" width={BUILDING_ATLAS_COLUMNS * 100} height="200" preserveAspectRatio="none" />
+    <BuildingRoofTints id={id} />
     <image id={`${id}-harbor-atlas`} href="/catan/harbor-atlas-v3.png" width="200" height="100" preserveAspectRatio="none" />
     <clipPath id={`${id}-boat-sprite-clip`} clipPathUnits="userSpaceOnUse"><rect x={-HARBOR_BOAT_SIZE / 2} y={-HARBOR_BOAT_SIZE / 2} width={HARBOR_BOAT_SIZE} height={HARBOR_BOAT_SIZE} /></clipPath>
     <image id={`${id}-robber`} href="/catan/robber-v2.png" width="40" height="40" />
@@ -79,13 +101,15 @@ export function HarborIllustration({ id, layout, phase = 0 }: { id: string; layo
 
 export function BuildingPiece({ id, building, colorIndex, x, y }: { id: string; building: "settlement" | "city"; colorIndex: number; x: number; y: number }) {
   const city = building === "city";
-  const size = city ? 56 : 44;
+  const size = city ? CITY_SIZE : 44;
+  const tinted = colorIndex >= BUILDING_ATLAS_COLUMNS;
+  const column = tinted ? BLUE_ROOF_COLUMN : colorIndex;
   // The two atlas rows have different transparent margins below the buildings.
-  const baseline = city ? .81 : .88;
+  const baseline = city ? CITY_BASELINE : .88;
   return <g className="catan-building-piece" data-building={building} transform={`translate(${x} ${y})`} aria-hidden="true">
     <ellipse cy="9" rx={city ? 24 : 16} ry="4" fill="#142725" opacity=".3" />
-    <g transform="translate(0 11)"><g className="catan-building-structure">
-      <svg x={-size / 2} y={-size * baseline} width={size} height={size} viewBox={`${colorIndex * 100} ${city ? 100 : 0} 100 100`} overflow="hidden">
+    <g transform="translate(0 11)"><g className="catan-building-structure" filter={tinted ? `url(#${id}-roof-${colorIndex})` : undefined}>
+      <svg x={-size / 2} y={-size * baseline} width={size} height={size} viewBox={`${column * 100} ${city ? 100 : 0} 100 100`} overflow="hidden">
         <use href={`#${id}-buildings-atlas`} />
       </svg>
     </g></g>
