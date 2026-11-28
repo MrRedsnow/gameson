@@ -30,8 +30,8 @@ const BUILDING_WALLS = {
     "M79 54 95 45 96 56 93 58 92 62 86 65 83 69 79 70Z",
   ],
 };
-// Lift the plaster's midtones while retaining dark window recesses and the brightest highlights.
-const WALL_LIGHTNESS = "0 .125 .265 .433 .585 .715 .824 .917 1";
+// Lift the plaster's midtones so façades read at island scale while retaining the dark recesses and painted highlights.
+const WALL_LIGHTNESS = "0 .125 .274 .46 .628 .761 .866 .943 1";
 const ROOF_TINTS = PLAYER_COLORS.slice(BUILDING_ATLAS_COLUMNS).map((color) => [1, 3, 5].map((offset) => {
   // The green and blue channels carry the lighting of the original blue tiles.
   const strength = parseInt(color.slice(offset, offset + 2), 16) / (255 * .68);
