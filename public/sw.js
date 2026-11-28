@@ -1,8 +1,8 @@
-const CACHE = "gameson-shell-v33";
+const CACHE = "gameson-shell-v34";
 const SHELL = [
   "/", "/imposter", "/werwolf", "/catan", "/stadt-land-fluss", "/hive", "/core-ball", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png",
   "/catan/terrain-atlas-v4.jpg", "/catan/sea-v4.jpg", "/catan/buildings-v4.png", "/catan/harbor-atlas-v3.png", "/catan/robber-v2.png",
-  "/catan/terrain-atlas-winter-v1.jpg", "/catan/pasture-winter-v1.jpg",
+  "/catan/terrain-atlas-winter-v1.jpg", "/catan/pasture-winter-v1.jpg", "/catan/sea-ice-v1.jpg",
   "/catan/ambient-atlas-v1.png", "/catan/pasture-v2.png",
   "/catan/boats-directions-v1.png", "/catan/wildlife-atlas-v1.png",
   "/catan/field-forest-wildlife-v1.png",

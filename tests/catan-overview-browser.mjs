@@ -15,6 +15,15 @@ const centerMap = (page) => page.getByRole("button", { name: "Ganze Insel anzeig
 const winterSwitch = (page) => overview(page).getByRole("checkbox", { name: "Wintermodus", exact: true });
 const winterPlay = (page) => page.locator('.catan-play[data-catan-theme="winter"]');
 const terrainAtlas = (page) => page.locator('.catan-board image[id$="-terrain-atlas"]');
+const frozenSeaImage = "sea-ice-v1.jpg";
+const seaBackdrop = (page) => page.locator(".catan-world-sea");
+async function assertFrozenSea(page) {
+  const sea = seaBackdrop(page);
+  await expect(sea).toBeVisible();
+  await expect(sea).toHaveAttribute("data-catan-frozen", "true");
+  await expect(sea).toHaveCSS("background-image", /\/sea-ice-v1\.jpg/);
+  await expect(sea).toHaveCSS("pointer-events", "none");
+}
 async function qa(page, change) {
   const controls = page.locator(".qa-controls");
   if (!await controls.evaluate((element) => element.open)) await controls.locator("summary").click();
@@ -177,6 +186,7 @@ async function winterAppearance(page, width, height) {
   const board = page.locator(".catan-board");
   const snow = page.locator(".catan-winter-snow");
   const roofSnow = board.locator('[data-catan-building] [data-catan-roof-snow]');
+  const harborLabels = board.locator(".catan-harbor-label text");
   const closeMenu = panel.getByRole("button", { name: "Menü schließen", exact: true });
   const paint = () => page.locator('.catan-status-bar, .catan-nav, [data-catan-menu-panel="uebersicht"]').evaluateAll((elements) => elements.map((element) => {
     const { backgroundColor, backgroundImage, color } = getComputedStyle(element);
@@ -186,8 +196,15 @@ async function winterAppearance(page, width, height) {
   await expect(winterSwitch(page)).not.toBeChecked();
   await expect(winterPlay(page)).toHaveCount(0);
   await expect(terrainAtlas(page)).toHaveAttribute("href", "/catan/terrain-atlas-v4.jpg");
-  await winterSwitch(page).check();
+  await expect(seaBackdrop(page)).toHaveCSS("background-image", /\/sea-v4\.jpg/);
+  const openWaterHarbors = await harborLabels.allTextContents();
+  assert.ok(openWaterHarbors.length > 0, "The fixture includes harbor trade rates.");
+  await Promise.all([
+    page.waitForResponse((response) => response.ok() && response.url().endsWith(`/${frozenSeaImage}`)),
+    winterSwitch(page).check(),
+  ]);
   await expect(winterPlay(page)).toHaveCount(1);
+  await assertFrozenSea(page);
   await expect(terrainAtlas(page)).toHaveAttribute("href", "/catan/terrain-atlas-winter-v1.jpg");
   await expect(board.locator('image[id$="-pasture"]')).toHaveAttribute("href", "/catan/pasture-winter-v1.jpg");
   const winterPaint = await paint();
@@ -197,6 +214,8 @@ async function winterAppearance(page, width, height) {
   assert.ok(await roofSnow.count() > 0, "Confirmed buildings have snow on their roofs.");
   await expect(snow).toBeHidden();
   await closeMenu.click();
+  assert.deepEqual(await harborLabels.allTextContents(), openWaterHarbors, "Harbors retain their trade rates when the sea freezes.");
+  await expect(harborLabels.first()).toBeVisible();
   await expect(snow).toBeVisible();
   await expect(snow).toHaveCSS("pointer-events", "none");
   await page.screenshot({ path: `${output}winter-${width}x${height}.png` });
@@ -214,6 +233,7 @@ async function winterAppearance(page, width, height) {
   await expect(winterSwitch(page)).toBeInViewport({ ratio: 1 });
   await closeMenu.click();
   await expect(winterPlay(page)).toHaveClass(/is-board-expanded/);
+  await assertFrozenSea(page);
   await expect(snow).toBeVisible();
   await expect(page.locator(".catan-hand-strip")).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: `${output}winter-${width}x${height}-expanded-text200.png` });
@@ -226,8 +246,20 @@ async function winterInteractions(page) {
   const viewport = page.locator(".catan-board-viewport");
   const closeMenu = panel.getByRole("button", { name: "Menü schließen", exact: true });
   const smoke = board.locator('[data-ambient-kind="smoke"]');
+  const waterScenery = board.locator(':is([data-atmosphere-kind="surf"], [data-ambient-kind="dolphin"], [data-ambient-kind="sailboat"], [data-ambient-kind="pirate_ship"], [data-ambient-kind="leviathan"], [data-ambient-kind="sea_serpent"]):visible');
   await qa(page, () => page.getByLabel("Text 200%", { exact: true }).uncheck());
   await page.getByRole("button", { name: "Vollbild der Insel schließen", exact: true }).click();
+  await assertFrozenSea(page);
+  await expect(board).toHaveAttribute("data-catan-water-enabled", "false");
+  await expect(page.locator(".catan-sea-surface")).toHaveCSS("opacity", "0");
+  await expect(waterScenery).toHaveCount(0);
+  const harborBoats = board.locator(".catan-harbor .catan-ambient-boat");
+  await expect(harborBoats.first()).toBeVisible();
+  const harborScenery = board.locator(".catan-harbor :is(.catan-ambient-boat,.catan-harbor-mooring)");
+  await expect.poll(() => harborScenery.evaluateAll((elements) => elements.every((element) =>
+    element.getAnimations().every((animation) => animation.playState !== "running"),
+  ))).toBe(true);
+  const frozenDraws = await page.evaluate(() => window.qaWaterDraws);
   await expect(snow).toBeVisible();
   const point = await viewport.evaluate((element) => {
     const box = element.getBoundingClientRect();
@@ -248,29 +280,31 @@ async function winterInteractions(page) {
   const camera = await board.getAttribute("viewBox");
   const sequence = await winterPlay(page).getAttribute("data-catan-sequence");
   assert.ok(camera && sequence);
+  await page.waitForTimeout(250);
+  assert.equal(await page.evaluate(() => window.qaWaterDraws), frozenDraws, "Frozen water performs no canvas draws during camera movement or idle.");
+  assert.equal(await page.evaluate(() => localStorage.getItem("catan-water-enabled")), "true", "The ice leaves the preferred water animation setting in storage.");
 
-  const sea = page.locator(".catan-world-sea");
-  const winterSea = await sea.evaluate((element) => getComputedStyle(element).filter);
-  assert.notEqual(winterSea, "none");
   await batterySaver(page).click();
   await expect(batterySaver(page)).toHaveAttribute("aria-pressed", "true");
   await expect(snow).toBeHidden();
   await expect(smoke).toHaveCount(0);
-  await expect(sea).toHaveCSS("filter", winterSea);
+  await assertFrozenSea(page);
   await expect(terrainAtlas(page)).toHaveAttribute("href", "/catan/terrain-atlas-winter-v1.jpg");
   await batterySaver(page).click();
   await expect(snow).toBeVisible();
   await openOverview(page);
   const livingIsland = panel.getByRole("checkbox", { name: "Lebendige Insel", exact: true });
   await livingIsland.uncheck();
+  await expect(panel.getByRole("checkbox", { name: "Bewegtes Wasser", exact: true })).toBeChecked();
   await closeMenu.click();
-  await expect(board).toHaveAttribute("data-catan-water-enabled", "true");
+  await assertFrozenSea(page);
   await expect(snow).toBeHidden();
   await openOverview(page);
   await livingIsland.check();
   await closeMenu.click();
   await expect(snow).toBeVisible();
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await assertFrozenSea(page);
   await expect(snow).toBeHidden();
   await expect(smoke).toHaveCount(0);
   await expect(board.locator("[data-catan-roof-snow]").first()).toBeVisible();
@@ -287,18 +321,24 @@ async function winterInteractions(page) {
     });
     await expect(winterPlay(secondTab)).toHaveClass(/is-map-vote/);
     await expect(terrainAtlas(secondTab)).toHaveAttribute("href", "/catan/terrain-atlas-winter-v1.jpg");
+    await assertFrozenSea(secondTab);
     await openOverview(secondTab);
     await expect(winterSwitch(secondTab)).toBeChecked();
     await winterSwitch(secondTab).uncheck();
     await expect(winterPlay(page)).toHaveCount(0);
     await expect(terrainAtlas(page)).toHaveAttribute("href", "/catan/terrain-atlas-v4.jpg");
     await expect(board.locator("[data-catan-roof-snow]")).toHaveCount(0);
+    await expect(seaBackdrop(page)).toHaveCSS("background-image", /\/sea-v4\.jpg/);
+    await page.bringToFront();
+    await expect.poll(() => page.evaluate(() => window.qaWaterDraws)).toBeGreaterThan(frozenDraws);
     await winterSwitch(secondTab).check();
     await expect(winterPlay(page)).toHaveAttribute("data-catan-sequence", sequence);
+    await assertFrozenSea(page);
   } finally { await secondTab.close(); }
   await expect(board).toHaveAttribute("viewBox", camera);
   await page.reload();
   await expect(winterPlay(page)).toHaveCount(1);
+  await assertFrozenSea(page);
   await openOverview(page);
   await expect(winterSwitch(page)).toBeChecked();
   await expect(panel.getByRole("checkbox", { name: "Lebendige Insel", exact: true })).toBeChecked();
@@ -335,6 +375,8 @@ async function winterArtworkFallback(page, missingAsset, expectedTerrain) {
   ]);
   await expect(winterPlay(page)).toHaveCount(1);
   await expect(terrainAtlas(page)).toHaveAttribute("href", expectedTerrain);
+  await assertFrozenSea(page);
+  if (missingAsset === frozenSeaImage) await expect(seaBackdrop(page)).toHaveCSS("background-color", "rgb(101, 127, 149)");
 }
 
 try {
@@ -384,11 +426,15 @@ try {
   await openOverview(landscape);
   await winterAppearance(landscape, 568, 320);
   await landscape.close();
-  for (const [missing, terrain] of [["terrain-atlas-winter-v1.jpg", "terrain-atlas-v4.jpg"], ["pasture-winter-v1.jpg", "terrain-atlas-winter-v1.jpg"]]) {
+  for (const [missing, terrain] of [
+    ["terrain-atlas-winter-v1.jpg", "terrain-atlas-v4.jpg"],
+    ["pasture-winter-v1.jpg", "terrain-atlas-winter-v1.jpg"],
+    [frozenSeaImage, "terrain-atlas-winter-v1.jpg"],
+  ]) {
     const fallback = await browser.newPage();
     await winterArtworkFallback(fallback, missing, `/catan/${terrain}`);
     await fallback.close();
   }
   assert.deepEqual(errors, [], "Overview changes cause no browser runtime errors.");
-  console.log("Catan overview passed: aligned stats, reachable settings, persistent motion and winter preferences, winter artwork, and map controls.");
+  console.log("Catan overview passed: aligned stats, reachable settings, persistent motion and winter preferences, winter artwork, frozen sea, and map controls.");
 } finally { await browser.close(); }

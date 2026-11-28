@@ -339,7 +339,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
       </ul>}
     </div>
     <div className="catan-world">
-    <div ref={setSeaTarget} className="catan-world-sea" aria-hidden="true" />
+    <div ref={setSeaTarget} className="catan-world-sea" data-catan-frozen={winter.enabled || undefined} aria-hidden="true" />
     {(!voting || expanded) && <CatanResourceHand game={game} animationBaseline={animationBaseline} />}
     {!voting && <CatanEventNotice game={game} animationBaseline={animationBaseline} />}
 

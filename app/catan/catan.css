@@ -1341,7 +1341,10 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
   .catan-play[data-catan-theme=winter] :is(.catan-world,.is-game-menu) { --catan-glass-background:var(--catan-glass-tint); }
 }
-.catan-play[data-catan-theme=winter] .catan-world-sea { filter:hue-rotate(16deg) saturate(.72) brightness(1.08); }
+:is(.catan-world-sea,.catan-board-viewport)[data-catan-frozen=true] {
+  background-color:#657f95;
+  background-image:url("/catan/sea-ice-v1.jpg");
+}
 .catan-play[data-catan-theme=winter] [data-catan-coast=shallows] { stroke:#b9dcef; stroke-opacity:.38; }
 .catan-play[data-catan-theme=winter] [data-catan-coast=sand] { stroke:#e9f6ff; stroke-opacity:.84; }
 .catan-play[data-catan-theme=winter] .catan-hex-seam-shadow { stroke:#263e50; }

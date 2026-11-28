@@ -594,7 +594,7 @@ export function ambientSceneValid(scene: AmbientScene, game: AmbientGame, cleanP
   }
   return true;
 }
-function isSeaActor(kind: AmbientKind) {
+export function isAmbientSeaActor(kind: AmbientKind) {
   return kind === "sailboat" || kind === "pirate_ship" || kind === "dolphin" || isAmbientSeaCreatureKind(kind);
 }
 
@@ -627,7 +627,14 @@ export class AmbientSchedule {
     const winterEnabled = state.winterEnabled === true;
     if (this.winterEnabled !== winterEnabled) {
       this.winterEnabled = winterEnabled;
-      if (this.available) this.deadlines.set("smoke", now + this.delay("smoke", true));
+      if (this.available) {
+        this.deadlines.set("smoke", now + this.delay("smoke", true));
+        if (winterEnabled) this.prune((scene) => !isAmbientSeaActor(scene.kind));
+        // Give sea scenes a fresh arrival interval when the ice thaws.
+        else for (const kind of this.deadlines.keys()) {
+          if (isAmbientSeaActor(kind)) this.deadlines.set(kind, now + this.delay(kind, true));
+        }
+      }
     }
     if (!this.available) { this.available = true; this.reset(now); }
     this.scenes = this.scenes.filter((scene) => scene.startedAt + scene.duration > now);
@@ -637,7 +644,7 @@ export class AmbientSchedule {
     // An action pauses spawning, without destroying the order of waiting kinds.
     // Hidden/disabled views above still discard the queue completely.
     if (state.blocked) return [...this.scenes];
-    const due = [...this.deadlines].filter(([, deadline]) => deadline <= now).sort((a, b) => a[1] - b[1]);
+    const due = [...this.deadlines].filter(([kind, deadline]) => deadline <= now && !(winterEnabled && isAmbientSeaActor(kind))).sort((a, b) => a[1] - b[1]);
     for (const [kind] of due) {
       const running = this.scenes.find((scene) => scene.kind === kind);
       if (running) {
@@ -649,7 +656,7 @@ export class AmbientSchedule {
       // Keep a waiting scene's original deadline. Resetting every waiting kind
       // to the same time let birds repeatedly jump ahead of people and wildlife.
       if (!allowed) continue;
-      if (isSeaActor(kind) && this.scenes.some((scene) => isSeaActor(scene.kind))) continue;
+      if (isAmbientSeaActor(kind) && this.scenes.some((scene) => isAmbientSeaActor(scene.kind))) continue;
       const details = create(kind);
       if (!details) {
         this.deadlines.set(kind, now + 10_000);
@@ -668,7 +675,7 @@ export class AmbientSchedule {
   }
   /** Render fixtures may request one immediate scene; production has no trigger UI. */
   preview(kind: AmbientKind, now: number, state: AmbientScheduleState, create: (kind: AmbientKind) => ReturnType<typeof createAmbientScene>): AmbientScene[] {
-    if (this.disposed || !state.available || state.blocked) return [...this.scenes];
+    if (this.disposed || !state.available || state.blocked || (state.winterEnabled && isAmbientSeaActor(kind))) return [...this.scenes];
     const details = create(kind);
     if (!details) return [...this.scenes];
     this.scenes = [{ ...details, id: `ambient-preview-${++this.counter}`, kind, startedAt: now, duration: ambientSceneDuration(kind, details) }];

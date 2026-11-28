@@ -407,6 +407,31 @@ test("first birds arrive sooner than repeats and long visible scenes retain thei
   assert.equal(repeat.startedAt, 30_000, "The next flock follows a quiet interval after the long flight.");
 });
 
+test("freezing the sea clears active marine scenes and gives them a fresh deadline on thaw", () => {
+  const queue = new AmbientSchedule(() => 0);
+  const winter = { ...state, winterEnabled: true };
+  const attempts = [];
+  const create = (kind) => {
+    attempts.push(kind);
+    return kind === "gull" || kind === "dolphin" ? { point: { x: 0, y: 0 } } : null;
+  };
+  queue.tick(0, state, create);
+  const [gull, dolphin] = queue.tick(7000, state, create);
+  assert.equal(gull.kind, "gull");
+  assert.equal(dolphin.kind, "dolphin");
+  assert.deepEqual(queue.tick(7100, { ...winter, blocked: true }, create), [gull]);
+  assert.deepEqual(queue.preview("dolphin", 7200, winter, create), [gull]);
+  attempts.length = 0;
+  const frozen = queue.tick(100_000, winter, create);
+  assert.equal(frozen[0].kind, "gull");
+  assert.ok(!attempts.some((kind) => ["dolphin", "sailboat", "pirate_ship"].includes(kind) || isAmbientSeaCreatureKind(kind)));
+  assert.deepEqual(queue.tick(100_100, state, create), frozen);
+  assert.ok(!queue.tick(107_099, state, create).some((scene) => scene.kind === "dolphin"));
+  const resumed = queue.tick(107_100, state, create);
+  assert.equal(resumed.find((scene) => scene.kind === "gull").id, frozen[0].id);
+  assert.ok(resumed.some((scene) => scene.kind === "dolphin"));
+});
+
 test("running grazing and road scenes stop when a public board update invalidates their place", () => {
   const game = makeGame(); const sheep = { ...createAmbientScene("sheep", game, bounds, ambientRandom("moving")), kind: "sheep" };
   assert.equal(ambientSceneValid(sheep, game), true);

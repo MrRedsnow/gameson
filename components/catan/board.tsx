@@ -49,6 +49,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
 }) {
   const artId = `catan-${useId().replace(/:/g, "")}`;
   const batterySaver = !ambientEnabled && !waterEnabled;
+  const waterMotionEnabled = waterEnabled && !winterEnabled;
   const { svgRef, effectsRef } = useConstructionPlayback(game, islandVisible && !batterySaver, animationBaseline);
   const { boardEffectsRef, rollEffectsRef, effectsBusy } = useBoardEffects(svgRef, game, islandVisible, animationBaseline, !batterySaver);
   const [classicPastureReady, setClassicPastureReady] = useState(false);
@@ -226,7 +227,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     zoomBy(event.key === "+" ? BOARD_ZOOM_STEP : 1 / BOARD_ZOOM_STEP);
   };
   const navigationHintId = `${artId}-navigation-hint`;
-  const seaSurface = <CatanSeaBackground ref={seaRef} width={seaViewport.width} height={seaViewport.height} size={sea.size} x={sea.x} y={sea.y} active={islandVisible && seaViewport.measured} interacting={interactionActive} ambientEnabled={ambientEnabled} waterEnabled={waterEnabled} />;
+  const seaSurface = <CatanSeaBackground ref={seaRef} width={seaViewport.width} height={seaViewport.height} size={sea.size} x={sea.x} y={sea.y} active={islandVisible && seaViewport.measured} interacting={interactionActive} ambientEnabled={ambientEnabled} waterEnabled={waterMotionEnabled} />;
   // Only the controls move into the shared toolbar; the camera and map stay mounted.
   const controls = <div className="catan-board-controls">
     {onBatterySaverChange && <Button type="button" variant="outline" size="icon" className="catan-map-battery-saver" aria-label="Batteriesparmodus" aria-pressed={batterySaver} title={batterySaver ? "Batteriesparmodus ausschalten" : "Batteriesparmodus einschalten"} onClick={() => onBatterySaverChange(!batterySaver)}><BatteryLow aria-hidden="true" /></Button>}
@@ -242,12 +243,13 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
       aria-keyshortcuts="Plus -"
       onKeyDown={handleViewportKey}
       style={seaStyle}
+      data-catan-frozen={seaTarget === undefined && winterEnabled ? true : undefined}
       data-interacting={interactionActive}
       {...viewportProps}
       onClick={() => setInspect(null)}
     >
       {seaTarget ? createPortal(seaSurface, seaTarget) : seaTarget === undefined ? seaSurface : null}
-      <svg ref={svgRef} className="catan-board" viewBox={viewBox} style={{ "--catan-camera-scale": scale } as CSSProperties} role="group" aria-label="Insel mit Landschaften, Häfen, Straßen und Siedlungen" data-zoom={camera.zoom} data-catan-ambient-active={ambientEnabled && islandVisible && !interactionActive && !effectsBusy} data-catan-atmosphere-active={ambientEnabled && islandVisible} data-catan-water-enabled={waterEnabled}>
+      <svg ref={svgRef} className="catan-board" viewBox={viewBox} style={{ "--catan-camera-scale": scale } as CSSProperties} role="group" aria-label="Insel mit Landschaften, Häfen, Straßen und Siedlungen" data-zoom={camera.zoom} data-catan-ambient-active={ambientEnabled && islandVisible && !interactionActive && !effectsBusy} data-catan-atmosphere-active={ambientEnabled && islandVisible} data-catan-water-enabled={waterMotionEnabled} data-catan-frozen={winterEnabled || undefined}>
         <title>Catan – Spielbrett</title>
         <defs>
           <LandscapeDefinitions id={artId} cleanPasture={pastureReady} artwork={artwork} />

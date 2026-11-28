@@ -21,6 +21,7 @@ The current v4 terrain, sea and buildings and v2 clean pasture are built-in Imag
 | Clean pasture | [pasture-v2.png](../../public/catan/pasture-v2.png) | 1254 × 1254 | Sheep-free meadow matching the v4 pasture; independent sheep sprites are added on top. |
 | Winter terrain | [terrain-atlas-winter-v1.jpg](../../public/catan/terrain-atlas-winter-v1.jpg) | 1536 × 1024 | Snow and frost over the same six terrain cells. |
 | Winter clean pasture | [pasture-winter-v1.jpg](../../public/catan/pasture-winter-v1.jpg) | 1254 × 1254 | Snowy meadow for the independent sheep sprites. |
+| Winter sea ice | [sea-ice-v1.jpg](../../public/catan/sea-ice-v1.jpg) | 1254 × 1254 | Static frozen sea texture for the winter board. |
 
 Terrain and sea are encoded as JPEG at quality 85 with MozJPEG, retaining their source dimensions. Buildings and harbors retain PNG alpha for compositing over the board. The clean pasture is lossless RGB PNG. Earlier versions remain as edit references; the active versions alone are precached. Their combined compressed size is checked against the originals by the artwork regression tests.
 
@@ -49,6 +50,15 @@ Input image was the [v4 terrain atlas](../../public/catan/terrain-atlas-v4.jpg).
 Input image was the [v2 clean pasture](../../public/catan/pasture-v2.png).
 
 > Use case: lighting-weather. Image 1 is the edit target. Edit this original gouache game pasture texture into a square, edge-to-edge cold winter pasture under soft overcast daylight. Keep its existing high-overhead camera, meadow composition, low bushes, two rounded gray rocks in bottom left, relative detail scale, and painterly broad matte brushwork. Spread irregular patches of light ivory snow and blue-gray snow shadows across most of the meadow, leaving broken sage and muted olive grass corridors. Place small dustings on some shrubs and rocks, reduce most summer flowers to brown dormant stems and specks. Read as a flat grazed meadow with enough color and texture to support small standing sheep placed by the game's renderer. Output a clean full square ground texture. No sheep, animals, people, text, UI, frame, road, buildings, trees taller than the existing shrubs, large stones beyond the existing two, flakes, horizon, or border.
+
+</details>
+
+<details>
+<summary>Winter sea ice prompt</summary>
+
+Built-in ImageGen used the [winter terrain atlas](../../public/catan/terrain-atlas-winter-v1.jpg) as a style reference.
+
+> Use case: stylized-concept. Generate a new square environment texture for a hand-painted overhead board game: a solid flat frozen sea filled edge-to-edge with old blue ice. The attached terrain atlas is a STYLE REFERENCE ONLY for restrained matte gouache, simplified natural forms and soft winter light. Include no shapes or scenes from the reference. Paint the surface of consolidated freshwater-looking blue-gray sea ice from directly above. Several long thin angular, branching stress fractures cross the ice and intersect at irregular angles like a frozen lake viewed from directly overhead. Between them are broad flat muted slate-blue and desaturated glacier-blue plates with tiny trapped cloudy white bubbles, and a few flecks of white snow and blue frost dust around healed seams. The fine fractures should read clearly as rough white hairlines, with angular kinks, short branches and long smooth plate interiors. Use balanced mid-tone blue-gray with low visual contrast overall so the small game pieces and harbor labels remain clearly visible when layered over it. No directional grain or repeated diagonal pattern. Single opaque square asset, uniform top-down scale with no perspective or focal object. Entire image is flat solid ice, no open water of any kind, no waves or wave-shaped marks, ripples, foam, streaks, tide, shore, horizon, islands, mountainous or raised shapes, animals, paths, boats, bold black cracks, glitter, grids, letters, or UI.
 
 </details>
 

@@ -62,10 +62,12 @@ test("disabled water removes shoreline wave nodes and their paint work while ret
   assert.ok(spec.clouds.every((cloud) => layer.get(cloud.id).attributes.has("transform")), "Cloud movement remains independently enabled.");
   t.mock.method(React, "useState", (initial) => [Array.isArray(initial) ? [] : { clouds: true, sailboat: false, pirate_ship: false }, () => {}]);
   const props = { game: { id: "static-water", board: createBoard(() => 0), robberHex: -1 }, artId: "static-water", viewBox: "-420 -370 840 740", active: true, interacting: false, enabled: true };
-  const still = renderToStaticMarkup(React.createElement("svg", null, React.createElement(CatanAmbientIsland, { ...props, waterEnabled: false })));
+  for (const options of [{ waterEnabled: false }, { winterEnabled: true }]) {
+    const still = renderToStaticMarkup(React.createElement("svg", null, React.createElement(CatanAmbientIsland, { ...props, ...options })));
+    assert.doesNotMatch(still, /data-atmosphere-kind="surf"/);
+    assert.match(still, /data-atmosphere-kind="cloud"/);
+  }
   const moving = renderToStaticMarkup(React.createElement("svg", null, React.createElement(CatanAmbientIsland, props)));
-  assert.doesNotMatch(still, /data-atmosphere-kind="surf"/);
-  assert.match(still, /data-atmosphere-kind="cloud"/);
   assert.match(moving, /data-atmosphere-kind="surf"/);
 });
 

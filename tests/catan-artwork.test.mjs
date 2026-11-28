@@ -48,10 +48,12 @@ test("all refined graphics are precached and obsolete versions are no longer dow
   }
 });
 
-test("winter artwork fits the existing terrain and pasture crops", async () => {
+test("winter artwork fits the existing terrain, pasture and sea dimensions", async () => {
   const terrain = "terrain-atlas-winter-v1.jpg";
   const pasture = "pasture-winter-v1.jpg";
-  const [terrainBytes, pastureBytes] = await Promise.all([read(terrain), read(pasture)]);
+  const ice = "sea-ice-v1.jpg";
+  const [terrainBytes, pastureBytes, iceBytes] = await Promise.all([read(terrain), read(pasture), read(ice)]);
   assert.deepEqual(dimensions(terrainBytes, terrain), [1536, 1024]);
   assert.deepEqual(dimensions(pastureBytes, pasture), [1254, 1254]);
+  assert.deepEqual(dimensions(iceBytes, ice), [1254, 1254]);
 });
