@@ -28,6 +28,8 @@ export const BAINTPALL_MAX_NAME_LENGTH = 24;
 
 export type BaintpallSession = { code: string; playerId: string; token: string };
 
+export type BaintpallLobbySummary = { code: string; hostName: string; target: number; playerCount: number };
+
 export type BaintpallPlayer = {
   id: string;
   name: string;

@@ -115,6 +115,25 @@
   font-size: 1rem;
 }
 
+.baintpall-panel .baintpall-visibility {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.baintpall-panel .baintpall-visibility input {
+  appearance: auto;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--bp-orange);
+}
+
 .baintpall-panel button,
 .baintpall-invite-link,
 .baintpall-match-leave {
@@ -153,6 +172,62 @@
   border-color: var(--bp-line);
   background: #2c3543;
   color: var(--bp-ink);
+}
+
+.baintpall-discovery {
+  display: grid;
+  gap: 8px;
+}
+
+.baintpall-discovery h3,
+.baintpall-discovery p {
+  margin: 0;
+  font-size: .87rem;
+}
+
+.baintpall-discovery h3 {
+  font-weight: 750;
+}
+
+.baintpall-discovery p,
+.baintpall-discovery-option small {
+  color: var(--bp-muted);
+}
+
+.baintpall-discovery ul {
+  display: grid;
+  gap: 6px;
+  max-height: 12rem;
+  padding: 3px;
+  margin: -3px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.baintpall-panel .baintpall-discovery-option {
+  justify-content: space-between;
+  width: 100%;
+  border-color: var(--bp-line);
+  background: #191f29;
+  color: var(--bp-ink);
+  text-align: left;
+}
+
+.baintpall-discovery-option:hover,
+.baintpall-discovery-option[aria-pressed="true"] {
+  border-color: var(--bp-orange);
+}
+
+.baintpall-discovery-option > span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.baintpall-discovery-option small {
+  font-size: .76rem;
+  font-weight: 500;
 }
 
 .baintpall-panel .baintpall-leave,

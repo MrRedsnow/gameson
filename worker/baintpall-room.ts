@@ -3,7 +3,7 @@ import {
   BAINTPALL_MAX_NAME_LENGTH, BAINTPALL_MAX_PITCH, BAINTPALL_MAX_TARGET,
   BAINTPALL_MIN_TARGET, BAINTPALL_MOVE_SPEED, BAINTPALL_PLAYER_HEIGHT,
   BAINTPALL_PLAYER_RADIUS,
-  type BaintpallAim, type BaintpallInput, type BaintpallPlayer,
+  type BaintpallAim, type BaintpallInput, type BaintpallLobbySummary, type BaintpallPlayer,
   type BaintpallServerMessage, type BaintpallSession, type BaintpallShot,
   type BaintpallState,
 } from "../lib/baintpall";
@@ -18,6 +18,7 @@ type RoomStorage = {
   put<T>(key: string, value: T): Promise<void>;
   delete(key: string): Promise<boolean>;
   setAlarm(at: number): Promise<void>;
+  sql: { exec<T>(query: string, ...bindings: (string | number)[]): { toArray(): T[] } };
 };
 type RoomSocket = WebSocket & { accept(): void };
 type Connection = { playerId: string | null; authTimer: ReturnType<typeof setTimeout> };
@@ -29,14 +30,19 @@ type Seat = {
   inputAt: number;
   fireAt: number;
 };
-type Room = Omit<BaintpallState, "players"> & { seats: Seat[] };
+type Room = Omit<BaintpallState, "players"> & { seats: Seat[]; discoverable?: boolean };
+type LobbyPublication = { code: string; lobby: BaintpallLobbySummary | null };
 type Point = BaintpallShot["from"];
 type Box = { min: Point; max: Point };
 
 const ROOM_PATH = "/api/baintpall/rooms";
+const DIRECTORY_PATH = "/baintpall-lobby-directory";
+const DIRECTORY_ID = "baintpall-lobby-directory";
 const PUBLIC_ROOM_PATH = /^\/api\/baintpall\/rooms\/([A-Z0-9]{6})\/(join|live)$/;
 const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const ROOM_LIFETIME_MS = 2 * 60 * 60 * 1000;
+const LISTING_REFRESH_MS = 20_000;
+const LISTING_LIFETIME_MS = 60_000;
 const SEAT_RESERVATION_MS = 20_000;
 const AUTH_TIMEOUT_MS = 10_000;
 const INPUT_TIMEOUT_MS = 350;
@@ -64,10 +70,11 @@ const clearMovement = (seat: Seat) => { seat.input = { forward: 0, strafe: 0, ya
 export async function routeBaintpallRoom(request: Request, binding?: BaintpallRoomNamespace): Promise<Response> {
   const url = new URL(request.url);
   const match = PUBLIC_ROOM_PATH.exec(url.pathname);
-  const creating = url.pathname === ROOM_PATH;
-  if (!creating && !match) return failure("Diese Adresse gibt es nicht.", 404);
+  const rooms = url.pathname === ROOM_PATH;
+  if (!rooms && !match) return failure("Diese Adresse gibt es nicht.", 404);
   const live = match?.[2] === "live";
-  if (request.method !== (live ? "GET" : "POST")) return failure("Diese Methode ist hier nicht erlaubt.", 405);
+  const listing = rooms && request.method === "GET";
+  if (request.method !== (live || listing ? "GET" : "POST")) return failure("Diese Methode ist hier nicht erlaubt.", 405);
   if (live && request.headers.get("upgrade")?.toLowerCase() !== "websocket") return failure("Eine WebSocket-Verbindung ist erforderlich.", 426);
 
   // The Gameson reverse proxy terminates HTTPS ahead of workerd.
@@ -77,6 +84,7 @@ export async function routeBaintpallRoom(request: Request, binding?: BaintpallRo
   if ((live || origin) && origin !== url.origin) return failure("Diese Verbindung ist nicht erlaubt.", 403);
   if (live && url.search) return failure("Zugangsdaten gehören nicht in die Adresse.", 400);
   if (!binding) return failure("Baintpall ist momentan nicht erreichbar.", 503);
+  if (listing) return directoryRequest(binding);
   if (match) return binding.get(binding.idFromName(match[1])).fetch(request);
 
   const body = await request.text();
@@ -88,6 +96,12 @@ export async function routeBaintpallRoom(request: Request, binding?: BaintpallRo
     if (result.status !== 409) return result;
   }
   return failure("Der Raum konnte nicht erstellt werden. Versuch es gleich noch einmal.", 503);
+}
+
+function directoryRequest(binding: BaintpallRoomNamespace, publication?: LobbyPublication) {
+  return binding.get(binding.idFromName(DIRECTORY_ID)).fetch(new Request(`https://baintpall.internal${DIRECTORY_PATH}`, publication ? {
+    method: "PUT", body: JSON.stringify(publication),
+  } : undefined));
 }
 
 function resetSpawn(seat: Seat, index: number) {
@@ -172,8 +186,15 @@ export class BaintpallRoom {
   private readonly connections = new Map<RoomSocket, Connection>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private previousTick = 0;
+  private directoryReady = false;
+  private listingCode: string | null = null;
+  private listingRefreshAt = Infinity;
+  private listingQueue: Promise<void> = Promise.resolve();
 
-  constructor(private readonly ctx: { storage: RoomStorage }) {
+  constructor(
+    private readonly ctx: { storage: RoomStorage },
+    private readonly env: { BAINTPALL_ROOM?: BaintpallRoomNamespace } = {},
+  ) {
     this.ready = ctx.storage.get<Room>("room").then(saved => {
       this.room = saved ?? null;
       for (const seat of this.room?.seats ?? []) {
@@ -181,12 +202,15 @@ export class BaintpallRoom {
         seat.player.connected = false;
         clearMovement(seat);
       }
+      if (saved?.discoverable) this.publishListing({ code: saved.code, lobby: null });
     });
   }
 
   async fetch(request: Request): Promise<Response> {
     await this.ready;
-    const [, code, action] = /^\/api\/baintpall\/rooms\/([A-Z0-9]{6})\/(create|join|live)$/.exec(new URL(request.url).pathname) ?? [];
+    const pathname = new URL(request.url).pathname;
+    if (pathname === DIRECTORY_PATH) return this.directory(request);
+    const [, code, action] = /^\/api\/baintpall\/rooms\/([A-Z0-9]{6})\/(create|join|live)$/.exec(pathname) ?? [];
     if (!code) return failure("Dieser Raum ist unbekannt.", 404);
     this.pruneSeats(Date.now());
     if (action === "live") {
@@ -194,7 +218,7 @@ export class BaintpallRoom {
       return this.upgrade();
     }
 
-    let data: { name?: unknown; target?: unknown } | null;
+    let data: { name?: unknown; target?: unknown; discoverable?: unknown } | null;
     try {
       const body = await request.text();
       if (body.length > 1024) return failure("Die Anfrage ist zu groß.", 413);
@@ -205,12 +229,15 @@ export class BaintpallRoom {
     this.pruneSeats(Date.now());
     if (action === "create") {
       if (this.room) return failure("Dieser Raumcode ist bereits belegt.", 409);
+      if (data?.discoverable !== undefined && typeof data.discoverable !== "boolean") {
+        return failure("Wähle, ob dein Raum in der Lobby-Liste angezeigt werden soll.", 400);
+      }
       const target = data?.target ?? BAINTPALL_DEFAULT_TARGET;
       if (!isNumber(target) || !Number.isInteger(target) || target < BAINTPALL_MIN_TARGET || target > BAINTPALL_MAX_TARGET) {
         return failure(`Wähle ein Punkteziel von ${BAINTPALL_MIN_TARGET} bis ${BAINTPALL_MAX_TARGET}.`, 400);
       }
       const seat = makeSeat(name, 0);
-      this.room = { code, hostId: seat.player.id, phase: "lobby", target, winnerId: null, seats: [seat] };
+      this.room = { code, hostId: seat.player.id, phase: "lobby", target, winnerId: null, seats: [seat], discoverable: data?.discoverable === true };
       await this.save();
       await this.ctx.storage.setAlarm(Date.now() + ROOM_LIFETIME_MS);
       return this.session(code, seat);
@@ -235,7 +262,60 @@ export class BaintpallRoom {
       return;
     }
     this.room = null;
+    this.refreshListing(Date.now());
     await this.ctx.storage.delete("room");
+  }
+
+  private async directory(request: Request): Promise<Response> {
+    const sql = this.ctx.storage.sql;
+    if (!this.directoryReady) {
+      sql.exec(`CREATE TABLE IF NOT EXISTS lobby_directory (
+        code TEXT PRIMARY KEY, host_name TEXT NOT NULL, target INTEGER NOT NULL,
+        player_count INTEGER NOT NULL, expires_at INTEGER NOT NULL
+      )`);
+      this.directoryReady = true;
+    }
+    if (request.method === "GET") {
+      const lobbies = sql.exec<BaintpallLobbySummary>(`SELECT code, host_name AS hostName, target, player_count AS playerCount
+        FROM lobby_directory WHERE expires_at > ? ORDER BY code`, Date.now()).toArray();
+      return Response.json({ lobbies }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (request.method !== "PUT") return failure("Diese Methode ist hier nicht erlaubt.", 405);
+    const { code, lobby } = await request.json() as LobbyPublication;
+    const now = Date.now();
+    sql.exec("DELETE FROM lobby_directory WHERE expires_at <= ?", now);
+    if (lobby) {
+      sql.exec(`INSERT INTO lobby_directory (code, host_name, target, player_count, expires_at)
+        VALUES (?, ?, ?, ?, ?) ON CONFLICT(code) DO UPDATE SET host_name = excluded.host_name,
+        target = excluded.target, player_count = excluded.player_count, expires_at = excluded.expires_at`,
+      code, lobby.hostName, lobby.target, lobby.playerCount, now + LISTING_LIFETIME_MS);
+    } else sql.exec("DELETE FROM lobby_directory WHERE code = ?", code);
+    return new Response(null, { status: 204 });
+  }
+
+  private publishListing(publication: LobbyPublication) {
+    const binding = this.env.BAINTPALL_ROOM;
+    if (!binding) return;
+    // Keep a late renewal from overwriting the removal when the last spot fills.
+    this.listingQueue = this.listingQueue.then(async () => {
+      const response = await directoryRequest(binding, publication);
+      if (!response.ok) throw new Error(`Directory responded with ${response.status}`);
+    }).catch(error => console.error("Baintpall lobby directory could not be updated", error));
+  }
+
+  private refreshListing(now: number) {
+    const room = this.room;
+    const host = room?.seats[0]?.player;
+    if (room?.discoverable && room.phase === "lobby" && room.seats.length === 1 && host?.connected && host.id === room.hostId) {
+      if (this.listingCode === room.code && now < this.listingRefreshAt) return;
+      this.listingCode = room.code;
+      this.listingRefreshAt = now + LISTING_REFRESH_MS;
+      this.publishListing({ code: room.code, lobby: { code: room.code, hostName: host.name, target: room.target, playerCount: 1 } });
+    } else if (this.listingCode) {
+      this.publishListing({ code: this.listingCode, lobby: null });
+      this.listingCode = null;
+      this.listingRefreshAt = Infinity;
+    }
   }
 
   private session(code: string, seat: Seat) {
@@ -426,10 +506,12 @@ export class BaintpallRoom {
   private schedule() {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
+    const now = Date.now();
+    this.refreshListing(now);
     const room = this.room;
     if (!room || !room.seats.some(seat => seat.player.connected)) return;
     const deadline = Math.min(...room.seats.filter(seat => !seat.player.connected).map(seat => seat.reservedUntil));
-    const delay = room.phase === "playing" ? TICK_MS : deadline - Date.now();
+    const delay = room.phase === "playing" ? TICK_MS : Math.min(deadline, this.listingRefreshAt) - now;
     if (Number.isFinite(delay)) this.timer = setTimeout(() => this.tick(), Math.max(0, delay));
   }
 

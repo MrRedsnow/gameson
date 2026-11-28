@@ -1,8 +1,13 @@
 /** Live desktop and touch smoke: node tests/baintpall-browser.mjs [http://localhost:3000] */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { chromium, expect } from "@playwright/test";
 
 const baseURL = process.env.BAINTPALL_BROWSER_URL ?? process.argv[2] ?? "http://localhost:3000";
+const gameURL = new URL("/baintpall", baseURL).href;
+const roomsURL = new URL("/api/baintpall/rooms", baseURL).href;
+const desktopName = `Desktop ${randomUUID().slice(0, 8)}`;
+const discoveryTimeout = 12_000;
 const browser = await chromium.launch({
   channel: "chromium",
   args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
@@ -33,6 +38,10 @@ function player(device, name) {
   return device.state?.players.find((entry) => entry.name === name);
 }
 
+function listedRoom(page, hostName) {
+  return page.getByRole("form", { name: "Raum beitreten" }).getByRole("button", { name: new RegExp(hostName) });
+}
+
 function distance(first, second) {
   return Math.hypot(first.x - second.x, first.z - second.z);
 }
@@ -54,12 +63,12 @@ async function turn(page, pointer, radians) {
 }
 
 async function faceMobile(desktop, pointer) {
-  const shooter = player(desktop, "Desktop");
+  const shooter = player(desktop, desktopName);
   const opponent = player(desktop, "Handy");
   const targetYaw = Math.atan2(shooter.x - opponent.x, shooter.z - opponent.z);
   const correction = angleBetween(shooter.yaw, targetYaw);
   if (Math.abs(correction) > mouseSensitivity) await turn(desktop.page, pointer, correction);
-  await expect.poll(() => Math.abs(angleBetween(player(desktop, "Desktop").yaw, targetYaw))).toBeLessThan(0.006);
+  await expect.poll(() => Math.abs(angleBetween(player(desktop, desktopName).yaw, targetYaw))).toBeLessThan(0.006);
 }
 
 try {
@@ -70,33 +79,41 @@ try {
     isMobile: true,
     hasTouch: true,
   }, "Handy");
+  const observer = await device({ viewport: { width: 850, height: 700 } }, "Lobby-Liste");
+  const firstDiscovery = observer.page.waitForResponse((response) => response.url() === roomsURL && response.request().method() === "GET");
+  await observer.page.goto(gameURL);
+  await expect(observer.page.getByRole("heading", { name: "Offene Lobbys" })).toBeVisible();
+  assert.ok((await firstDiscovery).ok(), "Available rooms load when opening the join form");
+  await expect(listedRoom(observer.page, desktopName)).toHaveCount(0);
 
   await desktop.page.goto(baseURL);
   await desktop.page.getByRole("link", { name: /baintpall/i }).click();
   await expect(desktop.page.getByRole("heading", { name: "Baintpall", exact: true })).toBeVisible();
   const createForm = desktop.page.getByRole("form", { name: "Raum erstellen" });
-  await createForm.getByLabel("Name", { exact: true }).fill("Desktop");
+  await expect(createForm.getByRole("checkbox", { name: /In der Lobby-Liste anzeigen/ })).toBeChecked();
+  await createForm.getByLabel("Name", { exact: true }).fill(desktopName);
   await createForm.getByLabel("Punkteziel").fill("2");
   await createForm.getByRole("button", { name: "Raum erstellen", exact: true }).click();
   await expect(desktop.page.getByRole("heading", { name: "Lobby", exact: true })).toBeVisible();
   const roomCode = (await desktop.page.getByTestId("baintpall-room-code").innerText()).trim();
   assert.ok(roomCode, "Room code is shown in the lobby");
 
-  await mobile.page.goto(new URL("/baintpall", baseURL).href);
+  await expect(listedRoom(observer.page, desktopName)).toBeVisible({ timeout: discoveryTimeout });
+  await mobile.page.goto(gameURL);
   const joinForm = mobile.page.getByRole("form", { name: "Raum beitreten" });
   const codeInput = joinForm.getByLabel("Raumcode");
-  await expect(codeInput).toBeEditable();
   await expect(codeInput).toHaveValue("");
-  const invitation = await desktop.page.getByRole("link", { name: "Einladungslink", exact: true }).getAttribute("href");
-  assert.ok(invitation, "The host can send a direct room link");
-  await mobile.page.goto(new URL(invitation, baseURL).href);
+  const publicRoom = listedRoom(mobile.page, desktopName);
+  await expect(publicRoom).toBeVisible({ timeout: discoveryTimeout });
+  await publicRoom.click();
   await expect(codeInput).toHaveValue(roomCode);
-  await codeInput.clear();
-  await codeInput.fill(roomCode);
-  await joinForm.getByLabel("Name", { exact: true }).fill("Handy");
+  const joinName = joinForm.getByLabel("Name", { exact: true });
+  await expect(joinName).toBeFocused();
+  await joinName.fill("Handy");
   await joinForm.getByRole("button", { name: "Raum beitreten", exact: true }).click();
   await expect(mobile.page.getByRole("heading", { name: "Lobby", exact: true })).toBeVisible();
   assert.ok(await mobile.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "The portrait lobby fits the phone viewport");
+  await expect(listedRoom(observer.page, desktopName)).toHaveCount(0, { timeout: discoveryTimeout });
   const start = desktop.page.getByRole("button", { name: "Runde starten", exact: true });
   await expect(start).toBeEnabled();
   const guestStart = mobile.page.getByRole("button", { name: "Runde starten", exact: true });
@@ -139,7 +156,7 @@ try {
     await touch("touchEnd", []);
     await touchSession.detach();
   }
-  await expect.poll(() => player(desktop, "Desktop").alive).toBe(true);
+  await expect.poll(() => player(desktop, desktopName).alive).toBe(true);
 
   await desktop.page.bringToFront();
   const mouseControl = await centerOf(desktop.page.getByRole("button", { name: "Maussteuerung aktivieren", exact: true }));
@@ -148,21 +165,21 @@ try {
   await desktop.page.waitForFunction(() => document.pointerLockElement !== null);
   const desktopArena = desktop.page.locator(".baintpall-arena");
   await expect(desktopArena).toHaveAttribute("data-mouse-mode", "locked");
-  const desktopSpawn = player(mobile, "Desktop");
+  const desktopSpawn = player(mobile, desktopName);
   await desktop.page.keyboard.down("w");
   try {
     await expect(desktopArena).toHaveAttribute("data-forward", "1");
-    await expect.poll(() => distance(player(mobile, "Desktop"), desktopSpawn)).toBeGreaterThan(0.15);
+    await expect.poll(() => distance(player(mobile, desktopName), desktopSpawn)).toBeGreaterThan(0.15);
   } finally {
     await desktop.page.keyboard.up("w");
   }
   await turn(desktop.page, pointer, 0.15);
-  await expect.poll(() => Math.abs(angleBetween(desktopSpawn.yaw, player(mobile, "Desktop").yaw))).toBeGreaterThan(0.07);
+  await expect.poll(() => Math.abs(angleBetween(desktopSpawn.yaw, player(mobile, desktopName).yaw))).toBeGreaterThan(0.07);
 
   await faceMobile(desktop, pointer);
   await desktop.page.mouse.down();
   await desktop.page.mouse.up();
-  await expect.poll(() => player(mobile, "Desktop").score).toBe(1);
+  await expect.poll(() => player(mobile, desktopName).score).toBe(1);
   await expect(mobile.page.getByTestId("baintpall-respawn")).toBeVisible();
   await expect.poll(() => player(desktop, "Handy").alive).toBe(true);
 
@@ -170,16 +187,42 @@ try {
   await desktop.page.mouse.down();
   await desktop.page.mouse.up();
   for (const device of [desktop, mobile]) {
-    await expect(device.page.getByTestId("baintpall-winner")).toContainText("Desktop");
+    await expect(device.page.getByTestId("baintpall-winner")).toContainText(desktopName);
     assert.equal(device.state.phase, "finished");
-    assert.equal(device.state.winnerId, player(device, "Desktop").id);
-    assert.equal(player(device, "Desktop").score, 2);
+    assert.equal(device.state.winnerId, player(device, desktopName).id);
+    assert.equal(player(device, desktopName).score, 2);
     assert.equal(player(device, "Handy").score, 1);
-    await expect(device.page.getByTestId("baintpall-score").filter({ hasText: "Desktop" }).locator("strong")).toHaveText("2");
+    await expect(device.page.getByTestId("baintpall-score").filter({ hasText: desktopName }).locator("strong")).toHaveText("2");
     await expect(device.page.getByTestId("baintpall-score").filter({ hasText: "Handy" }).locator("strong")).toHaveText("1");
   }
+
+  await mobile.page.getByRole("button", { name: "Raum verlassen", exact: true }).click();
+  await expect(listedRoom(observer.page, desktopName)).toBeVisible({ timeout: discoveryTimeout });
+
+  const privateForm = observer.page.getByRole("form", { name: "Raum erstellen" });
+  await privateForm.getByLabel("Name", { exact: true }).fill("Privater Gastgeber");
+  await privateForm.getByRole("checkbox", { name: /In der Lobby-Liste anzeigen/ }).uncheck();
+  await privateForm.getByRole("button", { name: "Raum erstellen", exact: true }).click();
+  await expect.poll(() => player(observer, "Privater Gastgeber")?.connected).toBe(true);
+  const privateCode = (await observer.page.getByTestId("baintpall-room-code").innerText()).trim();
+  const listing = await mobile.context.request.get(roomsURL);
+  assert.ok(listing.ok(), "The room list is available");
+  const { lobbies } = await listing.json();
+  assert.ok(lobbies.some((lobby) => lobby.code === roomCode), "The open room is in the directory");
+  assert.ok(!lobbies.some((lobby) => lobby.code === privateCode), "A private room is omitted from the directory");
+  const invitation = await observer.page.getByRole("link", { name: "Einladungslink", exact: true }).getAttribute("href");
+  assert.ok(invitation, "The private room still has a direct invitation link");
+  await mobile.page.goto(new URL(invitation, baseURL).href);
+  await expect(codeInput).toHaveValue(privateCode);
+  await codeInput.clear();
+  await codeInput.fill(privateCode);
+  await joinName.fill("Handy");
+  await joinForm.getByRole("button", { name: "Raum beitreten", exact: true }).click();
+  await expect(mobile.page.getByRole("heading", { name: "Lobby", exact: true })).toBeVisible();
+  await expect(observer.page.getByRole("button", { name: "Runde starten", exact: true })).toBeEnabled();
+
   assert.deepEqual(pageErrors, [], "Neither browser has an uncaught page error");
-  console.log("PASS Baintpall: live room, touch movement and fire, desktop controls, respawn and shared result");
+  console.log("PASS Baintpall: automatic lobby discovery, private invitations, touch and desktop duel, shared result");
 } finally {
   await browser.close();
 }

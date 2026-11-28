@@ -21,8 +21,10 @@ installable web app with online lobbies, private player views and local play.
 | **Stadt Land Fluss** | 2–22 | One device per player, online | `/stadt-land-fluss` |
 
 Online players join through invitation links, QR codes, lobby codes or group
-names. Discoverable waiting lobbies appear to other devices on the same network;
-hosts can turn discovery off. The home screen offers installation as a PWA.
+names. Games with nearby discovery can list waiting rooms on the same network.
+Baintpall automatically lists open online duels when joining. Hosts can hide
+their rooms from discovery and use codes or links. The home screen offers
+installation as a PWA.
 Local games work offline after their pages and assets have been loaded online;
 Catan, HIVE and Core Ball also save local progress after every move. Keep local Imposter
 and Werwolf games open: reloading resets the current match. Online games require
@@ -261,8 +263,8 @@ development URL.
 
 With the development server running and Playwright's Chromium installed, run
 `node tests/baintpall-browser.mjs`. The check plays a live duel from room creation
-to the shared result using one desktop browser and one emulated touch device.
-Pass a local URL as the first argument to use a different port.
+and automatic lobby discovery to the shared result using one desktop browser and
+one emulated touch device. Pass a local URL as the first argument to use a different port.
 
 ### Live Catan browser demo
 

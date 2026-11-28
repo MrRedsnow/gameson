@@ -11,6 +11,7 @@ import {
   type BaintpallAim,
   type BaintpallClientMessage,
   type BaintpallInput,
+  type BaintpallLobbySummary,
   type BaintpallServerMessage,
   type BaintpallSession,
   type BaintpallShot,
@@ -22,6 +23,8 @@ const BaintpallArena = lazy(() => import("@/components/baintpall/arena").then((m
 const SESSION_KEY = "baintpall-session";
 const ROOM_ENDPOINT = "/api/baintpall/rooms";
 const ROOM_CODE_LENGTH = 6;
+const LOBBY_REFRESH_MS = 5000;
+const LOBBY_REQUEST_TIMEOUT_MS = 8000;
 
 function roomCode(input: string) {
   return input.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, ROOM_CODE_LENGTH);
@@ -59,6 +62,7 @@ export default function BaintpallPage() {
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState("");
   const [copied, setCopied] = useState(false);
+  const joinNameRef = useRef<HTMLInputElement>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const inputRef = useRef<BaintpallInput | null>(null);
   const playingRef = useRef(false);
@@ -197,7 +201,11 @@ export default function BaintpallPage() {
       const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(joining ? { name } : { name, target: Number(form.get("target")) }),
+        body: JSON.stringify(joining ? { name } : {
+          name,
+          target: Number(form.get("target")),
+          discoverable: form.has("discoverable"),
+        }),
       });
       const data = await response.json() as BaintpallSession & { error?: string };
       if (!response.ok || !data.code || !data.playerId || !data.token) {
@@ -276,12 +284,18 @@ export default function BaintpallPage() {
           <h2>Raum erstellen</h2>
           <label>Name<input name="name" autoComplete="nickname" maxLength={BAINTPALL_MAX_NAME_LENGTH} required /></label>
           <label>Punkteziel<input name="target" type="number" inputMode="numeric" min={BAINTPALL_MIN_TARGET} max={BAINTPALL_MAX_TARGET} defaultValue={BAINTPALL_DEFAULT_TARGET} required /></label>
+          <label className="baintpall-visibility"><input name="discoverable" type="checkbox" defaultChecked />In der Lobby-Liste anzeigen</label>
           <button className="baintpall-primary" type="submit" disabled={busy}>Raum erstellen<ArrowRight aria-hidden="true" /></button>
         </form>
         <form className="baintpall-panel" aria-label="Raum beitreten" onSubmit={(event) => void enterRoom(event, true)}>
           <h2>Raum beitreten</h2>
+          <LobbyDiscovery code={code} busy={busy} onSelect={(room) => {
+            setCode(room);
+            setError("");
+            joinNameRef.current?.focus();
+          }} />
           <label>Raumcode<input name="code" autoComplete="off" autoCapitalize="characters" spellCheck={false} value={code} onChange={(event) => setCode(roomCode(event.target.value))} minLength={ROOM_CODE_LENGTH} required /></label>
-          <label>Name<input name="name" autoComplete="nickname" maxLength={BAINTPALL_MAX_NAME_LENGTH} required /></label>
+          <label>Name<input ref={joinNameRef} name="name" autoComplete="nickname" maxLength={BAINTPALL_MAX_NAME_LENGTH} required /></label>
           <button className="baintpall-secondary" type="submit" disabled={busy}>Raum beitreten<ArrowRight aria-hidden="true" /></button>
         </form>
       </div> : <section className="baintpall-panel baintpall-room" aria-labelledby="baintpall-room-title">
@@ -314,6 +328,70 @@ export default function BaintpallPage() {
       </section>}
     </div>
   </main>;
+}
+
+type LobbyDiscoveryResult =
+  | { status: "loading" | "unavailable" }
+  | { status: "ready"; lobbies: BaintpallLobbySummary[] };
+
+function LobbyDiscovery({ code, busy, onSelect }: {
+  code: string;
+  busy: boolean;
+  onSelect: (code: string) => void;
+}) {
+  const [result, setResult] = useState<LobbyDiscoveryResult>({ status: "loading" });
+
+  useEffect(() => {
+    let mounted = true;
+    let pending: AbortController | null = null;
+
+    const refresh = async () => {
+      if (!mounted || document.hidden || pending) return;
+      const request = new AbortController();
+      pending = request;
+      const timeout = window.setTimeout(() => request.abort(), LOBBY_REQUEST_TIMEOUT_MS);
+      try {
+        const response = await fetch(ROOM_ENDPOINT, { cache: "no-store", signal: request.signal });
+        if (!response.ok) throw new Error("Lobby-Liste nicht erreichbar");
+        const { lobbies } = await response.json() as { lobbies: BaintpallLobbySummary[] };
+        if (!Array.isArray(lobbies)) throw new Error("Ungültige Lobby-Liste");
+        if (mounted) setResult({ status: "ready", lobbies });
+      } catch {
+        if (mounted) setResult({ status: "unavailable" });
+      } finally {
+        window.clearTimeout(timeout);
+        pending = null;
+      }
+    };
+
+    void refresh();
+    const timer = window.setInterval(refresh, LOBBY_REFRESH_MS);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      mounted = false;
+      pending?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+
+  return <section className="baintpall-discovery" aria-labelledby="baintpall-discovery-title">
+    <h3 id="baintpall-discovery-title">Offene Lobbys</h3>
+    {result.status === "ready" && result.lobbies.length > 0
+      ? <ul>
+        {result.lobbies.map((lobby) => <li key={lobby.code}>
+          <button type="button" className="baintpall-discovery-option" disabled={busy} aria-pressed={lobby.code === code} onClick={() => onSelect(lobby.code)}>
+            <span><strong>{lobby.hostName}</strong><small>{lobby.code} · {lobby.playerCount} von 2 Plätzen belegt</small></span>
+            <ArrowRight aria-hidden="true" />
+          </button>
+        </li>)}
+      </ul>
+      : <p role="status">{result.status === "loading" ? "Lobbys werden geladen …"
+        : result.status === "unavailable" ? "Die Lobby-Liste ist gerade nicht erreichbar. Du kannst per Raumcode beitreten."
+          : "Gerade sind keine Lobbys offen."}</p>}
+  </section>;
 }
 
 function Scoreboard({ state, playerId }: { state: BaintpallState; playerId: string }) {
