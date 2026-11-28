@@ -1,9 +1,11 @@
 import { acceptMap, terrainGroups } from "./catan-helpers.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RESOURCES, COSTS, DEFAULT_TARGET_POINTS, createBoard, createCatanGame, applyCatanAction, legalSettlements, legalRoads, legalCities, pieceCounts, longestRoadLength, victoryPoints, tradeRatio, resourceCount, emptyResources, canAfford, isTradeRecipient, catanView, localActorId } from "../lib/catan.ts";
+import { RESOURCES, COSTS, DEFAULT_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, createBoard, createCatanGame, applyCatanAction, legalSettlements, legalRoads, legalCities, pieceCounts, longestRoadLength, victoryPoints, tradeRatio, resourceCount, emptyResources, canAfford, isTradeRecipient, catanView, localActorId, catanResourceCardsPerType } from "../lib/catan.ts";
 
 const seats = ["Anna", "Ben", "Clara", "David"].map((name, i) => ({ id: `p${i}`, name }));
+const extendedSeats = [...seats, ...["Eva", "Finn", "Greta", "Hugo"].map((name, i) => ({ id: `p${i + 4}`, name }))];
+const tiersBySeatCount = [[3, "3-4"], [4, "3-4"], [5, "5-6"], [6, "5-6"], [7, "7-8"], [8, "7-8"]];
 function rng(seed = 19) { return (n) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return Math.floor(seed / 4294967296 * n); }; }
 function fresh(count = 4, points = 12) { return acceptedCatanGame(seats.slice(0, count), points, rng()); }
 function active(g) { return g.players[g.currentPlayer]; }
@@ -20,7 +22,7 @@ function fund(g, id, bag) { const p = g.players.find((p) => p.id === id); for (c
 function card(g, type) { const index = g.deck.indexOf(type); assert.ok(index >= 0); g.deck.splice(index, 1); active(g).development.push({ type, id: type, boughtOnTurn: 0 }); }
 function invariant(g) {
   for (const r of RESOURCES) {
-    assert.equal(g.bank[r] + g.players.reduce((n, p) => n + p.resources[r], 0), 19, r);
+    assert.equal(g.bank[r] + g.players.reduce((n, p) => n + p.resources[r], 0), catanResourceCardsPerType(g.playerTier), r);
     assert.ok(g.bank[r] >= 0 && g.players.every((p) => Number.isInteger(p.resources[r]) && p.resources[r] >= 0));
   }
   for (const p of g.players) { const n = pieceCounts(g, p.id); assert.ok(n.road <= 15 && n.settlement <= 5 && n.city <= 4); }
@@ -112,7 +114,7 @@ test("konstante Zufallsquellen werden unverfälscht genutzt und lösen keine Ers
   assert.ok(unshuffled.edges.some((edge) => edge.hexes.length === 2 && edge.hexes.every((id) => [6, 8].includes(unshuffled.hexes[id].number))));
 });
 
-test("nur 3–4 Personen, eindeutige Namen und ein gültiges wählbares Punktziel", () => {
+test("Basisspiel für 3–4 Personen, eindeutige Namen und ein gültiges wählbares Punktziel", () => {
   assert.equal(DEFAULT_TARGET_POINTS, 12);
   assert.equal(acceptedCatanGame(seats).targetPoints, 12);
   for (const n of [8, 10, 12, 15]) assert.equal(fresh(3, n).targetPoints, n);
@@ -120,6 +122,76 @@ test("nur 3–4 Personen, eindeutige Namen und ein gültiges wählbares Punktzie
   assert.throws(() => acceptedCatanGame(seats.slice(0, 2)), /3 bis 4/);
   assert.throws(() => acceptedCatanGame([...seats, { id: "p4", name: "Eva" }]), /3 bis 4/);
   assert.throws(() => acceptedCatanGame([{ id: "a", name: "Anna" }, { id: "b", name: " anna " }, { id: "c", name: "Ben" }]), /unterschiedliche/);
+});
+
+test("Größenstufen haben zusammenhängende Inseln, eigene Vorräte und getrennte Spielfarben", () => {
+  const layouts = [
+    { tier: "5-6", count: 6, fields: 29, harbors: 11, bank: 29, deck: 38 },
+    { tier: "7-8", count: 8, fields: 43, harbors: 15, bank: 38, deck: 50 },
+  ];
+  for (const { tier, count, fields, harbors, bank, deck } of layouts) {
+    const game = createCatanGame(extendedSeats.slice(0, count), 12, rng(31), seats[0].id, tier);
+    assert.equal(game.playerTier, tier);
+    assert.equal(game.deck.length, deck);
+    assert.deepEqual(game.bank, emptyResources(bank));
+    assert.equal(new Set(game.players.map((p) => PLAYER_COLORS[p.color])).size, count);
+    assert.equal(new Set(game.players.map((p) => PLAYER_COLOR_NAMES[p.color])).size, count);
+    assert.ok(game.players.every((p) => PLAYER_COLOR_NAMES[p.color] && PLAYER_COLORS[p.color]));
+    const { board } = game;
+    assert.equal(board.hexes.length, fields);
+    assert.equal(board.harbors.length, harbors);
+    assert.ok(board.harbors.every((h) => board.edges[h.edge].hexes.length === 1));
+    assert.equal(new Set(board.harbors.flatMap((h) => [board.edges[h.edge].a, board.edges[h.edge].b])).size, harbors * 2);
+    const connected = new Set([0]);
+    for (const hexId of connected) for (const edge of board.edges) {
+      if (edge.hexes.includes(hexId)) for (const neighbor of edge.hexes) connected.add(neighbor);
+    }
+    assert.equal(connected.size, fields);
+    assert.equal(board.hexes[game.robberHex].resource, "desert");
+    assert.ok(board.hexes.every((hex) => hex.resource === "desert" ? hex.number === null : hex.number >= 2 && hex.number <= 12 && hex.number !== 7));
+  }
+  assert.throws(() => createCatanGame(seats, 12, rng(), seats[0].id, "5-6"), /5 bis 6/);
+  assert.throws(() => createCatanGame(extendedSeats, 12, rng(), seats[0].id, "5-6"), /5 bis 6/);
+  assert.throws(() => createCatanGame(extendedSeats.slice(0, 6), 12, rng(), seats[0].id, "7-8"), /7 bis 8/);
+  assert.throws(() => createCatanGame([...extendedSeats, { id: "p8", name: "Ida" }], 12, rng(), seats[0].id, "7-8"), /7 bis 8/);
+});
+
+test("Kartenwechsel aus gespeicherten Partien behält die Größenstufe und erstellt eine neue Abstimmung", () => {
+  for (const [count, tier] of tiersBySeatCount) {
+    const initial = createCatanGame(extendedSeats.slice(0, count), 12, rng(31), seats[0].id, tier);
+    if (count <= 4) delete initial.playerTier;
+    let game = JSON.parse(JSON.stringify(initial));
+    const mapId = game.mapVote.id;
+    for (const [index, player] of game.players.entries()) {
+      game = applyCatanAction(game, player.id, { type: "map_vote", mapId, accept: count === 8 && index < 4 }, rng(59));
+    }
+    if (count === 8) {
+      const decision = { type: "resolve_map_tie", mapId, accept: false };
+      assert.throws(() => applyCatanAction(game, seats[1].id, decision, rng(59)), /nur die Spielleitung/);
+      game = applyCatanAction(game, seats[0].id, decision, rng(59));
+    }
+    assert.deepEqual(game.board, createBoard(rng(59), tier));
+    assert.notEqual(game.mapVote.id, mapId);
+    assert.deepEqual(game.mapVote.votes, {});
+    for (const key of ["id", "players", "bank", "deck", "playerTier"]) assert.deepEqual(game[key], initial[key], key);
+  }
+});
+
+test("Größere Rohstoffvorräte erlauben entsprechend größere Handelsangebote", () => {
+  for (const [count, tier] of tiersBySeatCount) {
+    const game = acceptedCatanGame(extendedSeats.slice(0, count), 12, rng(31), seats[0].id, tier);
+    game.phase = "main";
+    const [seller, buyer] = game.players;
+    const amount = catanResourceCardsPerType(tier);
+    fund(game, seller.id, { wood: amount });
+    fund(game, buyer.id, { ore: 1 });
+    const move = { type: "offer_trade", toId: buyer.id, give: { wood: amount }, receive: { ore: 1 } };
+    assert.throws(() => act(game, { ...move, give: { wood: amount + 1 } }), new RegExp(`0 und ${amount}`));
+    const offered = act(game, move);
+    const next = applyCatanAction(offered, buyer.id, { type: "accept_trade", offerId: offered.trade.id });
+    assert.equal(next.players[1].resources.wood, amount);
+    invariant(next);
+  }
 });
 
 test("Gründung läuft vorwärts/rückwärts und nur die zweite Siedlung erhält Ressourcen", () => {
@@ -348,9 +420,9 @@ test("untrusted actions cannot create resources or reveal seat credentials", () 
   assert.ok(!JSON.stringify(game).includes("never-copy"));
 });
 
-test("vollständige Partien zu dritt und zu viert erreichen 12 Punkte ohne Sackgasse oder verlorene Rohstoffe", () => {
-  for (const count of [3, 4]) {
-    const random = rng(71 + count); let g = acceptedCatanGame(seats.slice(0, count), 12, random); let moves = 0;
+test("vollständige Partien mit 3 bis 8 Personen erreichen 12 Punkte ohne Sackgasse oder verlorene Rohstoffe", () => {
+  for (const [count, tier] of tiersBySeatCount) {
+    const random = rng(71 + count); let g = acceptedCatanGame(extendedSeats.slice(0, count), 12, random, seats[0].id, tier); let moves = 0;
     const score = (v) => g.board.vertices[v].hexes.reduce((n, h) => n + (g.board.hexes[h].number ? 6 - Math.abs(7 - g.board.hexes[h].number) : 0), 0);
     const chooseSettlement = (list) => [...list].sort((a, b) => score(b) - score(a))[0];
     const chooseRoad = (list) => {

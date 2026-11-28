@@ -26,7 +26,7 @@ export { ResourceIcon, WoodIcon } from "./resource-icon";
 export type BoardMode = "road" | "settlement" | "city" | "robber" | null;
 type BoardInspection = { id: number; gameId: string };
 
-// Compute the four matte paints once; ownership and camera updates reuse them.
+// Compute the matte paints once so ownership and camera updates can reuse them.
 const ROAD_PAINTS = PLAYER_COLORS.map((base) => {
   const tint = (target: string, amount: number) => `#${[1, 3, 5].map((offset) => Math.round(
     parseInt(base.slice(offset, offset + 2), 16) * (1 - amount) + parseInt(target.slice(offset, offset + 2), 16) * amount,
@@ -216,9 +216,12 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         <defs>
           <LandscapeDefinitions id={artId} cleanPasture={pastureReady} />
           <HarborSeaClip id={artId} board={board} bounds={seaClipBounds} />
-          {ROAD_PAINTS.map((paint, index) => <linearGradient key={index} id={`${artId}-road-${index}`} gradientUnits="userSpaceOnUse" x1="0" y1={top} x2="0" y2={top + height}>
-            <stop offset="0%" stopColor={paint.light} /><stop offset="50%" stopColor={paint.base} /><stop offset="100%" stopColor={paint.shade} />
-          </linearGradient>)}
+          {game.players.map(({ color }) => {
+            const paint = ROAD_PAINTS[color];
+            return <linearGradient key={color} id={`${artId}-road-${color}`} gradientUnits="userSpaceOnUse" x1="0" y1={top} x2="0" y2={top + height}>
+              <stop offset="0%" stopColor={paint.light} /><stop offset="50%" stopColor={paint.base} /><stop offset="100%" stopColor={paint.shade} />
+            </linearGradient>;
+          })}
           {board.hexes.map((hex) => <clipPath key={hex.id} id={`${artId}-hex-${hex.id}`}><polygon points={hex.vertices.map((id) => `${board.vertices[id].x},${board.vertices[id].y}`).join(" ")} /></clipPath>)}
         </defs>
         <g aria-hidden="true" className="catan-shoreline" pointerEvents="none">

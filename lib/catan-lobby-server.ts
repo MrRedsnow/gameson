@@ -1,11 +1,13 @@
 import { catanView, type CatanGame } from "./catan";
 import type { CatanLobbyState } from "./catan-live";
+import { CATAN_DEFAULT_PLAYER_TIER, catanLobbyPlayerLimits, isCatanPlayerMode, type CatanPlayerMode } from "./catan-player-count";
 
 export type CatanLobbyMember = { id: string; name: string; tokenHash: string };
 export type CatanLobby = {
   id: string; name: string; normalized_name: string; host_player_id: string; target_points: number;
   members: string; game: string | null; discoverable: number; network_hash: string;
   revision: number; created_at: number; updated_at: number;
+  player_mode?: CatanPlayerMode;
 };
 
 export async function catanTokenDigest(value: string) {
@@ -15,6 +17,9 @@ export async function catanTokenDigest(value: string) {
 
 export function catanLobbyMembers(lobby: CatanLobby): CatanLobbyMember[] { return JSON.parse(lobby.members); }
 export function catanLobbyGame(lobby: CatanLobby): CatanGame | null { return lobby.game ? JSON.parse(lobby.game) : null; }
+export function catanLobbyMode(lobby: CatanLobby): CatanPlayerMode {
+  return isCatanPlayerMode(lobby.player_mode) ? lobby.player_mode : CATAN_DEFAULT_PLAYER_TIER;
+}
 
 export async function authenticateCatanToken(secret: string, lobby: CatanLobby) {
   if (!/^[a-f0-9]{64}$/.test(secret)) return undefined;
@@ -30,9 +35,12 @@ export async function authenticateCatanRequest(request: Request, lobby: CatanLob
 /** Only this viewer's hand and receipts are projected into HTTP and live responses. */
 export function catanLobbyView(lobby: CatanLobby, me: CatanLobbyMember): CatanLobbyState {
   const game = catanLobbyGame(lobby);
+  const members = catanLobbyMembers(lobby);
+  const playerMode = catanLobbyMode(lobby);
+  const { tier: playerTier, capacity } = catanLobbyPlayerLimits(playerMode, members.length);
   return {
-    lobby: { id: lobby.id, name: lobby.name, hostPlayerId: lobby.host_player_id, targetPoints: lobby.target_points, discoverable: Boolean(lobby.discoverable), revision: lobby.revision },
-    members: catanLobbyMembers(lobby).map(({ id, name }) => ({ id, name })),
+    lobby: { id: lobby.id, name: lobby.name, hostPlayerId: lobby.host_player_id, targetPoints: lobby.target_points, discoverable: Boolean(lobby.discoverable), revision: lobby.revision, playerMode, playerTier, capacity },
+    members: members.map(({ id, name }) => ({ id, name })),
     me: { id: me.id, name: me.name },
     game: game ? catanView(game, me.id) : null,
   };

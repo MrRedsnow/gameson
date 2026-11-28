@@ -17,7 +17,7 @@ installable web app with online lobbies, private player views and local play.
 | **HIVE** | 2 | Online or one shared device | `/hive` |
 | **Imposter** | 3–22 | Online or one shared device | `/imposter` |
 | **Werwolf** | 3–22 | Online or one shared device | `/werwolf` |
-| **Die Siedler von Catan** | 3–4 | Online or one shared device | `/catan` |
+| **Die Siedler von Catan** | 3–8 online, 3–4 on one device | Online or one shared device | `/catan` |
 | **Stadt Land Fluss** | 2–22 | One device per player, online | `/stadt-land-fluss` |
 
 Online players join through invitation links, QR codes, lobby codes or group
@@ -121,6 +121,11 @@ explained in the [audio archive](assets/audio/werwolf-unused/README.md).
 
 ### Die Siedler von Catan
 
+Before starting an online match, the lobby host can select Automatic or a
+specific group size of 3–4, 5–6 or 7–8. Automatic follows the number of players
+in the lobby. A manual selection sets the minimum to start and the maximum
+number of places. The larger groups use bigger maps and larger card supplies.
+
 The base game freely randomizes terrain, number tokens and coastal harbor
 positions with cryptographic randomness. The usual 19-hex shape and terrain,
 number and harbor inventories stay fixed; larger resource clusters and adjacent
@@ -136,7 +141,7 @@ from 8 to 15, default 12; choose 10 for the original target.
 Every new online or local match starts with a map vote. Each player accepts or
 rejects the terrain, numbers and harbors; the result is evaluated after everyone
 has voted. A majority accepts the map, while rejection immediately generates a
-new map and clears the ballots. On a 2–2 tie the lobby host explicitly chooses
+new map of the same size and clears the ballots. On a tie the lobby host chooses
 whether to accept or generate another map. On a shared device, players vote in
 name-entry order and the first entered player decides ties. Votes are visible,
 final and saved across reloads; there is no timeout or reroll limit. Setup starts
@@ -230,8 +235,8 @@ npm run dev -- -p 3001
 
 The Catan table migration is safe to repeat. Other game tables and supported
 additive columns are created by the [runtime schema bootstrap](db/index.ts).
-Catan's discovery columns are also added there; do not replay its later
-`ALTER TABLE` migration after those columns already exist.
+Catan's discovery and player mode columns are added there. Apply their separate
+`ALTER TABLE` migrations only if those columns have yet to be added.
 
 To preview the built Worker locally, stop the development server and run:
 

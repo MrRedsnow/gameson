@@ -129,6 +129,15 @@ test("client retries at most three times and uses the freshly loaded revision", 
   assert.deepEqual(c.counts(), { submissions: 4, refreshes: 3 }); assert.deepEqual(c.revisions, [1, 2, 3, 4]);
 });
 
+test("an eight-player ballot allows up to seven revision retries", async () => {
+  const largeSeats = [...seats, ...["Eva", "Finn", "Greta", "Hugo"].map((name, i) => ({ id: `extra-${i}`, name }))];
+  const c = client(createCatanGame(largeSeats, 12, rng(6), seats[0].id, "7-8"));
+  c.onRefresh(() => { c.state().lobby.revision++; });
+  await assert.rejects(submitCatanMapVote(c.move, c.game.id, c.env), (error) => error === c.conflict);
+  assert.deepEqual(c.counts(), { submissions: 8, refreshes: 7 });
+  assert.deepEqual(c.revisions, [1, 2, 3, 4, 5, 6, 7, 8]);
+});
+
 test("client stops when the same ballot is already confirmed or the map/match changes", async () => {
   for (const change of ["confirmed", "new-map", "new-match", "setup", "revoked", "opposite"]) {
     const c = client(); c.onRefresh(() => {

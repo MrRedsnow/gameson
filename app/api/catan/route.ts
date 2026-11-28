@@ -1,7 +1,8 @@
 import { ensureSchema, getD1 } from "../../../db";
 import { applyCatanAction, createCatanGame, DEFAULT_TARGET_POINTS, randomIndex, validateTargetPoints, type CatanAction } from "../../../lib/catan";
-import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyMembers as members, catanLobbyView as view, catanTokenDigest as digest, readCatanLobby, type CatanLobby as Lobby, type CatanLobbyMember as Member } from "../../../lib/catan-lobby-server";
+import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyView as view, catanTokenDigest as digest, readCatanLobby, type CatanLobby as Lobby } from "../../../lib/catan-lobby-server";
 import { publishCatanLobby } from "../../../lib/catan-live-server";
+import { CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS, catanLobbyPlayerLimits, isCatanPlayerMode } from "../../../lib/catan-player-count";
 
 export const runtime = "edge";
 const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -20,8 +21,8 @@ async function networkHash(request: Request, offset = 0) {
   return digest(`catan-nearby-v1|${networkPrefix(request)}|${Math.floor(Date.now() / DISCOVERY_WINDOW) + offset}`);
 }
 async function save(lobby: Lobby, previousRevision: number) {
-  const result = await getD1().prepare("UPDATE catan_lobbies SET host_player_id = ?, target_points = ?, members = ?, game = ?, discoverable = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?")
-    .bind(lobby.host_player_id, lobby.target_points, lobby.members, lobby.game, lobby.discoverable, Date.now(), lobby.id, previousRevision).run();
+  const result = await getD1().prepare("UPDATE catan_lobbies SET host_player_id = ?, target_points = ?, members = ?, game = ?, discoverable = ?, player_mode = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?")
+    .bind(lobby.host_player_id, lobby.target_points, lobby.members, lobby.game, lobby.discoverable, modeOf(lobby), Date.now(), lobby.id, previousRevision).run();
   return result.meta.changes === 1;
 }
 async function rateLimit(request: Request, action: string) {
@@ -42,9 +43,16 @@ export async function GET(request: Request) {
     if (url.searchParams.get("nearby") === "1") {
       await ensureSchema();
       const [current, previous] = await Promise.all([networkHash(request), networkHash(request, -1)]);
-      const rows = await getD1().prepare("SELECT id, name, members FROM catan_lobbies WHERE discoverable = 1 AND game IS NULL AND network_hash IN (?, ?) ORDER BY updated_at DESC LIMIT 8").bind(current, previous).all<Pick<Lobby, "id" | "name" | "members">>();
-      const lobbies = (rows.results ?? []).map((row: Pick<Lobby, "id" | "name" | "members">) => ({ id: row.id, name: row.name, player_count: (JSON.parse(row.members) as Member[]).length })).filter((row: { player_count: number }) => row.player_count > 0 && row.player_count < 4);
-      return reply({ lobbies });
+      const rows = await getD1().prepare(`
+        WITH nearby AS (
+          SELECT id, name, updated_at, json_array_length(members) AS player_count,
+            CASE player_mode WHEN 'auto' THEN ? WHEN '5-6' THEN ? WHEN '7-8' THEN ? ELSE ? END AS capacity
+          FROM catan_lobbies WHERE discoverable = 1 AND game IS NULL AND network_hash IN (?, ?)
+        )
+        SELECT id, name, player_count, capacity FROM nearby
+        WHERE player_count > 0 AND player_count < capacity ORDER BY updated_at DESC LIMIT 8
+      `).bind(CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS["5-6"].max, CATAN_PLAYER_TIERS["7-8"].max, CATAN_PLAYER_TIERS["3-4"].max, current, previous).all();
+      return reply({ lobbies: rows.results ?? [] });
     }
     const id = clean(url.searchParams.get("lobby"), 40);
     if (!id) return fail("Der Lobbycode fehlt.");
@@ -68,9 +76,9 @@ export async function POST(request: Request) {
     body = parsed;
   } catch { return fail("Ungültige Anfrage."); }
   try {
+    await ensureSchema();
     const action = body.action;
     if (action === "create" || action === "join") {
-      await ensureSchema();
       if (!await rateLimit(request, action)) return fail("Zu viele Versuche. Bitte warte kurz.", 429);
       const name = clean(body.playerName, 24); if (!name) return fail("Bitte gib deinen Namen ein.");
       const secret = token(); const member = { id: crypto.randomUUID(), name, tokenHash: await digest(secret) };
@@ -84,7 +92,7 @@ export async function POST(request: Request) {
         const existing = await getD1().prepare("SELECT id FROM catan_lobbies WHERE normalized_name = ?").bind(normalize(lobbyName)).first();
         if (existing) return fail("Dieser Gruppenname ist schon vergeben.", 409);
         try {
-          await getD1().prepare("INSERT INTO catan_lobbies (id, name, normalized_name, host_player_id, target_points, members, discoverable, network_hash, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 1, ?, ?)")
+          await getD1().prepare("INSERT INTO catan_lobbies (id, name, normalized_name, host_player_id, target_points, members, discoverable, network_hash, revision, created_at, updated_at, player_mode) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 1, ?, ?, 'auto')")
             .bind(id, lobbyName, normalize(lobbyName), member.id, points, JSON.stringify([member]), await networkHash(request), Date.now(), Date.now()).run();
         } catch (e) {
           if (String(e).includes("UNIQUE")) return fail("Dieser Gruppenname ist inzwischen vergeben. Bitte wähle einen anderen.", 409);
@@ -95,17 +103,25 @@ export async function POST(request: Request) {
         return reply({ session: { lobbyId: id, token: secret }, state: view(created, member) });
       }
       const code = clean(body.code, 40);
-      const lobby = await getD1().prepare("SELECT * FROM catan_lobbies WHERE id = ? OR normalized_name = ?").bind(code.toUpperCase(), normalize(code)).first<Lobby>();
+      let lobby = await getD1().prepare("SELECT * FROM catan_lobbies WHERE id = ? OR normalized_name = ?").bind(code.toUpperCase(), normalize(code)).first<Lobby>();
+      // Retry against the same lobby ID after a competing join or settings change.
+      // A single request still counts once against the network's join limit.
+      for (let attempt = 0; lobby && attempt < CATAN_MAX_PLAYERS; attempt++) {
+        if (lobby.game) return fail("Die Partie läuft bereits. Neue Personen können erst in der nächsten Lobby beitreten.", 409);
+        const seats = members(lobby);
+        const { capacity } = catanLobbyPlayerLimits(modeOf(lobby), seats.length);
+        if (seats.length >= capacity) return fail(`Die Lobby ist voll. Es gibt ${capacity} Plätze.`, 409);
+        if (seats.some((p) => normalize(p.name) === normalize(name))) return fail("Dieser Name ist in der Lobby schon vergeben.", 409);
+        lobby.members = JSON.stringify([...seats, member]);
+        if (await save(lobby, lobby.revision)) {
+          lobby.revision++;
+          await publishCatanLobby(lobby);
+          return reply({ session: { lobbyId: lobby.id, token: secret }, state: view(lobby, member) });
+        }
+        lobby = await readLobby(lobby.id);
+      }
       if (!lobby) return fail("Keine Lobby mit diesem Code oder Gruppennamen gefunden.", 404);
-      if (lobby.game) return fail("Die Partie läuft bereits. Neue Personen können erst in der nächsten Lobby beitreten.", 409);
-      const seats = members(lobby);
-      if (seats.length >= 4) return fail("Die Lobby ist voll. Catan ist für höchstens vier Personen.", 409);
-      if (seats.some((p) => normalize(p.name) === normalize(name))) return fail("Dieser Name ist in der Lobby schon vergeben.", 409);
-      lobby.members = JSON.stringify([...seats, member]);
-      if (!await save(lobby, lobby.revision)) return fail("Die Lobby wurde gerade geändert. Bitte tritt erneut bei.", 409);
-      lobby.revision++;
-      await publishCatanLobby(lobby);
-      return reply({ session: { lobbyId: lobby.id, token: secret }, state: view(lobby, member) });
+      return fail("Die Lobby wurde gerade geändert. Bitte tritt erneut bei.", 409);
     }
     const lobby = await readLobby(clean(body.lobbyId, 40)); if (!lobby) return fail("Diese Lobby gibt es nicht mehr.", 404);
     const me = await authenticate(request, lobby); if (!me) return fail("Du bist nicht in dieser Lobby angemeldet.", 401);
@@ -117,10 +133,21 @@ export async function POST(request: Request) {
       if (body.targetPoints !== undefined) {
         if (game) return fail("Die Siegpunktzahl bleibt während einer Partie fest.");
         try { lobby.target_points = validateTargetPoints(body.targetPoints); } catch (e) { return fail((e as Error).message); }
-      } else if (typeof body.discoverable !== "boolean") return fail("Keine Einstellung übergeben.");
+      }
+      if (body.playerMode !== undefined) {
+        if (game) return fail("Die Größenstufe bleibt während einer Partie fest.");
+        if (!isCatanPlayerMode(body.playerMode)) return fail("Wähle eine gültige Größenstufe.");
+        const count = members(lobby).length;
+        if (count > catanLobbyPlayerLimits(body.playerMode, count).capacity) return fail("Für diese Größenstufe sind schon zu viele Personen in der Lobby.");
+        lobby.player_mode = body.playerMode;
+      }
+      if (body.targetPoints === undefined && body.playerMode === undefined && typeof body.discoverable !== "boolean") return fail("Keine Einstellung übergeben.");
     } else if (action === "start") {
       if (game) return fail("Diese Partie wurde schon gestartet.");
-      try { lobby.game = JSON.stringify(createCatanGame(members(lobby), lobby.target_points, randomIndex, lobby.host_player_id)); } catch (e) { return fail((e as Error).message); }
+      const seats = members(lobby);
+      const { tier, minPlayers, maxPlayers } = catanLobbyPlayerLimits(modeOf(lobby), seats.length);
+      if (seats.length < minPlayers || seats.length > maxPlayers) return fail(`Diese Größenstufe ist für ${minPlayers} bis ${maxPlayers} Personen.`);
+      try { lobby.game = JSON.stringify(createCatanGame(seats, lobby.target_points, randomIndex, lobby.host_player_id, tier)); } catch (e) { return fail((e as Error).message); }
     } else if (action === "move") {
       if (!game) return fail("Startet zuerst eine Partie.");
       try {

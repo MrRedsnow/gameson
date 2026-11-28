@@ -46,6 +46,12 @@
 .catan-theme .catan-field { display:grid; gap:8px; margin:16px 0; color:#e7e4da; font-size:.9375rem; font-weight:600; }
 .catan-theme .catan-field input { width:100%; min-width:0; height:48px; padding:12px; font-size:1rem; color:#f4f0e5; background:#132730; border:1px solid #516871; border-radius:8px; }
 .catan-theme .catan-field input::placeholder { color:#8fa5af; }
+.catan-theme .catan-player-mode { margin:0; }
+.catan-player-mode-control { position:relative; }
+.catan-player-mode-control svg { position:absolute; inset-inline-end:12px; top:50%; width:18px; height:18px; transform:translateY(-50%); color:#d1b67a; pointer-events:none; }
+.catan-player-mode select { appearance:none; min-height:46px; width:100%; padding:8px 40px 8px 12px; border:1px solid #536c76; border-radius:8px; background:#132730; color:#f4f0e5; font:inherit; }
+.catan-player-mode select:focus-visible { outline:3px solid #f6d58c; outline-offset:3px; }
+.catan-player-mode small { color:#b7c6ca; font-weight:400; }
 .catan-theme .catan-field [data-slot=select-trigger] { width:100%; min-height:46px; background:#132730; color:#f4f0e5; border-color:#536c76; font-size:1rem; }
 .catan-select { color:#f4f0e5; background:#20343d; border-color:#536c76; font-size:1rem; }
 .catan-select [data-slot=select-item] { padding-block:10px; min-height:44px; }

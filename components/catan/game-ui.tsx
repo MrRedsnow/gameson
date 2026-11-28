@@ -31,8 +31,8 @@ export function TargetPoints({ value, onChange, disabled = false }: { value: num
 }
 export function CatanRules() {
   return <details className="catan-rules"><summary><BookOpen aria-hidden="true" />Spielregeln &amp; Baukosten</summary><div>
-    <p>Für 3–4 Personen. Das Siegpunktziel wählt ihr vor dem Start (8–15, Standard 12; Originalregel: 10).</p>
-    <p><strong>Kartenabstimmung:</strong> Vor jeder Partie stimmen alle über die Karte ab. Nach allen Stimmen gilt die Mehrheit; bei 2:2 entscheidet die Spielleitung. Bei Ablehnung wird eine neue Karte erzeugt und erneut abgestimmt. Lokal ist die zuerst eingetragene Person die Spielleitung.</p>
+    <p>Online für 3–8 Personen, an einem Gerät für 3–4. Das Siegpunktziel wählt ihr vor dem Start (8–15, Standard 12, Originalregel 10).</p>
+    <p><strong>Kartenabstimmung:</strong> Vor jeder Partie stimmen alle über die Karte ab. Nach allen Stimmen gilt die Mehrheit. Bei Gleichstand entscheidet die Spielleitung. Bei Ablehnung wird eine neue Karte derselben Größe erzeugt und erneut abgestimmt. Lokal ist die zuerst eingetragene Person die Spielleitung.</p>
     <ol>
       <li><strong>Gründen:</strong> Reihum je eine Siedlung und Straße setzen, anschließend rückwärts die zweite. Nur die zweite Siedlung bringt Startrohstoffe.</li>
       <li><strong>Würfeln:</strong> Passende Landschaften geben allen angrenzenden Siedlungen einen, Städten zwei Rohstoffe. Der Räuber blockiert sein Feld.</li>

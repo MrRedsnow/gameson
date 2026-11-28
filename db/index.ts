@@ -92,6 +92,7 @@ export async function ensureSchema() {
       const additiveCatanColumns = [
         ["discoverable", "ALTER TABLE catan_lobbies ADD COLUMN discoverable INTEGER DEFAULT 1 NOT NULL"],
         ["network_hash", "ALTER TABLE catan_lobbies ADD COLUMN network_hash TEXT DEFAULT '' NOT NULL"],
+        ["player_mode", "ALTER TABLE catan_lobbies ADD COLUMN player_mode TEXT DEFAULT '3-4' NOT NULL"],
       ] as const;
       const missingCatanColumns = additiveCatanColumns.filter(([name]) => !existingCatanColumns.has(name));
       if (missingCatanColumns.length) await db.batch(missingCatanColumns.map(([, statement]) => db.prepare(statement)));

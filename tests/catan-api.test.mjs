@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { readFile, mkdir, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -6,7 +7,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { after } from "node:test";
 import { build } from "esbuild";
-import { legalSettlements } from "../lib/catan.ts";
+import { COSTS, legalCities, legalRoads, legalSettlements } from "../lib/catan.ts";
 import { submitCatanMapVote } from "../lib/catan-map-vote-client.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -14,6 +15,11 @@ const out = resolve(root, `.wrangler/test-artifacts/catan-api-${process.pid}.cjs
 const db = new DatabaseSync(":memory:");
 db.exec(await readFile(resolve(root, "drizzle/0007_catan.sql"), "utf8"));
 db.exec(await readFile(resolve(root, "drizzle/0008_catan_nearby.sql"), "utf8"));
+const legacySession = { lobbyId: "LEGACY", token: "a".repeat(64) };
+const legacyHost = { id: "legacy-host", name: "Alex", tokenHash: createHash("sha256").update(legacySession.token).digest("hex") };
+db.prepare("INSERT INTO catan_lobbies (id, name, normalized_name, host_player_id, target_points, members, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+  .run(legacySession.lobbyId, "Alte Lobby", "alte lobby", legacyHost.id, 12, JSON.stringify([legacyHost]), 1, Date.now(), Date.now());
+db.exec(await readFile(resolve(root, "drizzle/0012_catan_player_mode.sql"), "utf8"));
 db.exec("CREATE TABLE rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
 // Use actual SQLite and the real HTTP handlers. Only the Workers binding is
 // replaced, so CAS, constraints, projection and request validation are exercised.
@@ -63,10 +69,37 @@ async function create(name, points, ip) { const r = await post({ action: "create
 async function join(code, name, ip) { return post({ action: "join", code, playerName: name }, undefined, ip); }
 async function command(session, action, extra = {}, ip) { const { body } = await get(session, ip); return post({ action, lobbyId: session.lobbyId, revision: body.lobby.revision, ...extra }, session, ip); }
 
+function confirmed(response) {
+  assert.equal(response.status, 200, response.body.error);
+  return response.body;
+}
+
+async function voteTogether(players, initial, accepts, ip) {
+  return Promise.all(players.map(async (person, index) => {
+    let current = confirmed(await get(person.session, ip));
+    const move = { type: "map_vote", mapId: initial.game.mapVote.id, accept: accepts(index) };
+    let attempts = 0;
+    const outcome = await submitCatanMapVote(move, initial.game.id, {
+      readState: () => current,
+      async submit(revision) {
+        attempts++;
+        const response = await post({ action: "move", lobbyId: person.session.lobbyId, revision, move }, person.session, ip);
+        if (response.status !== 200) throw Object.assign(new Error(response.body.error), { status: response.status });
+        current = response.body.state;
+        return current;
+      },
+      async refresh() { current = confirmed(await get(person.session, ip)); },
+      isConflict: (error) => error.status === 409,
+    });
+    assert.ok(outcome);
+    return attempts;
+  }));
+}
+
 test("Catan-Lobby: Standard 12, einstellbar, Beitritt per Name/Code, maximal vier", async () => {
   const a = await create("Viererspiel"); assert.equal(a.state.lobby.targetPoints, 12); assert.equal(a.state.members.length, 1);
   assert.equal((await command(a.session, "start")).status, 400);
-  assert.equal((await command(a.session, "settings", { targetPoints: 10 })).body.state.lobby.targetPoints, 10);
+  assert.equal((await command(a.session, "settings", { targetPoints: 10, playerMode: "3-4" })).body.state.lobby.targetPoints, 10);
   const b = (await join("viererspiel", "Ben")).body; assert.equal(b.state.members.length, 2);
   assert.equal((await command(b.session, "settings", { targetPoints: 15 })).status, 403);
   assert.equal((await command(b.session, "start")).status, 403);
@@ -82,30 +115,218 @@ test("Catan-Lobby: Standard 12, einstellbar, Beitritt per Name/Code, maximal vie
   assert.equal((await command(a.session, "reset")).status, 400);
 });
 
+test("automatic lobbies follow the current roster and keep up to eight places open", async () => {
+  const wlan = "203.0.113.56";
+  const host = await create("Automatische Größe", 12, wlan);
+  const code = host.session.lobbyId;
+  assert.equal(host.state.lobby.playerMode, "auto");
+  assert.equal(host.state.lobby.playerTier, "3-4");
+  assert.equal(host.state.lobby.capacity, 8);
+
+  const joined = [];
+  const expectedTiers = ["3-4", "3-4", "3-4", "5-6", "5-6", "7-8", "7-8"];
+  for (const [index, tier] of expectedTiers.entries()) {
+    const guest = confirmed(await join(code, `Mitspielend ${index + 2}`, wlan));
+    joined.push(guest);
+    assert.equal(guest.state.lobby.playerTier, tier);
+    assert.equal(guest.state.lobby.capacity, 8);
+    assert.equal(publications.at(-1).revision, guest.state.lobby.revision);
+    const waiting = confirmed(await nearby(wlan)).lobbies;
+    assert.deepEqual(waiting, index === 6 ? [] : [{ id: code, name: "Automatische Größe", player_count: index + 2, capacity: 8 }]);
+  }
+  assert.equal((await join(code, "Neunte Person", wlan)).status, 409);
+
+  for (const [index, tier] of ["7-8", "5-6", "5-6", "3-4"].entries()) {
+    const guest = joined.pop();
+    assert.equal(confirmed(await command(guest.session, "leave", {}, wlan)).left, true);
+    const reconnected = confirmed(await get(host.session, wlan));
+    assert.equal(reconnected.lobby.playerTier, tier);
+    assert.equal(reconnected.members.length, 7 - index);
+  }
+});
+
+test("manual tiers enforce both seat limits and survive membership changes and host handoff", async () => {
+  const host = await create("Manuelle Größe");
+  const code = host.session.lobbyId;
+  const earlyGuests = [];
+  for (const name of ["Ben", "Clara", "David"]) earlyGuests.push(confirmed(await join(code, name)));
+  const [nextHost] = earlyGuests;
+  assert.equal((await command(nextHost.session, "settings", { playerMode: "7-8" })).status, 403);
+  assert.equal((await command(host.session, "settings", { playerMode: "9-10" })).status, 400);
+  const manual = confirmed(await command(host.session, "settings", { playerMode: "7-8" })).state;
+  assert.equal(manual.lobby.playerMode, "7-8");
+  assert.equal(manual.lobby.playerTier, "7-8");
+  assert.equal(manual.lobby.capacity, 8);
+  assert.equal((await command(host.session, "start")).status, 400);
+
+  const fifth = confirmed(await join(code, "Eva"));
+  assert.equal(fifth.state.lobby.playerTier, "7-8");
+  assert.equal((await command(host.session, "settings", { playerMode: "3-4" })).status, 400);
+  assert.deepEqual(confirmed(await get(host.session)), { ...fifth.state, me: host.state.me });
+  assert.equal(confirmed(await command(host.session, "leave")).left, true);
+  assert.equal(confirmed(await command(fifth.session, "leave")).left, true);
+  const handedOff = confirmed(await get(nextHost.session));
+  assert.equal(handedOff.lobby.hostPlayerId, nextHost.state.me.id);
+  assert.equal(handedOff.lobby.playerMode, "7-8");
+  assert.equal(handedOff.members.length, 3);
+  assert.equal((await command(nextHost.session, "start")).status, 400);
+
+  const medium = confirmed(await command(nextHost.session, "settings", { playerMode: "5-6" })).state;
+  assert.equal(medium.lobby.capacity, 6);
+  for (const name of ["Finn", "Greta", "Hugo"]) assert.equal((await join(code, name)).status, 200);
+  assert.equal((await join(code, "Siebte Person")).status, 409);
+  const auto = confirmed(await command(nextHost.session, "settings", { playerMode: "auto" })).state;
+  assert.equal(auto.lobby.playerTier, "5-6");
+  assert.equal(auto.lobby.capacity, 8);
+  const seventh = confirmed(await join(code, "Siebte Person"));
+  assert.equal(seventh.state.lobby.playerTier, "7-8");
+  const started = confirmed(await command(nextHost.session, "start")).state;
+  assert.equal(started.game.playerTier, "7-8");
+  assert.equal((await command(nextHost.session, "settings", { playerMode: "7-8" })).status, 400);
+});
+
+test("legacy waiting lobbies inherit the four-seat limit and can opt into automatic sizing", async () => {
+  const reopened = confirmed(await get(legacySession));
+  assert.equal(reopened.lobby.playerMode, "3-4");
+  assert.equal(reopened.lobby.capacity, 4);
+  assert.equal(confirmed(await command(legacySession, "settings", { playerMode: "auto" })).state.lobby.capacity, 8);
+});
+
+test("a simultaneous fifth join and start never commit inconsistent roster and tier", async () => {
+  const wlan = "203.0.113.57";
+  const host = await create("Beitritt beim Start", 12, wlan);
+  const code = host.session.lobbyId;
+  for (const name of ["Ben", "Clara", "David"]) confirmed(await join(code, name, wlan));
+  const before = confirmed(await get(host.session, wlan));
+  const [joined, start] = await Promise.all([
+    join(code, "Eva", wlan),
+    post({ action: "start", lobbyId: code, revision: before.lobby.revision }, host.session, wlan),
+  ]);
+  assert.deepEqual([joined.status, start.status].sort(), [200, 409]);
+  const fifthJoined = joined.status === 200;
+  const after = fifthJoined ? confirmed(await command(host.session, "start", {}, wlan)).state : confirmed(await get(host.session, wlan));
+  assert.equal(after.game.players.length, fifthJoined ? 5 : 4);
+  assert.deepEqual(after.game.players.map((player) => player.id).sort(), after.members.map((member) => member.id).sort());
+  assert.equal(after.game.playerTier, fifthJoined ? "5-6" : "3-4");
+  assert.equal(after.game.board.hexes.length === 19, !fifthJoined);
+});
+
+test("eight players on one network can join, vote simultaneously, play and return to the lobby", async () => {
+  const wlan = "203.0.113.58";
+  const host = await create("Achterrunde", 8, wlan);
+  const code = host.session.lobbyId;
+  confirmed(await command(host.session, "settings", { playerMode: "7-8" }, wlan));
+  const joined = await Promise.all(["Ben", "Clara", "David", "Eva", "Finn", "Greta", "Hugo"].map((name) => join(code, name, wlan)));
+  const participants = [host, ...joined.map(confirmed)];
+  const sessions = new Map(participants.map((person) => [person.state.me.id, person.session]));
+  const afterJoin = confirmed(await get(host.session, wlan));
+  assert.equal(afterJoin.members.length, 8);
+  assert.equal(new Set(afterJoin.members.map(({ id }) => id)).size, 8);
+  assert.equal(afterJoin.lobby.revision, 9);
+
+  const start = confirmed(await command(host.session, "start", {}, wlan)).state;
+  assert.equal(start.game.playerTier, "7-8");
+  assert.ok(start.game.board.hexes.length > 19);
+  const attempts = await voteTogether(participants, start, (index) => index < 4, wlan);
+  assert.ok(attempts.some((attempt) => attempt > 1));
+  const tied = confirmed(await get(host.session, wlan));
+  assert.equal(tied.lobby.revision, start.lobby.revision + 8);
+  assert.equal(Object.keys(tied.game.mapVote.votes).length, 8);
+  assert.equal(tied.game.mapVote.id, start.game.mapVote.id);
+  const tieMove = { type: "resolve_map_tie", mapId: tied.game.mapVote.id, accept: false };
+  assert.equal((await command(participants[1].session, "move", { move: tieMove }, wlan)).status, 400);
+  const newMap = confirmed(await command(host.session, "move", { move: tieMove }, wlan)).state;
+  assert.notEqual(newMap.game.mapVote.id, tied.game.mapVote.id);
+  assert.deepEqual(newMap.game.mapVote.votes, {});
+  assert.equal(newMap.game.id, tied.game.id);
+  assert.equal(newMap.game.playerTier, tied.game.playerTier);
+  assert.equal(newMap.game.board.hexes.length, tied.game.board.hexes.length);
+  assert.deepEqual(newMap.game.bank, tied.game.bank);
+  await voteTogether(participants, newMap, () => true, wlan);
+
+  async function move(playerId, action) {
+    return confirmed(await command(sessions.get(playerId), "move", { move: action }, wlan)).state.game;
+  }
+
+  let game = confirmed(await get(host.session, wlan)).game;
+  const turnOrder = game.players.map(({ id }) => id);
+  for (const playerId of [...turnOrder, ...turnOrder.toReversed()]) {
+    assert.equal(game.phase, "setup_settlement");
+    assert.equal(game.players[game.currentPlayer].id, playerId);
+    const settlement = legalSettlements(game, playerId, true)[0];
+    game = await move(playerId, { type: "build", building: "settlement", position: settlement });
+    assert.equal(game.phase, "setup_road");
+    const road = legalRoads(game, playerId, settlement)[0];
+    game = await move(playerId, { type: "build", building: "road", position: road });
+  }
+  assert.ok(game.players.every((player) => player.pieces.road === 2 && player.pieces.settlement === 2));
+
+  async function rollAndResolve(playerId) {
+    let rolled = await move(playerId, { type: "roll" });
+    for (const [owner, count] of Object.entries(rolled.discards)) {
+      let remaining = count;
+      const ownView = confirmed(await get(sessions.get(owner), wlan));
+      const resources = {};
+      for (const [resource, amount] of Object.entries(ownView.game.me.resources)) {
+        resources[resource] = Math.min(remaining, amount);
+        remaining -= resources[resource];
+      }
+      assert.equal(remaining, 0);
+      rolled = await move(owner, { type: "discard", resources });
+    }
+    if (rolled.phase === "robber") {
+      const hex = rolled.board.hexes.find(({ id }) => id !== rolled.robberHex).id;
+      rolled = await move(playerId, { type: "move_robber", hex });
+    }
+    if (rolled.phase === "steal") rolled = await move(playerId, { type: "steal", victimId: rolled.victims[0] });
+    assert.equal(rolled.phase, "main");
+    return rolled;
+  }
+
+  for (const playerId of turnOrder) {
+    assert.equal(game.phase, "roll");
+    assert.equal(game.players[game.currentPlayer].id, playerId);
+    await rollAndResolve(playerId);
+    game = await move(playerId, { type: "end_turn" });
+  }
+  assert.equal(game.turn, 9);
+
+  // Seed just the pre-winning hand so the public action and reset run through the real handlers.
+  const winner = turnOrder[0];
+  game = await rollAndResolve(winner);
+  const saved = JSON.parse(db.prepare("SELECT game FROM catan_lobbies WHERE id = ?").get(code).game);
+  const player = saved.players.find(({ id }) => id === winner);
+  for (const [resource, cost] of Object.entries(COSTS.city)) {
+    const amount = Math.max(0, cost - player.resources[resource]);
+    saved.bank[resource] -= amount;
+    player.resources[resource] += amount;
+  }
+  for (let index = 0; index < 5; index++) {
+    const cardIndex = saved.deck.indexOf("victory");
+    assert.ok(cardIndex >= 0);
+    const [type] = saved.deck.splice(cardIndex, 1);
+    player.development.push({ id: `test-victory-${index}`, type, boughtOnTurn: 1 });
+  }
+  db.prepare("UPDATE catan_lobbies SET game = ? WHERE id = ?").run(JSON.stringify(saved), code);
+  const finished = await move(winner, { type: "build", building: "city", position: legalCities(game, winner)[0] });
+  assert.equal(finished.phase, "finished");
+  assert.equal(finished.winner, winner);
+  assert.equal((await command(participants[1].session, "reset", {}, wlan)).status, 403);
+  const waiting = confirmed(await command(host.session, "reset", {}, wlan)).state;
+  assert.equal(waiting.game, null);
+  assert.equal(waiting.lobby.playerMode, "7-8");
+  assert.deepEqual(waiting.members, afterJoin.members);
+});
+
 test("simultaneous online votes retry CAS conflicts without lost votes and publish the accepted map", async () => {
   const a = await create("Kartenwahl"); const b = (await join(a.session.lobbyId, "Ben")).body;
   const c = (await join(a.session.lobbyId, "Clara")).body; const d = (await join(a.session.lobbyId, "David")).body;
   await command(a.session, "start"); const players = [a, b, c, d];
   const initial = (await get(a.session)).body; const mapId = initial.game.mapVote.id;
   assert.equal((await command(a.session, "move", { move: { type: "roll" } })).status, 400);
-  const publishedBefore = publications.length; const attempts = [];
-  const outcomes = await Promise.all(players.map(async (person, index) => {
-    let current = (await get(person.session)).body;
-    const move = { type: "map_vote", mapId, accept: index !== 3 }; let count = 0;
-    const result = await submitCatanMapVote(move, initial.game.id, {
-      readState: () => current,
-      async submit(revision) {
-        count++;
-        const response = await post({ action: "move", lobbyId: person.session.lobbyId, revision, move }, person.session);
-        if (response.status !== 200) throw Object.assign(new Error(response.body.error), { status: response.status });
-        current = response.body.state; return current;
-      },
-      async refresh() { current = (await get(person.session)).body; },
-      isConflict: (error) => error.status === 409,
-    });
-    attempts.push(count); return result;
-  }));
-  assert.ok(outcomes.every(Boolean)); assert.ok(attempts.some((n) => n > 1)); assert.ok(attempts.every((n) => n <= 4));
+  const publishedBefore = publications.length;
+  const attempts = await voteTogether(players, initial, (index) => index !== 3);
+  assert.ok(attempts.some((n) => n > 1)); assert.ok(attempts.every((n) => n <= 4));
   const after = (await get(a.session)).body;
   assert.equal(after.game.phase, "setup_settlement"); assert.equal(after.game.mapVote, undefined);
   assert.deepEqual(after.game.board, initial.game.board); assert.equal(after.lobby.revision, initial.lobby.revision + 4);
@@ -248,7 +469,7 @@ test("Catan-Lobbys sind für Geräte im selben Netzwerk auffindbar, bis sie star
   const wlan = "203.0.113.7"; const elsewhere = "198.51.100.9";
   const a = await create("Nachbarschaft", 12, wlan);
   assert.equal(a.state.lobby.discoverable, true);
-  assert.deepEqual((await nearby(wlan)).body.lobbies, [{ id: a.session.lobbyId, name: "Nachbarschaft", player_count: 1 }]);
+  assert.deepEqual((await nearby(wlan)).body.lobbies, [{ id: a.session.lobbyId, name: "Nachbarschaft", player_count: 1, capacity: 8 }]);
   assert.deepEqual((await nearby(elsewhere)).body.lobbies, []);
   const hidden = await command(a.session, "settings", { discoverable: false }, wlan);
   assert.equal(hidden.status, 200); assert.equal(hidden.body.state.lobby.discoverable, false);
@@ -262,6 +483,7 @@ test("Catan-Lobbys sind für Geräte im selben Netzwerk auffindbar, bis sie star
   assert.equal((await get(b.session, wlan)).status, 200);
   assert.equal((await nearby(elsewhere)).body.lobbies[0].player_count, 2);
   assert.deepEqual((await nearby(wlan)).body.lobbies, []);
+  assert.equal((await command(a.session, "settings", { playerMode: "3-4" }, elsewhere)).status, 200);
   for (const name of ["Clara", "David"]) assert.equal((await join(a.session.lobbyId, name, wlan)).status, 200);
   assert.deepEqual((await nearby(elsewhere)).body.lobbies, []);
   const c = await create("Startbereit", 10, wlan);

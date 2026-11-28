@@ -13,8 +13,15 @@ export const RESOURCE_INFO: Record<Resource, { label: string; terrain: string; c
   grain: { label: "Getreide", terrain: "Ackerland", color: "#dbb356", symbol: "✳" },
   ore: { label: "Erz", terrain: "Gebirge", color: "#77879b", symbol: "◆" },
 };
-export const PLAYER_COLORS = ["#eb7959", "#63a9e9", "#eee7d2", "#b58cdd"];
-export const PLAYER_COLOR_NAMES = ["Rot", "Blau", "Weiß", "Violett"];
+export const PLAYER_COLORS = ["#eb7959", "#63a9e9", "#eee7d2", "#b58cdd", "#6fb66e", "#e8bc4d", "#4a5277", "#e977ad"];
+export const PLAYER_COLOR_NAMES = ["Rot", "Blau", "Weiß", "Violett", "Grün", "Gelb", "Dunkelblau", "Rosa"];
+export const CATAN_DEFAULT_PLAYER_TIER = "3-4" as const;
+export const CATAN_PLAYER_TIERS = {
+  "3-4": { min: 3, max: 4 },
+  "5-6": { min: 5, max: 6 },
+  "7-8": { min: 7, max: 8 },
+} as const;
+export type CatanPlayerTier = keyof typeof CATAN_PLAYER_TIERS;
 export const DEFAULT_TARGET_POINTS = 12;
 export const MIN_TARGET_POINTS = 8;
 export const MAX_TARGET_POINTS = 15;
@@ -55,6 +62,8 @@ export type CatanNotification = {
 };
 export type CatanGame = {
   version: 1; id: string; board: Board; players: CatanPlayer[]; targetPoints: number; bank: Resources;
+  // Games saved before the larger layouts used the classic tier.
+  playerTier?: CatanPlayerTier;
   deck: Development[]; currentPlayer: number; phase: CatanPhase; turn: number; setupIndex: number; setupVertex: number | null;
   robberHex: number; dice: [number, number] | null; playedDevelopment: boolean; freeRoads: number; returnPhase: "roll" | "main";
   discards: Record<string, number>; victims: string[]; longestRoad: string | null; largestArmy: string | null;
@@ -101,24 +110,68 @@ function shuffled<T>(values: T[], random: Random): T[] {
 }
 function assert(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message); }
 function isResource(value: unknown): value is Resource { return RESOURCES.includes(value as Resource); }
-function readResources(value: unknown): Resources {
+function readResources(value: unknown, tier: CatanPlayerTier | undefined): Resources {
   assert(value && typeof value === "object" && !Array.isArray(value), "Wähle gültige Rohstoffe.");
   const object = value as Record<string, unknown>;
   assert(Object.keys(object).every(isResource), "Unbekannter Rohstoff.");
   const result = emptyResources();
+  const max = catanResourceCardsPerType(tier);
   for (const r of RESOURCES) {
     const n = object[r] ?? 0;
-    assert(typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= RESOURCE_CARDS_PER_TYPE, `Die Rohstoffmenge muss zwischen 0 und ${RESOURCE_CARDS_PER_TYPE} liegen.`);
+    assert(typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= max, `Die Rohstoffmenge muss zwischen 0 und ${max} liegen.`);
     result[r] = n;
   }
   return result;
 }
 
-export function createBoard(random: Random = randomIndex): Board {
+type CatanLayout = {
+  bounds: { q: number; r: number; diagonal: number };
+  terrain: Record<Resource, number>;
+  numbers: number[];
+  genericHarbors: number;
+  harborsPerResource: number;
+  resourceCards: number;
+  development: Record<Development, number>;
+};
+
+const CATAN_LAYOUTS: Record<CatanPlayerTier, CatanLayout> = {
+  "3-4": {
+    bounds: { q: 2, r: 2, diagonal: 2 },
+    terrain: { wood: 4, brick: 3, wool: 4, grain: 4, ore: 3 },
+    numbers: [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12],
+    genericHarbors: 4, harborsPerResource: 1, resourceCards: RESOURCE_CARDS_PER_TYPE,
+    development: { knight: 14, victory: 5, road_building: 2, plenty: 2, monopoly: 2 },
+  },
+  "5-6": {
+    bounds: { q: 3, r: 2, diagonal: 3 },
+    terrain: { wood: 6, brick: 5, wool: 6, grain: 6, ore: 5 },
+    numbers: [2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 11, 12, 12],
+    genericHarbors: 6, harborsPerResource: 1, resourceCards: 29,
+    development: { knight: 21, victory: 8, road_building: 3, plenty: 3, monopoly: 3 },
+  },
+  "7-8": {
+    bounds: { q: 3, r: 3, diagonal: 4 },
+    terrain: { wood: 9, brick: 8, wool: 9, grain: 9, ore: 7 },
+    numbers: [
+      2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6,
+      8, 8, 8, 8, 8, 9, 9, 9, 9, 9, 10, 10, 10, 10, 10, 11, 11, 11, 11, 12, 12,
+    ],
+    genericHarbors: 5, harborsPerResource: 2, resourceCards: 38,
+    development: { knight: 28, victory: 10, road_building: 4, plenty: 4, monopoly: 4 },
+  },
+};
+
+export function catanResourceCardsPerType(tier: CatanPlayerTier = CATAN_DEFAULT_PLAYER_TIER): number {
+  return CATAN_LAYOUTS[tier].resourceCards;
+}
+
+export function createBoard(random: Random = randomIndex, tier: CatanPlayerTier = CATAN_DEFAULT_PLAYER_TIER): Board {
+  const layout = CATAN_LAYOUTS[tier];
+  const { q: qRadius, r: rRadius, diagonal } = layout.bounds;
   const board: Board = { hexes: [], vertices: [], edges: [], harbors: [] };
   const vertexMap = new Map<string, number>(); const edgeMap = new Map<string, number>();
-  for (let r = -2; r <= 2; r++) for (let q = -2; q <= 2; q++) {
-    if (Math.abs(q + r) > 2) continue;
+  for (let r = -rRadius; r <= rRadius; r++) for (let q = -qRadius; q <= qRadius; q++) {
+    if (Math.abs(q + r) > diagonal) continue;
     const id = board.hexes.length; const x = Math.sqrt(3) * 54 * (q + r / 2); const y = 81 * r;
     const hex: Hex = { id, q, r, x, y, resource: "desert", number: null, vertices: [] };
     for (let corner = 0; corner < 6; corner++) {
@@ -144,12 +197,12 @@ export function createBoard(random: Random = randomIndex): Board {
     }
     board.hexes.push(hex);
   }
-  // Independent uniform shuffles keep the base inventory without filtering
+  // Independent uniform shuffles keep the selected inventory without filtering
   // clusters or adjacent red numbers. Every reroll uses this same distribution.
-  const terrain = shuffled<Hex["resource"]>(["wood", "wood", "wood", "wood", "brick", "brick", "brick", "wool", "wool", "wool", "wool", "grain", "grain", "grain", "grain", "ore", "ore", "ore", "desert"], random);
+  const terrain = shuffled<Hex["resource"]>([...RESOURCES.flatMap((resource) => Array<Resource>(layout.terrain[resource]).fill(resource)), "desert"], random);
   board.hexes.forEach((hex, id) => { hex.resource = terrain[id]; });
   const productive = board.hexes.filter((h) => h.resource !== "desert");
-  const numbers = shuffled([2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12], random);
+  const numbers = shuffled(layout.numbers, random);
   productive.forEach((hex, i) => { hex.number = numbers[i]; });
   const coast = board.edges.filter((edge) => edge.hexes.length === 1);
   const perimeter: Edge[] = [coast[0]]; let end = coast[0].b;
@@ -157,11 +210,14 @@ export function createBoard(random: Random = randomIndex): Board {
     const edge = coast.find((e) => !perimeter.includes(e) && (e.a === end || e.b === end))!;
     perimeter.push(edge); end = edge.a === end ? edge.b : edge.a;
   }
-  const harbors = shuffled<Resource | "any">(["any", "any", "any", "any", ...RESOURCES], random);
+  const harbors = shuffled<Resource | "any">([
+    ...Array<"any">(layout.genericHarbors).fill("any"),
+    ...RESOURCES.flatMap((resource) => Array<Resource>(layout.harborsPerResource).fill(resource)),
+  ], random);
   // A harbor occupies two vertices, so leave at least one free coastal edge
   // between harbors. Uniform gap compositions plus a uniform starting edge
-  // give every nonoverlapping set of nine coastal positions the same chance:
-  // each set has exactly nine representations, one per possible first harbor.
+  // give every nonoverlapping placement the same chance. Each placement has
+  // one representation for each choice of starting harbor.
   const gaps = Array<number>(harbors.length).fill(2);
   const separators = shuffled([
     ...Array<boolean>(perimeter.length - 2 * harbors.length).fill(false),
@@ -178,17 +234,21 @@ export function createBoard(random: Random = randomIndex): Board {
   return board;
 }
 
-export function createCatanGame(seats: { id: string; name: string }[], targetPoints = DEFAULT_TARGET_POINTS, random: Random = randomIndex, hostPlayerId = seats[0]?.id): CatanGame {
-  assert(seats.length >= 3 && seats.length <= 4, "Catan wird mit 3 bis 4 Personen gespielt.");
+export function createCatanGame(seats: { id: string; name: string }[], targetPoints = DEFAULT_TARGET_POINTS, random: Random = randomIndex, hostPlayerId = seats[0]?.id, playerTier: CatanPlayerTier = CATAN_DEFAULT_PLAYER_TIER): CatanGame {
+  const { min, max } = CATAN_PLAYER_TIERS[playerTier];
+  assert(seats.length >= min && seats.length <= max, `Catan wird mit ${min} bis ${max} Personen gespielt.`);
   assert(new Set(seats.map((p) => p.id)).size === seats.length, "Jede Person braucht einen eigenen Platz.");
   assert(seats.some((p) => p.id === hostPlayerId), "Die Spielleitung muss Teil der Partie sein.");
   const names = seats.map((p) => p.name.trim().normalize("NFKC").toLocaleLowerCase("de"));
   assert(names.every((name) => name.length >= 1 && name.length <= 24) && new Set(names).size === names.length, "Bitte gebt unterschiedliche Namen mit 1 bis 24 Zeichen ein.");
-  const board = createBoard(random); const start = random(seats.length);
+  const board = createBoard(random, playerTier); const start = random(seats.length);
+  const layout = CATAN_LAYOUTS[playerTier];
+  const developmentOrder = ["knight", "victory", "road_building", "plenty", "monopoly"] as const;
   const players = seats.map((p, color) => ({ id: p.id, name: p.name.trim(), color, resources: emptyResources(), development: [], knights: 0 }));
   const game: CatanGame = {
-    version: 1, id: crypto.randomUUID(), board, players: [...players.slice(start), ...players.slice(0, start)], targetPoints: validateTargetPoints(targetPoints), bank: emptyResources(RESOURCE_CARDS_PER_TYPE),
-    deck: shuffled<Development>([...Array<Development>(14).fill("knight"), ...Array<Development>(5).fill("victory"), "road_building", "road_building", "plenty", "plenty", "monopoly", "monopoly"], random),
+    version: 1, id: crypto.randomUUID(), board, playerTier, players: [...players.slice(start), ...players.slice(0, start)], targetPoints: validateTargetPoints(targetPoints),
+    bank: emptyResources(layout.resourceCards),
+    deck: shuffled(developmentOrder.flatMap((type) => Array<Development>(layout.development[type]).fill(type)), random),
     currentPlayer: 0, phase: "map_vote", mapVote: { id: crypto.randomUUID(), hostPlayerId, votes: {} }, turn: 0, setupIndex: 0, setupVertex: null, robberHex: board.hexes.find((h) => h.resource === "desert")!.id,
     dice: null, playedDevelopment: false, freeRoads: 0, returnPhase: "main", discards: {}, victims: [], longestRoad: null, largestArmy: null, trade: null, winner: null, log: [], sequence: 0, notifications: [],
   };
@@ -208,7 +268,7 @@ function resolveMap(game: CatanGame, accept: boolean, random: Random) {
     delete game.mapVote; game.phase = "setup_settlement";
     addLog(game, `Die Karte ist angenommen. ${game.players[0].name} beginnt. Gründet zuerst reihum, dann in umgekehrter Reihenfolge.`);
   } else {
-    game.board = createBoard(random);
+    game.board = createBoard(random, game.playerTier);
     game.robberHex = game.board.hexes.find((h) => h.resource === "desert")!.id;
     game.mapVote = { id: crypto.randomUUID(), hostPlayerId: game.mapVote!.hostPlayerId, votes: {} };
     addLog(game, "Die Karte wurde abgelehnt. Eine neue Karte steht zur Abstimmung bereit.");
@@ -503,7 +563,7 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
     }
     case "discard": {
       assert(game.phase === "discard" && game.discards[actorId] > 0, "Du musst gerade keine Rohstoffe abgeben.");
-      const bag = readResources(action.resources);
+      const bag = readResources(action.resources, game.playerTier);
       assert(resourceCount(bag) === game.discards[actorId], `Gib genau ${game.discards[actorId]} Rohstoffkarten ab.`);
       transfer(player.resources, game.bank, bag); delete game.discards[actorId];
       addLog(game, `${player.name} gibt ${resourceCount(bag)} Rohstoffkarten ab.`);
@@ -538,7 +598,7 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
       main(); const to = game.players.find((p) => p.id === action.toId);
       assert(action.toId === null ? active.id === actorId : to && to.id !== actorId && (active.id === actorId || active.id === to.id), "Ein Handel muss die Person am Zug einschließen.");
       assert(!game.trade || game.trade.fromId === actorId || isTradeRecipient(game.trade, actorId), "Warte, bis der laufende Handel beendet ist.");
-      const give = readResources(action.give); const receive = readResources(action.receive);
+      const give = readResources(action.give, game.playerTier); const receive = readResources(action.receive, game.playerTier);
       assert(resourceCount(give) > 0 && resourceCount(receive) > 0, "Beide Seiten müssen Rohstoffe tauschen.");
       assert(RESOURCES.every((r) => !give[r] || !receive[r]), "Gleiche Rohstoffarten dürfen nicht auf beiden Seiten stehen.");
       assert(canAfford(player.resources, give), "Du besitzt die angebotenen Rohstoffe nicht.");
@@ -583,7 +643,7 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
         game.freeRoads = Math.min(2, 15 - pieceCounts(game, actorId).road); game.phase = "free_roads";
       }
       if (card.type === "plenty") {
-        const bag = readResources(action.resources);
+        const bag = readResources(action.resources, game.playerTier);
         assert(resourceCount(bag) === Math.min(2, resourceCount(game.bank)), "Wähle zwei verfügbare Rohstoffe aus der Bank.");
         transfer(game.bank, player.resources, bag);
       }

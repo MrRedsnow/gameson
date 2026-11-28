@@ -150,7 +150,7 @@ export default function GamesonHome() {
             <span className="library-eyebrow">Handel &amp; Strategie</span>
             <h2>CATAN</h2>
             <p>Die Siedler von Catan: Handelt, baut und besiedelt die Insel.</p>
-            <div><span>3–4 Personen</span><span>Online &amp; 1 Gerät</span></div>
+            <div><span>3–8 Personen online</span><span>3–4 an 1 Gerät</span></div>
           </div>
           <strong>Spielen <span>→</span></strong>
         </a>

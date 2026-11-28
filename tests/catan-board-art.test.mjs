@@ -74,3 +74,14 @@ test("roads retain two construction strokes with shared nondegenerate paints and
   }
   assert.equal((html.match(/data-catan-number-hot="/g) ?? []).length, 18);
 });
+
+test("the largest island defines and uses a road paint for all eight player colors", () => {
+  const allSeats = Array.from({ length: 8 }, (_, index) => ({ id: String(index), name: `Person ${index}` }));
+  const large = createCatanGame(allSeats, 12, (size) => Math.min(3, size - 1), "0", "7-8");
+  large.players.forEach((player, index) => { large.board.edges[index].owner = player.id; });
+  const html = render(large);
+  const paints = [...html.matchAll(/<linearGradient id="([^"]+-road-\d)"/g)].map((match) => match[1]);
+  const usedPaints = [...html.matchAll(/stroke="url\(#([^)]+-road-\d)\)"/g)].map((match) => match[1]);
+  assert.equal(new Set(paints).size, 8);
+  assert.deepEqual(new Set(usedPaints), new Set(paints));
+});

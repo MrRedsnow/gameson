@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { ArrowRightLeft, ChevronRight, Landmark, Minus, Plus, Tag, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { PLAYER_COLORS, RESOURCES, RESOURCE_CARDS_PER_TYPE, RESOURCE_INFO, canAfford, emptyResources, isTradeRecipient, resourceCount, tradeRatio, type CatanView, type Resource, type Resources } from "@/lib/catan";
+import { PLAYER_COLORS, RESOURCES, RESOURCE_INFO, canAfford, catanResourceCardsPerType, emptyResources, isTradeRecipient, resourceCount, tradeRatio, type CatanView, type Resource, type Resources } from "@/lib/catan";
 import { missingResources } from "@/lib/catan-ux";
 import { ResourceIcon } from "./board";
 import { BagText, ResourceChoices, Screen, type Send } from "./play-primitives";
@@ -112,6 +112,7 @@ export function TradePanel({ game, send, busy, turnActions, onClose }: { game: C
   </Screen>;
 
   if (view === "compose") {
+    const resourceLimit = catanResourceCardsPerType(game.playerTier);
     const offered = emptyResources();
     const wanted = emptyResources();
     for (const resource of RESOURCES) {
@@ -139,7 +140,7 @@ export function TradePanel({ game, send, busy, turnActions, onClose }: { game: C
           const quantity = quantities[resource];
           const { label } = RESOURCE_INFO[resource];
           const available = me.resources[resource];
-          const minimum = -Math.min(available, RESOURCE_CARDS_PER_TYPE);
+          const minimum = -Math.min(available, resourceLimit);
           const tone = quantity < 0 ? " is-loss" : quantity > 0 ? " is-gain" : "";
           return <div className={`catan-trade-quantity${tone}`} key={resource}>
             <ResourceIcon resource={resource} />
@@ -147,7 +148,7 @@ export function TradePanel({ game, send, busy, turnActions, onClose }: { game: C
             <div className="catan-stepper">
               <Button type="button" variant="outline" size="icon" aria-label={`${label}: Minus`} disabled={busy || quantity <= minimum} onClick={() => changeQuantity(resource, -1)}><Minus /></Button>
               <output aria-label={`${label}: Tauschmenge`} aria-live="off">{signedQuantity(quantity)}</output>
-              <Button type="button" variant="outline" size="icon" aria-label={`${label}: Plus`} disabled={busy || quantity >= RESOURCE_CARDS_PER_TYPE} onClick={() => changeQuantity(resource, 1)}><Plus /></Button>
+              <Button type="button" variant="outline" size="icon" aria-label={`${label}: Plus`} disabled={busy || quantity >= resourceLimit} onClick={() => changeQuantity(resource, 1)}><Plus /></Button>
             </div>
           </div>;
         })}

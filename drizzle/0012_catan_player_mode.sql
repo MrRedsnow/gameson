@@ -1,0 +1,1 @@
+ALTER TABLE `catan_lobbies` ADD `player_mode` text DEFAULT '3-4' NOT NULL;

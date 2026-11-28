@@ -22,7 +22,9 @@ export async function submitCatanMapVote<T>(move: MapVoteAction, gameId: string,
     }
     try { return await environment.submit(state.lobby.revision); }
     catch (error) {
-      if (attempt >= 3 || !environment.isConflict(error)) throw error;
+      // One vote may commit per revision when everyone votes at once.
+      const maxAttempts = Math.max(4, game.players.length);
+      if (attempt + 1 >= maxAttempts || !environment.isConflict(error)) throw error;
       await environment.refresh();
     }
   }
