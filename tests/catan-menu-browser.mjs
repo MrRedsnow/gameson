@@ -44,7 +44,7 @@ async function visibleInViewport(locator, width, height) {
   const box = await locator.boundingBox();
   assert.ok(box.x >= -1 && box.y >= -1 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1, `Control clipped: ${JSON.stringify(box)} at ${width}×${height}`);
 }
-async function assertCompactHand(page, expanded) {
+async function assertResourceHand(page, { expanded, mobile }) {
   const hand = page.getByRole("group", { name: /^Deine Rohstoffe:/ });
   await expect(hand).toHaveAccessibleName(/5 Holz, 5 Lehm, 5 Wolle, 5 Getreide, 5 Erz/);
   await expect(hand.locator(".catan-hand-resource > svg")).toHaveCount(5);
@@ -58,8 +58,19 @@ async function assertCompactHand(page, expanded) {
     const gap = bounds.top - Math.max(icon.bottom, count.bottom);
     return getComputedStyle(label).visibility === "visible" && bounds.width > 1 && bounds.height > 1 && gap >= 0 && gap <= 3;
   })), "Each resource name is visible directly beneath its icon and count");
-  const { width, height } = await hand.boundingBox();
-  assert.ok(width <= (expanded ? 360 : 400) && height <= 40, "The hand stays compact");
+  const { x, width, height } = await hand.boundingBox();
+  if (expanded && mobile) {
+    const status = await page.locator(".catan-status-bar").boundingBox();
+    assert.ok(Math.abs(x - status.x) <= 1 && Math.abs(width - status.width) <= 1, "The fullscreen hand aligns with the status bar");
+    assert.ok(width >= page.viewportSize().width - 12, "The fullscreen hand fills the viewport inside its side padding");
+    assert.ok(height >= 42 && height <= 46, "Fullscreen mobile tiles leave room above and below their contents");
+  } else {
+    assert.ok(width <= (expanded ? 360 : 400) && height <= 40, "The hand stays compact");
+  }
+  assert.ok(await hand.locator(".catan-hand-resource").evaluateAll((tiles) => tiles.every((tile) => {
+    const style = getComputedStyle(tile);
+    return style.borderWidth === "1px" && !style.boxShadow.includes("inset");
+  })), "Each resource tile has a uniform border without an inner highlight");
 }
 async function assertFullscreenChrome(page, width, height) {
   const exit = page.getByRole("button", { name: "Vollbild der Insel schließen", exact: true });
@@ -210,7 +221,7 @@ try {
         await expect(page.getByRole("button", { name: "Insel verkleinern", exact: true })).toBeVisible();
         await expect(page.locator(".catan-status-roll").getByText("6", { exact: true })).toBeVisible();
       }
-      await assertCompactHand(page, expanded);
+      await assertResourceHand(page, { expanded, mobile: width < 900 });
       const activeName = page.locator(".catan-status-copy > strong");
       await expect(activeName).toBeVisible();
       await expect(activeName).toHaveText("Anna");
@@ -368,7 +379,15 @@ try {
   }
   await desktop.close();
 
-  console.log("Catan menu layouts passed at four viewport sizes, including compact desktop sheets and scrolling histories.");
+  const widePhone = await browser.newPage({ viewport: { width: 956, height: 440 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+  widePhone.on("pageerror", (error) => errors.push(error.message));
+  await widePhone.addInitScript(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
+  await loadPreview(widePhone);
+  await widePhone.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
+  await assertResourceHand(widePhone, { expanded: true, mobile: true });
+  await widePhone.close();
+
+  console.log("Catan menu layouts passed at four viewport sizes, with fullscreen resources also checked on a wide landscape phone.");
   const statusPage = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
   statusPage.on("pageerror", (error) => errors.push(error.message));
   await loadPreview(statusPage);
