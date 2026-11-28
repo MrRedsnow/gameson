@@ -141,7 +141,7 @@ function buildNavigation(html) {
 }
 
 test("zeigt fünf angeheftete Menübereiche mit sprechenden Gruppen", () => {
-  assert.deepEqual(CATAN_TABS.map((tab) => tab.label), ["Insel", "Karten", "Bauen", "Handel", "Übersicht"]);
+  assert.deepEqual(CATAN_TABS.map((tab) => tab.label), ["Insel", "Entw.", "Bauen", "Handel", "Übersicht"]);
   const game = acceptedCatanGame(seats, 12, sequence([0]));
   const html = ui(game, game.players[0].id);
   assert.match(html, /<nav[^>]*class="catan-nav"[^>]*aria-label="Spielmenü"/);
@@ -156,8 +156,7 @@ test("zeigt fünf angeheftete Menübereiche mit sprechenden Gruppen", () => {
   for (const tab of CATAN_TABS.filter((tab) => tab.id !== "insel")) assert.match(menu(html, tab.id), /role="dialog"/);
   assert.match(html, /Deine Rohstoffe: 0 Holz, 0 Lehm, 0 Wolle, 0 Getreide, 0 Erz/);
   assert.doesNotMatch(html, /catan-hand-meta|>Deine Rohstoffe<|aria-label="Spielübersicht öffnen"/);
-  assert.match(labelledButton(html, "Karten öffnen, 0 Rohstoffkarten"), /catan-hand-total[^>]*>[\s\S]*?<b class="catan-hand-count">0<\/b>/);
-  assert.doesNotMatch(html, /Deine Karten öffnen/);
+  assert.match(labelledButton(html, "Entwicklungskarten öffnen, 0 Entwicklungskarten"), /catan-nav-badge[^>]*>0<\/span>/);
   const points = pointsButton(statusRow(html));
   assert.ok(points, "Die Punkteanzeige öffnet die Punktetafel.");
   assert.match(points, /aria-label="[^"]*Punktetafel[^"]*"/);
@@ -407,17 +406,16 @@ test("öffnet den Bereich, dessen Aufgabe gerade ansteht", () => {
   assert.match(ui(withOffer, active), /class="catan-nav-badge is-dot"[^>]*><\/span><\/span><span class="catan-nav-label">Handel<\/span><span class="sr-only">, Dein Angebot ist noch offen/);
 });
 
-test("zählt Rohstoffkarten im unteren Menü und markiert Warnung und Abgabe am Badge", () => {
+test("zählt Rohstoffkarten in der Ressourcenleiste und zeigt dort Warnung und Abgabe", () => {
   const game = foundedGame(); const me = game.players[0].id;
   const rich = { ...game, players: game.players.map((p) => p.id === me ? { ...p, resources: { wood: 3, brick: 2, wool: 2, grain: 1, ore: 1 } } : p) };
   const html = ui(rich, me);
-  assert.match(html, /catan-nav-badge is-warn catan-hand-total[^>]*><b class="catan-hand-count">9<\/b>/);
-  assert.match(html, /Mehr als sieben Karten: Bei einer 7 musst du 4 abgeben\./);
+  assert.match(html, /catan-hand-total[^>]*aria-label="9 Rohstoffkarten\. Mehr als sieben Karten: Bei einer 7 musst du 4 abgeben\."/);
   const discard = { ...rich, phase: "discard", discards: { [me]: 4 } };
   assert.equal(suggestedTab(catanView(discard, me)), "karten");
   const discardHtml = ui(discard, me);
-  assert.match(discardHtml, /catan-nav-badge is-alert catan-hand-total[^>]*><b class="catan-hand-count">9<\/b>/);
-  assert.match(discardHtml, /aria-label="Karten öffnen, 9 Rohstoffkarten, 4 Rohstoffkarten abgeben"/);
+  assert.match(discardHtml, /catan-hand-total[^>]*aria-label="9 Rohstoffkarten\. Jetzt 4 Karten abgeben\."/);
+  assert.match(labelledButton(discardHtml, "Rohstoffe abgeben, 0 Entwicklungskarten"), /catan-nav-badge[^>]*>0<\/span>/);
   assert.match(discardHtml, /class="catan-screen catan-discard"/);
   assert.equal(suggestedTab(catanView(discard, game.players[1].id)), "insel");
 });
@@ -433,9 +431,8 @@ test("heftet die eigenen Rohstoffe über alle Menübereiche an", () => {
   // Sie steht vor den Menübereichen und damit in jedem Bereich, nicht nur auf der Insel.
   assert.ok(barStart < firstPanel);
   assert.equal((html.match(/catan-hand-strip/g) ?? []).length, 1);
-  assert.doesNotMatch(bar, /catan-hand-total|catan-hand-meta|>Deine Rohstoffe</);
-  const nav = html.slice(html.indexOf('<nav class="catan-nav"'));
-  assert.match(nav, /catan-hand-total[^>]*><b class="catan-hand-count">9<\/b>/);
+  assert.doesNotMatch(bar, /catan-hand-meta|>Deine Rohstoffe</);
+  assert.match(bar, /data-catan-resource="ore"[\s\S]*catan-hand-total[^>]*>[\s\S]*lucide-wallet-cards[\s\S]*<b class="catan-hand-count">9<\/b><small>Karten<\/small>/);
   assert.match(bar, /<div\b[^>]*class="catan-hand-strip"[^>]*role="group"[^>]*aria-label="Deine Rohstoffe: 3 Holz, 2 Lehm, 2 Wolle, 1 Getreide, 1 Erz"/);
   assert.doesNotMatch(bar, /<button[^>]*class="catan-hand-strip"/);
   assert.match(html, /<div class="catan-hand-bar is-warn">/);
@@ -791,7 +788,7 @@ test("Angebote an alle zeigen jedem Empfänger Antwortaktionen und lassen abgele
   assert.match(ui(declined, "c"), /Ein Handelsangebot wartet auf deine Antwort/);
 });
 
-test("Karten öffnen die gruppierten Entwicklungskarten und das Badge zählt weiterhin Rohstoffkarten", () => {
+test("Entw. öffnet die gruppierten Entwicklungskarten und der Badge zählt nur diese Karten", () => {
   const game = foundedGame(); const me = game.players[game.currentPlayer].id;
   game.turn = 4; game.phase = "main";
   game.players[game.currentPlayer].resources = { wood: 3, brick: 2, wool: 2, grain: 1, ore: 1 };
@@ -801,14 +798,16 @@ test("Karten öffnen die gruppierten Entwicklungskarten und das Badge zählt wei
     { id: "point", type: "victory", boughtOnTurn: 4 },
   ];
   const cards = render(CardsPanel, { game: catanView(game, me), busy: false, send });
-  assert.match(cards, /<h2>Karten<\/h2>/);
-  assert.match(cards, /class="catan-screen-subtitle">Deine Entwicklungskarten/);
+  assert.match(cards, /<h2>Entwicklungskarten<\/h2>/);
   assert.equal((cards.match(/class="catan-development-choice\b/g) ?? []).length, 2);
   assert.match(cards, /Spielbar · 1 neu gekauft/);
   assert.match(cards, /aria-label="2 Karten">2×/);
   assert.doesNotMatch(cards, /Deine Rohstoffe|catan-resource-hand|catan-card-links|Bankbestand|Rohstoffkarten|Einen Schritt zurück/);
-  assert.match(ui(game, me), /catan-nav-badge is-warn catan-hand-total[^>]*><b class="catan-hand-count">9<\/b>/);
-  assert.match(ui(game, me), /aria-label="Karten öffnen, 9 Rohstoffkarten, 3 Entwicklungskarten,/);
+  const html = ui(game, me);
+  const trigger = labelledButton(html, "Entwicklungskarten öffnen, 3 Entwicklungskarten");
+  assert.match(trigger, /lucide-file-badge[\s\S]*catan-nav-badge[^>]*>3<\/span>[\s\S]*class="catan-nav-label">Entw\.<\/span>/);
+  assert.doesNotMatch(trigger, /Rohstoffkarten|catan-hand-total/);
+  assert.match(menu(html, "handel"), /class="catan-trade-development"[^>]*>[\s\S]*lucide-file-badge[\s\S]*3 Entwicklungskarten/);
   const empty = render(CardsPanel, { game: catanView(foundedGame(), me), busy: false, send });
   assert.match(empty, /Noch keine Entwicklungskarten/);
   assert.match(empty, /class="catan-card-illustration" aria-hidden="true"/);
@@ -826,7 +825,7 @@ test("die Abgabe ersetzt Entwicklungskarten nur für betroffene Personen", () =>
   for (const resource of RESOURCES) assert.equal(isDisabled(html, `Abgeben: weniger ${RESOURCE_INFO[resource].label}`), true);
   assert.match(html, /disabled=""[^>]*>Abgabe bestätigen<\/button>/);
   const waiting = render(CardsPanel, { game: catanView(game, other), busy: false, send });
-  assert.match(waiting, /<h2>Karten<\/h2>/);
+  assert.match(waiting, /<h2>Entwicklungskarten<\/h2>/);
   assert.doesNotMatch(waiting, /<h2>Rohstoffe abgeben<\/h2>/);
 });
 

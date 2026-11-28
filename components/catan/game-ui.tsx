@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRightLeft, BookOpen, Castle, Check, Dices, Flag, Hammer, Map as MapIcon, Maximize2, Minimize2, Route, Shield, Trophy, Users, Volume2, VolumeX, WalletCards, WifiOff, type LucideIcon } from "lucide-react";
+import { ArrowRightLeft, BookOpen, Castle, Check, Dices, FileBadge, Flag, Hammer, Map as MapIcon, Maximize2, Minimize2, Route, Trophy, Users, Volume2, VolumeX, WifiOff, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CatanBoard, ResourceIcon, boardAction, type BoardMode } from "./board";
 import { CatanDice } from "./dice";
@@ -19,7 +19,7 @@ import { MapVoteActions } from "./map-vote";
 import { TradePanel } from "./trade-panel";
 import { useIslandFullscreen } from "./use-island-fullscreen";
 import { useFullscreenMenu, type FullscreenMenu } from "./use-fullscreen-menu";
-import { COSTS, MAX_TARGET_POINTS, MIN_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, canAfford, isTradeRecipient, legalCities, legalRoads, legalSettlements, mapVoteProgress, resourceCount, victoryPoints, type CatanView, type Resources } from "@/lib/catan";
+import { COSTS, MAX_TARGET_POINTS, MIN_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, canAfford, isTradeRecipient, legalCities, legalRoads, legalSettlements, mapVoteProgress, victoryPoints, type CatanView, type Resources } from "@/lib/catan";
 import { catanTurnStatus } from "@/lib/catan-status";
 import { buildPhaseUnavailable, buildUnavailable, missingResources, type BuildKind } from "@/lib/catan-ux";
 export { TradePanel } from "./trade-panel";
@@ -49,7 +49,7 @@ export function CatanRules() {
   </div></details>;
 }
 const BUILDING_NAMES: Record<string, string> = { road: "Straße", settlement: "Siedlung", city: "Stadt", development: "Entwicklungskarte" };
-const BuildIcon = { road: Route, settlement: Flag, city: Castle, development: Shield };
+const BuildIcon = { road: Route, settlement: Flag, city: Castle, development: FileBadge };
 const BUILDING_DESCRIPTIONS: Record<BuildKind, string> = {
   road: "Verbindet Siedlungen und erweitert dein Netz.",
   settlement: "Bringt dir Siegpunkte und neue Rohstoffe.",
@@ -63,8 +63,8 @@ function Cost({ cost, available }: { cost: Partial<Resources>; available?: Resou
   })}</span>;
 }
 export type CatanTab = "insel" | "karten" | "bauen" | "handel" | "uebersicht";
-export const CATAN_TABS: { id: CatanTab; label: string; Icon: LucideIcon }[] = [
-  { id: "insel", label: "Insel", Icon: MapIcon }, { id: "karten", label: "Karten", Icon: WalletCards },
+export const CATAN_TABS: { id: CatanTab; label: string; fullLabel?: string; Icon: LucideIcon }[] = [
+  { id: "insel", label: "Insel", Icon: MapIcon }, { id: "karten", label: "Entw.", fullLabel: "Entwicklungskarten", Icon: FileBadge },
   { id: "bauen", label: "Bauen", Icon: Hammer }, { id: "handel", label: "Handel", Icon: ArrowRightLeft }, { id: "uebersicht", label: "Übersicht", Icon: Users },
 ];
 export function suggestedTab(game: CatanView): CatanTab {
@@ -137,6 +137,8 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const setOverviewPage = (page: OverviewPage) => setOverviewChoice({ finished: game.phase === "finished", page });
   const voting = game.phase === "map_vote";
   const me = game.me!; const active = game.players[game.currentPlayer]; const own = !voting && active.id === me.id;
+  const discardCount = game.phase === "discard" ? game.discards[me.id] ?? 0 : 0;
+  const needsDiscard = discardCount > 0;
   const buildContext = JSON.stringify([game.id, me.id, active.id, game.turn, game.phase]);
   const victimContext = JSON.stringify([buildContext, game.robberHex]);
   const selectedVictim = own && game.phase === "steal" && victimChoice?.context === victimContext && game.victims.includes(victimChoice.id) ? victimChoice.id : null;
@@ -160,16 +162,19 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     wasExpanded.current = expanded;
     fullscreenToggleRef.current?.focus({ preventScroll: true });
   }, [expanded]);
-  const panelProps = (id: FullscreenMenu) => ({
-    "data-state": activeMenu === id ? "active" : "inactive",
-    "data-catan-menu-panel": id,
-    "data-catan-fullscreen-panel": id,
-    id: `${menuId}-${id}`,
-    role: "dialog",
-    "aria-label": CATAN_TABS.find((item) => item.id === id)!.label,
-    "aria-labelledby": undefined,
-    tabIndex: -1,
-  });
+  const panelProps = (id: FullscreenMenu) => {
+    const { label, fullLabel } = CATAN_TABS.find((item) => item.id === id)!;
+    return {
+      "data-state": activeMenu === id ? "active" : "inactive",
+      "data-catan-menu-panel": id,
+      "data-catan-fullscreen-panel": id,
+      id: `${menuId}-${id}`,
+      role: "dialog",
+      "aria-label": id === "karten" && needsDiscard ? "Rohstoffe abgeben" : fullLabel ?? label,
+      "aria-labelledby": undefined,
+      tabIndex: -1,
+    };
+  };
   const activity = useCatanActivity(game, afterNotificationSequence, onActivityRead);
   const sounds = useCatanSounds(game, animationBaseline);
   const ambient = useAmbientPreference();
@@ -190,8 +195,6 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     finally { pending.current = false; setInFlight(false); }
   };
   const finished = game.phase === "finished";
-  const discardCount = game.phase === "discard" ? game.discards[me.id] ?? 0 : 0;
-  const needsDiscard = discardCount > 0;
   const voted = voting && Object.hasOwn(game.mapVote!.votes, me.id);
   const voteTied = voting && mapVoteProgress(game).tied;
   const resolvesMapTie = voteTied && me.id === game.mapVote!.hostPlayerId;
@@ -250,15 +253,10 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   else if (own && game.phase === "steal") islandActions = <Button className="catan-primary" disabled={busy || selectedVictim === null} onClick={async () => { if (selectedVictim && await send({ type: "steal", victimId: selectedVictim })) setVictimChoice(null); }}>Karte stehlen</Button>;
   const islandTitle = voting ? "Eure Karte prüfen" : mode === "settlement" && game.phase === "setup_settlement" ? `${game.setupIndex < game.players.length ? "Erste" : "Zweite"} Siedlung setzen`
     : mode ? `${mode === "robber" ? "Räuber" : BUILDING_NAMES[mode]} platzieren` : own && game.phase === "steal" ? "Wen möchtest du bestehlen?" : "Eure Insel";
-  const cardCount = resourceCount(me.resources);
+  const developmentCount = me.development.length;
   const buildCount = (Object.keys(COSTS) as BuildKind[]).filter((kind) => !buildUnavailable(game, kind)).length;
-  const cardDescription = [
-    `${cardCount} Rohstoffkarten`,
-    me.development.length ? `${me.development.length} Entwicklungskarten` : null,
-    needsDiscard ? `${discardCount} ${discardCount === 1 ? "Rohstoffkarte" : "Rohstoffkarten"} abgeben` : cardCount > 7 ? `Mehr als sieben Karten: Bei einer 7 musst du ${Math.floor(cardCount / 2)} abgeben.` : null,
-  ].filter(Boolean).join(", ");
   const badges: Partial<Record<CatanTab, { text?: string; tone: string; description: string }>> = {
-    karten: voting && !expanded ? undefined : { text: String(cardCount), tone: needsDiscard ? "is-alert" : cardCount > 7 ? "is-warn" : "", description: cardDescription },
+    karten: voting && !expanded ? undefined : { text: String(developmentCount), tone: "", description: `${developmentCount} ${developmentCount === 1 ? "Entwicklungskarte" : "Entwicklungskarten"}` },
     bauen: voting ? undefined : { text: String(buildCount), tone: buildCount ? "is-ready" : "", description: `${buildCount} ${buildCount === 1 ? "Bau- oder Kaufoption" : "Bau- oder Kaufoptionen"} mit deinen Rohstoffen verfügbar` },
     handel: incomingTrade ? { text: "1", tone: "is-alert", description: "Ein Handelsangebot wartet auf deine Antwort" } : outgoingTrade ? { tone: "is-dot", description: "Dein Angebot ist noch offen" } : undefined,
     insel: mode || (own && game.phase === "steal") ? { tone: "is-dot", description: "Die Insel wartet auf deine Auswahl" } : undefined,
@@ -386,10 +384,11 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     </div>
     <nav ref={menuNavRef} className="catan-nav" aria-label={expanded ? "Vollbild-Spielmenü" : "Spielmenü"}><div className="catan-nav-list">
       <span className="catan-nav-highlight" aria-hidden="true" style={{ "--catan-nav-index": CATAN_TABS.findIndex(({ id }) => id === tab) } as React.CSSProperties} />
-      {CATAN_TABS.map(({ id, label, Icon }) => {
+      {CATAN_TABS.map(({ id, label, fullLabel, Icon }) => {
         const badge = badges[id]; const unavailable = voting && ["karten", "bauen", "handel"].includes(id);
-        return <Button key={id} type="button" variant="ghost" disabled={unavailable} className="catan-nav-tab" data-state={tab === id ? "active" : "inactive"} data-catan-menu-trigger={id} data-catan-fullscreen-trigger={expanded && id !== "insel" ? id : undefined} aria-label={`${label}${id === "insel" ? " anzeigen" : " öffnen"}${badge ? `, ${badge.description}` : ""}`} aria-haspopup={id === "insel" ? undefined : "dialog"} aria-expanded={id === "insel" ? undefined : activeMenu === id} aria-pressed={id === "insel" ? tab === "insel" : undefined} aria-controls={id === "insel" ? undefined : `${menuId}-${id}`} onClick={() => id === "insel" ? closeMenu() : clickMenu(id)}>
-          <span className="catan-nav-icon"><Icon />{badge && <span className={`catan-nav-badge ${badge.tone}${id === "karten" ? " catan-hand-total" : ""}`} aria-hidden="true" title={id === "karten" || id === "bauen" ? badge.description : undefined}>{id === "karten" ? <><b className="catan-hand-count">{badge.text}</b><span className="catan-hand-feedback"><em className="catan-hand-gain" hidden aria-hidden="true" /><em className="catan-hand-loss" hidden aria-hidden="true" /></span></> : badge.text}</span>}</span><span className="catan-nav-label">{label}</span>{badge && <span className="sr-only">, {badge.description}</span>}
+        const actionLabel = id === "insel" ? "Insel anzeigen" : id === "karten" && needsDiscard ? "Rohstoffe abgeben" : `${fullLabel ?? label} öffnen`;
+        return <Button key={id} type="button" variant="ghost" disabled={unavailable} className="catan-nav-tab" data-state={tab === id ? "active" : "inactive"} data-catan-menu-trigger={id} data-catan-fullscreen-trigger={expanded && id !== "insel" ? id : undefined} aria-label={`${actionLabel}${badge ? `, ${badge.description}` : ""}`} aria-haspopup={id === "insel" ? undefined : "dialog"} aria-expanded={id === "insel" ? undefined : activeMenu === id} aria-pressed={id === "insel" ? tab === "insel" : undefined} aria-controls={id === "insel" ? undefined : `${menuId}-${id}`} onClick={() => id === "insel" ? closeMenu() : clickMenu(id)}>
+          <span className="catan-nav-icon"><Icon />{badge && <span className={`catan-nav-badge ${badge.tone}`} aria-hidden="true" title={id === "karten" || id === "bauen" ? badge.description : undefined}>{badge.text}</span>}</span><span className="catan-nav-label">{label}</span>{badge && <span className="sr-only">, {badge.description}</span>}
         </Button>;
       })}
     </div></nav>

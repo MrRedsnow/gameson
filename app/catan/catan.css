@@ -317,7 +317,7 @@
 .catan-score-strip b { color:#f5d58d; font-size:.9375rem; font-variant-numeric:tabular-nums; }
 /* The own hand is pinned above every menu: the current resources stay in view while building, trading or reading the log. */
 .catan-hand-bar { flex:0 0 auto; margin:0; padding:0; border:0; background:transparent; }
-.catan-theme .catan-hand-strip { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,3rem),1fr)); gap:clamp(6px,1.4vw,14px); width:100%; margin:0; padding:0; border:0; background:transparent; color:inherit; font:inherit; }
+.catan-theme .catan-hand-strip { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:clamp(6px,1.4vw,14px); width:100%; margin:0; padding:0; border:0; background:transparent; color:inherit; font:inherit; container:catan-hand / inline-size; }
 .catan-hand-strip>.catan-hand-resource { --resource-bg:#26353c; --resource-border:#66818e; position:relative; display:grid; align-content:center; align-items:center; justify-content:center; grid-template-columns:minmax(0,auto) minmax(0,auto); grid-template-rows:auto auto; gap:4px clamp(6px,1.8vw,18px); min-width:0; min-height:clamp(64px,9.4vw,96px); padding:max(10px,.875rem) 5px 8px; border:1px solid var(--resource-border); border-radius:clamp(10px,1.7vw,16px); background:linear-gradient(135deg,#ffffff06,transparent 65%),var(--resource-bg); transition:border-color .2s ease,box-shadow .2s ease; }
 .catan-hand-resource[data-catan-resource=wood] { --resource-bg:#302d25; --resource-border:#8f704b; }
 .catan-hand-resource[data-catan-resource=brick] { --resource-bg:#3b2625; --resource-border:#ac6454; }
@@ -327,15 +327,17 @@
 .catan-hand-resource>svg { justify-self:end; width:clamp(25px,5.4vw,44px); height:clamp(25px,5.4vw,44px); filter:drop-shadow(0 3px 3px #0003); }
 .catan-hand-resource b { justify-self:start; color:#fff8ed; font-size:clamp(1.25rem,3.5vw,2.25rem); font-weight:750; line-height:1; }
 .catan-hand-resource small { grid-column:1/-1; color:#f0ede4; font-size:clamp(.6875rem,1.8vw,1.125rem); font-weight:400; line-height:1.2; text-align:center; overflow-wrap:anywhere; }
+.catan-hand-strip>.catan-hand-total { --resource-bg:#fbfaf8; --resource-border:#e5e1d9; color:#22343d; }
+.catan-hand-total :is(b,small) { color:inherit; }
+.catan-hand-bar.is-warn .catan-hand-total { --resource-border:#b8772a; }
+.catan-hand-bar.is-alert .catan-hand-total { --resource-border:#c74a3c; }
 .catan-supply { display:flex; align-items:center; gap:11px; font-size:.9375rem; font-weight:650; color:#cddada; font-variant-numeric:tabular-nums; }
 .catan-supply span { display:inline-flex; align-items:center; gap:4px; }
 .catan-supply svg { width:16px; height:16px; color:#d5bd87; }
 .catan-theme .catan-hide-hand { width:100%; margin-bottom:14px; }
 .catan-discard { border-color:#c7ac76; background:#2f3a35; }
 .catan-nav-badge { position:absolute; top:-7px; right:-3px; display:grid; place-items:center; min-width:18px; height:18px; padding:0 5px; border:2px solid #111f27; border-radius:10px; background:#516a75; color:#fff; font-size:.625rem; font-weight:800; line-height:1; }
-.catan-nav-badge.catan-hand-total { font-variant-numeric:tabular-nums; }
 .catan-nav-badge.is-ready { background:#357d61; }
-.catan-nav-badge.is-warn { background:#b8772a; }
 .catan-nav-badge.is-alert { background:#c74a3c; }
 .catan-nav-badge.is-dot { min-width:0; width:12px; height:12px; padding:0; background:#efd18a; }
 .catan-nav-badge.is-collecting { animation:catan-resource-collected 400ms ease-out; }
@@ -583,21 +585,22 @@
   .catan-development-card { padding:12px; gap:8px; }
   .catan-development-card>svg { display:none; }
 }
-/* Reserved feedback space keeps the five cards still while their counts change. */
-:is(.catan-hand-bar,.catan-hand-total) .catan-hand-count { display:inline-block; min-width:1ch; font-variant-numeric:tabular-nums; white-space:nowrap; transform-origin:center; transition:color .2s ease; }
-:is(.catan-hand-bar,.catan-hand-total) .catan-hand-gain { position:absolute; top:2px; right:2px; min-width:1.4em; max-width:calc(100% - 4px); padding:1px 3px; border-radius:4px; background:#254c38; color:#baf7cb; font:800 .6875rem/1 Arial,Helvetica,sans-serif; font-variant-numeric:tabular-nums; font-style:normal; text-align:center; white-space:nowrap; pointer-events:none; opacity:1; transition:opacity .2s ease; }
-:is(.catan-hand-bar,.catan-hand-total) .catan-hand-gain[hidden] { display:none; }
+/* Reserved feedback space keeps the tiles still while their counts change. */
+.catan-hand-bar .catan-hand-count { display:inline-block; min-width:1ch; font-variant-numeric:tabular-nums; white-space:nowrap; transform-origin:center; transition:color .2s ease; }
+.catan-hand-bar .catan-hand-gain { position:absolute; top:2px; right:2px; min-width:1.4em; max-width:calc(100% - 4px); padding:1px 3px; border-radius:4px; background:#254c38; color:#baf7cb; font:800 .6875rem/1 Arial,Helvetica,sans-serif; font-variant-numeric:tabular-nums; font-style:normal; text-align:center; white-space:nowrap; pointer-events:none; opacity:1; transition:opacity .2s ease; }
+.catan-hand-bar .catan-hand-gain[hidden] { display:none; }
 .catan-hand-bar:not(.is-fading) .catan-hand-strip>.catan-hand-resource.is-gaining { border-color:#83c996; box-shadow:0 0 0 2px #57976d33; }
-:is(.catan-hand-bar,.catan-hand-total) .catan-hand-count.is-gaining { color:#baf7cb; }
-:is(.catan-hand-bar,.catan-hand-total).is-fading .catan-hand-gain { opacity:0; }
-:is(.catan-hand-bar,.catan-hand-total).is-fading .catan-hand-count.is-gaining { color:inherit; }
+.catan-hand-bar .catan-hand-count.is-gaining { color:#baf7cb; }
+.catan-hand-total .catan-hand-count.is-gaining { color:#235c37; }
+.catan-hand-bar.is-fading .catan-hand-gain { opacity:0; }
+.catan-hand-bar.is-fading .catan-hand-count.is-gaining { color:inherit; }
 .catan-resource-flights { position:fixed; inset:0; z-index:80; pointer-events:none; user-select:none; overflow:hidden; }
 .catan-resource-flights[data-catan-trade-flights] { z-index:120; }
 .catan-resource-flight { position:fixed; display:grid; place-items:center; width:34px; height:34px; border:1px solid #b8d7bf; border-radius:50%; background:#17372bf2; box-shadow:0 3px 12px #0008,0 0 10px #86d5a52e; pointer-events:none; transform-origin:center; will-change:transform,opacity; }
 .catan-resource-flight>svg { display:block; width:24px; height:24px; }
 @media(prefers-reduced-motion:reduce) {
-  :is(.catan-hand-bar,.catan-hand-total) .catan-hand-count,
-  :is(.catan-hand-bar,.catan-hand-total) .catan-hand-gain,
+  .catan-hand-bar .catan-hand-count,
+  .catan-hand-bar .catan-hand-gain,
   .catan-hand-strip>.catan-hand-resource { transition:none; }
 }
 
@@ -813,7 +816,7 @@
 .catan-scoreboard-turn { display:block; padding-inline-start:14px; color:var(--primary); font-size:.6875rem; font-weight:500; }
 .catan-scoreboard-score { display:flex; align-items:center; justify-content:flex-end; gap:4px; color:var(--primary); font-size:1rem; font-weight:750; }
 .catan-scoreboard-score .catan-player-award>svg { width:14px; height:14px; flex:none; stroke-width:1.6; }
-.catan-play .catan-hand-strip { grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; }
+.catan-play .catan-hand-strip { gap:4px; }
 .catan-world .catan-hand-strip>.catan-hand-resource {
   display:flex;
   flex-wrap:wrap;
@@ -826,6 +829,12 @@
 .catan-play .catan-hand-resource>svg { flex:0 0 18px; width:18px; height:18px; }
 .catan-play .catan-hand-resource b { font-size:1rem; }
 .catan-play .catan-hand-resource small { flex:0 0 100%; min-width:0; font-size:.6875rem; line-height:1.1; }
+@container catan-hand (max-width:370px) {
+  .catan-world .catan-hand-strip>.catan-hand-resource { column-gap:2px; padding-inline:1px; }
+  .catan-world .catan-hand-strip>.catan-hand-total { font-size:min(1rem,4.25cqi); }
+  .catan-play .catan-hand-total>svg { flex-basis:14px; width:14px; height:14px; }
+  .catan-play .catan-hand-total b { font-size:inherit; }
+}
 .catan-play>.catan-nav {
   --catan-nav-radius:18px;
   --catan-nav-padding:4px;
@@ -920,8 +929,7 @@
 .is-game-menu .catan-empty-state { min-height:100%; padding:12px 16px; gap:12px; }
 .catan-card-illustration { position:relative; display:grid; place-items:center; flex:0 0 auto; width:160px; height:160px; margin:6px auto 8px; color:#e7c572; background:radial-gradient(circle,#8db8bf1c 0,transparent 65%); }
 .catan-card-illustration::before { content:""; position:absolute; inset:4px; border:1px solid #a1b5bb20; border-radius:50%; box-shadow:0 0 0 12px #a1b5bb06,0 0 0 24px #a1b5bb04; }
-.catan-card-illustration-stack { position:relative; width:128px; height:128px; color:#99b1bd; stroke-width:1; fill:#11384b; filter:drop-shadow(0 6px 8px #0005); }
-.catan-card-illustration-compass { position:absolute; top:80px; left:76px; width:32px; height:32px; color:#e9c370; stroke-width:1.4; }
+.catan-card-illustration-icon { position:relative; width:128px; height:128px; stroke-width:1; fill:#11384b; filter:drop-shadow(0 6px 8px #0005); }
 .is-game-menu .catan-empty-state h3 { font-size:1rem; }
 .is-game-menu .catan-empty-state p { max-width:260px; font-size:.875rem; color:#bdced5; }
 @media(hover:hover) {
@@ -973,6 +981,8 @@
 .catan-theme .catan-world .catan-trade-options .catan-trade-option { min-height:72px; }
 .catan-theme .catan-world .catan-trade-options .catan-trade-open-offer,
 .catan-theme .catan-world .is-game-menu .catan-trade-everyone { border-color:var(--catan-glass-edge); }
+.catan-trade-development { display:flex; align-items:center; gap:8px; margin:0; color:var(--catan-glass-muted); font-size:.8125rem; line-height:1.4; }
+.catan-trade-development>svg { flex:0 0 18px; width:18px; height:18px; color:#f1ce81; }
 .catan-trade-action-hint { flex:0 0 100%; margin:0; color:#f5d7aa; font-size:.8125rem; line-height:1.35; overflow-wrap:anywhere; }
 .catan-trade-action-hint:empty { position:absolute; }
 .catan-trade-compose .is-loss {
@@ -1132,8 +1142,7 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
   .catan-theme .catan-nav-tab { min-height:48px; padding-block:4px; }
   .catan-world .is-game-menu>.catan-screen { gap:8px; padding:12px; }
   .catan-card-illustration { width:110px; height:110px; margin:0 auto; }
-  .catan-card-illustration-stack { width:100px; height:100px; }
-  .catan-card-illustration-compass { top:56px; left:52px; width:27px; height:27px; }
+  .catan-card-illustration-icon { width:100px; height:100px; }
   .catan-island-dock.is-steal .catan-island-context { padding:8px; }
   .catan-steal-panel { gap:4px; }
   .catan-theme .catan-steal-panel .catan-placement-heading h2 { font-size:.875rem; }
@@ -1201,7 +1210,7 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
 @media(max-width:660px) and (max-height:380px) and (orientation:landscape) {
   .catan-play:not(.is-board-expanded) .catan-hand-resource { container-type:inline-size; }
   @container(max-width:4rem) {
-    .catan-play:not(.is-board-expanded) .catan-hand-resource small { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+    .catan-play:not(.is-board-expanded) .catan-hand-resource:not(.catan-hand-total) small { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
   }
 }
 

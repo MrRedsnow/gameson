@@ -151,7 +151,7 @@ test("Vollbild zeigt die beiden gewürfelten Flächen in ihrer Reihenfolge", () 
   }
 });
 
-test("eine eigene Abgabe öffnet ausschließlich Karten mit Mengenwahl und Bestätigung über der Insel", () => {
+test("eine eigene Abgabe öffnet den Abgabedialog mit Mengenwahl und Bestätigung über der Insel", () => {
   let game = foundedGame(); const actor = game.players[game.currentPlayer].id;
   game.players[game.currentPlayer].resources = { wood: 9, brick: 0, wool: 0, grain: 0, ore: 0 };
   game = applyCatanAction(game, actor, { type: "roll" }, sequence([0, 5]));
@@ -165,8 +165,9 @@ test("eine eigene Abgabe öffnet ausschließlich Karten mit Mengenwahl und Best�
     assert.match(cards, /<button[^>]*disabled=""[^>]*>Abgabe bestätigen<\/button>/);
     const trigger = (html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []).find((button) => attribute(button, "data-catan-fullscreen-trigger") === "karten");
     assert.match(trigger, /aria-expanded="true"/);
-    assert.match(trigger, /aria-label="Karten öffnen, 9 Rohstoffkarten, 4 Rohstoffkarten abgeben"/);
-    assert.match(trigger, /catan-nav-badge is-alert catan-hand-total[^>]*><b class="catan-hand-count">9<\/b>/);
+    assert.match(trigger, /aria-label="Rohstoffe abgeben, 0 Entwicklungskarten"/);
+    assert.match(trigger, /catan-nav-badge[^>]*>0<\/span>/);
+    assert.match(html, /catan-hand-total[^>]*aria-label="9 Rohstoffkarten\. Jetzt 4 Karten abgeben\."/);
   }
 });
 

@@ -21,7 +21,7 @@ const visibleBrowsers = integerOption("CATAN_DEMO_VISIBLE_BROWSERS", 3, 1, 3);
 const waitForAudio = process.env.CATAN_DEMO_WAIT_FOR_AUDIO !== "0";
 
 async function tab(page, label) {
-  const control = page.locator(".catan-nav-tab").filter({ has: page.locator(".catan-nav-label", { hasText: new RegExp(`^${label}$`) }) });
+  const control = page.locator(".catan-nav-tab").filter({ has: page.getByText(label, { exact: true }) });
   if (await control.getAttribute("data-state") !== "active") await control.click();
 }
 function button(page, name) {
@@ -103,7 +103,7 @@ async function perform(page, game, action) {
       break;
     }
     case "discard":
-      await tab(page, "Karten");
+      await tab(page, "Entw.");
       for (const resource of rules.RESOURCES) {
         for (let i = 0; i < (action.resources[resource] ?? 0); i++) await button(page, `Abgeben: mehr ${rules.RESOURCE_INFO[resource].label}`).click();
       }
@@ -121,7 +121,7 @@ async function perform(page, game, action) {
       await button(page, "Karte stehlen").click();
       break;
     case "play_development": {
-      await tab(page, "Karten");
+      await tab(page, "Entw.");
       // Return from the previous card's detail view when another card is chosen.
       const back = button(page, "Einen Schritt zurück");
       if (await back.isVisible()) await back.click();

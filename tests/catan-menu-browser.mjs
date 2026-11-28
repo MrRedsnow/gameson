@@ -140,12 +140,22 @@ async function assertSlidingHighlight(page, reducedMotion) {
 async function assertResourceHand(page, { expanded, mobile }) {
   const hand = page.getByRole("group", { name: /^Deine Rohstoffe:/ });
   await expect(hand).toHaveAccessibleName(/5 Holz, 5 Lehm, 5 Wolle, 5 Getreide, 5 Erz/);
+  const tiles = hand.locator(".catan-hand-resource");
+  const total = tiles.last();
   const icons = hand.locator(".catan-hand-resource > svg");
   const counts = hand.locator(".catan-hand-count");
-  await expect(icons).toHaveCount(5);
-  await expect(counts).toHaveText(["5", "5", "5", "5", "5"]);
+  await expect(icons).toHaveCount(6);
+  await expect(counts).toHaveText(["5", "5", "5", "5", "5", "25"]);
+  await expect(total).toHaveClass(/\bcatan-hand-total\b/);
+  await expect(total).toHaveCSS("background-color", "rgb(251, 250, 248)");
+  await expect(total).toHaveAccessibleName(/^25 Rohstoffkarten\./);
+  await expect(total.locator("svg")).toHaveClass(/\blucide-wallet-cards\b/);
   const labels = hand.locator(".catan-hand-resource > small");
-  await expect(labels).toHaveText(["Holz", "Lehm", "Wolle", "Getreide", "Erz"]);
+  await expect(labels).toHaveText(["Holz", "Lehm", "Wolle", "Getreide", "Erz", "Karten"]);
+  assert.ok(await tiles.evaluateAll((entries) => {
+    const boxes = entries.map((entry) => entry.getBoundingClientRect());
+    return boxes.every((box, index) => Math.abs(box.top - boxes[0].top) <= 1 && (!index || box.left >= boxes[index - 1].right));
+  }), "The six tiles fit side by side in one row");
   assert.ok(await labels.evaluateAll((entries) => entries.every((label) => {
     const bounds = label.getBoundingClientRect();
     const icon = label.parentElement.querySelector("svg").getBoundingClientRect();
@@ -169,7 +179,7 @@ async function assertResourceHand(page, { expanded, mobile }) {
   } else {
     assert.ok(width <= 400 && height <= 40, "The mobile hand stays compact in normal view");
   }
-  assert.ok(await hand.locator(".catan-hand-resource").evaluateAll((tiles) => tiles.every((tile) => {
+  assert.ok(await tiles.evaluateAll((entries) => entries.every((tile) => {
     const style = getComputedStyle(tile);
     return style.borderWidth === "1px" && !style.boxShadow.includes("inset");
   })), "Each resource tile has a uniform border without an inner highlight");
@@ -328,6 +338,11 @@ try {
       await assertSlidingHighlight(page, "no-preference");
       await assertSlidingHighlight(page, "reduce");
       await assertResourceHand(page, { expanded, mobile: width < 900 });
+      const development = nav(page, "karten");
+      await expect(development.locator(".catan-nav-label")).toHaveText("Entw.");
+      await expect(development.locator(".catan-nav-icon > svg")).toHaveClass(/\blucide-file-badge\b/);
+      await expect(development.locator(".catan-nav-badge")).toHaveText("0");
+      await expect(development).toHaveAccessibleName("Entwicklungskarten öffnen, 0 Entwicklungskarten");
       const activeName = page.locator(".catan-status-player-name");
       await expect(activeName).toBeVisible();
       await expect(activeName).toHaveText("Anna");
@@ -634,8 +649,16 @@ try {
   await nav(page, "bauen").click();
   await build.getByRole("button", { name: "Auswählen", exact: true }).click();
   await expect(build).toBeHidden();
+  await expect(page.locator(".catan-hand-total .catan-hand-count")).toHaveText("22");
+  await expect(nav(page, "karten").locator(".catan-nav-badge")).toHaveText("1");
+  await expect(nav(page, "karten")).toHaveAccessibleName("Entwicklungskarten öffnen, 1 Entwicklungskarte");
   await nav(page, "karten").click();
+  await expect(menu(page, "karten").getByRole("heading", { name: "Entwicklungskarten", exact: true })).toBeVisible();
   await expect(menu(page, "karten").locator(".catan-development-choice")).toHaveCount(1);
+  await nav(page, "handel").click();
+  const developmentInventory = menu(page, "handel").locator(".catan-trade-development");
+  await expect(developmentInventory).toHaveText("1 Entwicklungskarte");
+  await expect(developmentInventory.locator("svg")).toHaveClass(/\blucide-file-badge\b/);
 
   await scenario(page, "poor");
   await nav(page, "bauen").click();
@@ -663,6 +686,9 @@ try {
   await expect(trade).toBeVisible();
   await expect(trade.getByRole("button", { name: "Annehmen", exact: true })).toBeVisible();
   await scenario(page, "discard");
+  await expect(nav(page, "karten")).toHaveAccessibleName("Rohstoffe abgeben, 0 Entwicklungskarten");
+  await expect(nav(page, "karten").locator(".catan-nav-badge")).toHaveText("0");
+  await expect(page.locator(".catan-hand-total")).toHaveAccessibleName("25 Rohstoffkarten. Jetzt 12 Karten abgeben.");
   await expect(menu(page, "karten").getByRole("heading", { name: "Rohstoffe abgeben", exact: true })).toBeVisible();
 
   // Close the menu to reach the island action; the header keeps the scoreboard shortcut.

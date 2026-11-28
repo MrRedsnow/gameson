@@ -1,7 +1,7 @@
 "use client";
 
 import { Component, createRef, useEffect, useId, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
-import { ArrowRightLeft, ChevronRight, Hourglass, Landmark, Minus, Plus, Tag, Users } from "lucide-react";
+import { ArrowRightLeft, ChevronRight, FileBadge, Hourglass, Landmark, Minus, Plus, Tag, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PLAYER_COLORS, RESOURCES, RESOURCE_INFO, catanResourceCardsPerType, emptyResources, isTradeRecipient, resourceCount, tradeRatio, type CatanView, type Resource, type Resources } from "@/lib/catan";
 import { missingResources } from "@/lib/catan-ux";
@@ -223,6 +223,7 @@ function TradePanelContent({ game, send, busy, turnActions, onClose, previewRef 
   }
 
   const ownOffer = offer?.fromId === me.id;
+  const developmentCount = me.development.length;
   return <Screen
     {...screenProps}
     title="Handeln"
@@ -267,5 +268,6 @@ function TradePanelContent({ game, send, busy, turnActions, onClose, previewRef 
         </button>
       </>}
     </div>
+    <p className="catan-trade-development"><FileBadge aria-hidden="true" />{developmentCount} {developmentCount === 1 ? "Entwicklungskarte" : "Entwicklungskarten"}</p>
   </Screen>;
 }

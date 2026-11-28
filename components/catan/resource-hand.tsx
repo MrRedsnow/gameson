@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, type RefObject } from "react";
+import { WalletCards } from "lucide-react";
 import { RESOURCES, RESOURCE_INFO, emptyResources, resourceCount, type CatanView, type Resource } from "@/lib/catan";
 import { resourceGainBatch, resourceLossBatch, type ResourceGainBatch, type ResourceLossBatch } from "@/lib/catan-resource-gains";
 import { ResourceIcon } from "./resource-icon";
@@ -21,7 +22,7 @@ function resourceCell(hand: HTMLElement, resource: Resource) {
 }
 
 function cardCountCell(hand: HTMLElement) {
-  return hand.closest(".catan-play")!.querySelector<HTMLElement>(".catan-hand-total")!;
+  return hand.querySelector<HTMLElement>(".catan-hand-total")!;
 }
 
 function iconCenter(cell: HTMLElement): Point | null {
@@ -110,7 +111,7 @@ export function playResourceGain(hand: HTMLElement, previous: CatanView, game: C
     cancelAnimationFrame(frame); clearTimeout(holdTimer); clearTimeout(fadeTimer);
     pops.forEach((animation) => animation.cancel());
     removeFlights(); paintFinal(); allCells.forEach(clearGain);
-    hand.classList.remove("is-fading"); totalCell.classList.remove("is-fading"); announcement.textContent = "";
+    hand.classList.remove("is-fading"); announcement.textContent = "";
     document.removeEventListener("visibilitychange", onVisibility);
     motion.removeEventListener("change", onMotion);
   };
@@ -122,7 +123,6 @@ export function playResourceGain(hand: HTMLElement, previous: CatanView, game: C
     announcement.textContent = `Erhalten: ${RESOURCES.filter((resource) => batch.gains[resource]).map((resource) => `${batch.gains[resource]} ${RESOURCE_INFO[resource].label}`).join(", ")}. ${netGain ? `Insgesamt +${netGain}. ` : ""}Neuer Bestand: ${RESOURCES.map((resource) => `${final[resource]} ${RESOURCE_INFO[resource].label}`).join(", ")}.`;
     holdTimer = window.setTimeout(() => {
       hand.classList.add("is-fading");
-      totalCell.classList.add("is-fading");
       fadeTimer = window.setTimeout(dispose, FADE_MS);
     }, HOLD_MS);
   };
@@ -268,7 +268,10 @@ export function CatanResourceHand({ game, islandVisible, animationBaseline = 0, 
   const lossPlayback = useRef<ReturnType<typeof playResourceLoss> | null>(null);
   const baseline = useRef(animationBaseline);
   const resources = game.me!.resources; const count = resourceCount(resources);
-  const needsDiscard = game.phase === "discard" && game.discards[game.me!.id] > 0;
+  const discardCount = game.phase === "discard" ? game.discards[game.me!.id] ?? 0 : 0;
+  const countLabel = `${count} ${count === 1 ? "Rohstoffkarte" : "Rohstoffkarten"}`;
+  const warning = discardCount > 0 ? `. Jetzt ${discardCount} ${discardCount === 1 ? "Karte" : "Karten"} abgeben.`
+    : count > 7 ? `. Mehr als sieben Karten: Bei einer 7 musst du ${Math.floor(count / 2)} abgeben.` : "";
 
   useLayoutEffect(() => {
     if (!islandVisible) playback.current?.hideBoardFlights();
@@ -293,9 +296,15 @@ export function CatanResourceHand({ game, islandVisible, animationBaseline = 0, 
   }, [game, islandVisible, animationBaseline, tradeFlightSnapshot]);
   useLayoutEffect(() => () => { playback.current?.dispose(); lossPlayback.current?.dispose(); }, []);
 
-  return <div ref={hand} className={`catan-hand-bar ${needsDiscard ? "is-alert" : count > 7 ? "is-warn" : ""}`}>
+  return <div ref={hand} className={`catan-hand-bar ${discardCount > 0 ? "is-alert" : count > 7 ? "is-warn" : ""}`}>
     <div className="catan-hand-strip" role="group" aria-label={`Deine Rohstoffe: ${RESOURCES.map((resource) => `${resources[resource]} ${RESOURCE_INFO[resource].label}`).join(", ")}`}>
       {RESOURCES.map((resource) => <span key={resource} className="catan-hand-resource" data-catan-resource={resource}><ResourceIcon resource={resource} /><b className="catan-hand-count">{resources[resource]}</b><small>{RESOURCE_INFO[resource].label}</small><span className="catan-hand-feedback"><em className="catan-hand-gain" hidden aria-hidden="true" /><em className="catan-hand-loss" hidden aria-hidden="true" /></span></span>)}
+      <span className="catan-hand-resource catan-hand-total" role="group" aria-label={countLabel + warning}>
+        <WalletCards aria-hidden="true" />
+        <b className="catan-hand-count">{count}</b>
+        <small>Karten</small>
+        <span className="catan-hand-feedback"><em className="catan-hand-gain" hidden aria-hidden="true" /><em className="catan-hand-loss" hidden aria-hidden="true" /></span>
+      </span>
     </div>
     <span className="sr-only" data-catan-gain-announcement role="status" aria-live="polite" aria-atomic="true" />
     <span className="sr-only" data-catan-loss-announcement role="status" aria-live="polite" aria-atomic="true" />
