@@ -17,13 +17,13 @@ function PlayerAwards({ game, playerId, status = false }: { game: CatanView; pla
   ));
 }
 
-export function CatanStatusPlayerStats({ game, player }: { game: CatanView; player: PublicCatanPlayer }) {
+export function CatanStatusPlayerStats({ game, player, points }: { game: CatanView; player: PublicCatanPlayer; points: number }) {
   return <span className="catan-status-player-stats" data-catan-status-player-stats={player.id}>
     <span className="catan-status-player-stat" data-catan-status-player-hand="" role="img" aria-label={`${player.resourceCount} Rohstoffkarten`} title="Rohstoffkarten">
       <WalletCards aria-hidden="true" /><span>{player.resourceCount}</span>
     </span>
-    <span className="catan-status-player-stat" data-catan-status-player-points="" role="img" aria-label={`${player.points} Siegpunkte`} title="Siegpunkte">
-      <Trophy aria-hidden="true" /><span>{player.points}</span>
+    <span className="catan-status-player-stat" data-catan-status-player-points="" role="img" aria-label={`${points} Siegpunkte`} title="Siegpunkte">
+      <Trophy aria-hidden="true" /><span>{points}</span>
     </span>
     <PlayerAwards game={game} playerId={player.id} status />
   </span>;

@@ -62,6 +62,12 @@ export type CatanNotification = {
   robber?: { fromHex: number; toHex: number };
   award?: { type: "longestRoad" | "largestArmy"; fromId: string | null; toId: string | null };
 };
+type CatanLogEntry = {
+  id: number;
+  text: string;
+  // A public, single-line summary of a confirmed action in the status bar.
+  status?: { playerId: string; turn: number; phase: CatanPhase; text: string };
+};
 export type CatanGame = {
   version: 1; id: string; board: Board; players: CatanPlayer[]; targetPoints: number; bank: Resources;
   // Games saved before the larger layouts used the classic tier.
@@ -71,7 +77,7 @@ export type CatanGame = {
   deck: Development[]; currentPlayer: number; phase: CatanPhase; turn: number; setupIndex: number; setupVertex: number | null;
   robberHex: number; dice: [number, number] | null; playedDevelopment: boolean; freeRoads: number; returnPhase: "roll" | "main";
   discards: Record<string, number>; victims: string[]; longestRoad: string | null; largestArmy: string | null;
-  trade: TradeOffer | null; winner: string | null; log: { id: number; text: string }[]; sequence: number;
+  trade: TradeOffer | null; winner: string | null; log: CatanLogEntry[]; sequence: number;
   // Optional for saved games created before notifications were introduced.
   notifications?: CatanNotification[];
   // Absent in older saved games and after a map has been accepted.
@@ -402,7 +408,12 @@ export function tradeRatio(game: Pick<CatanGame, "board">, playerId: string, res
   }
   return ratio;
 }
-function addLog(game: CatanGame, text: string) { game.log.push({ id: ++game.sequence, text }); game.log = game.log.slice(-50); }
+function addLog(game: CatanGame, text: string): CatanLogEntry {
+  const entry = { id: ++game.sequence, text };
+  game.log.push(entry);
+  game.log = game.log.slice(-50);
+  return entry;
+}
 function transfer(from: Resources, to: Resources, amounts: Partial<Resources>) {
   assert(canAfford(from, amounts), "Dafür fehlen Rohstoffe.");
   for (const r of RESOURCES) { const n = amounts[r] ?? 0; from[r] -= n; to[r] += n; }
@@ -589,6 +600,10 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
   const outOfTurn = ["discard", "offer_trade", "accept_trade", "cancel_trade"].includes(action.type);
   assert(outOfTurn || active.id === actorId, "Du bist noch nicht am Zug.");
   const main = () => assert(game.phase === "main", "Würfle zuerst und schließe die aktuelle Aufgabe ab.");
+  let statusLog: { entry: CatanLogEntry; playerId: string; text: string } | undefined;
+  const logAction = (text: string, status: string, playerId = actorId) => {
+    statusLog = { entry: addLog(game, text), playerId, text: status };
+  };
   switch (action.type) {
     case "build": {
       assert(Number.isInteger(action.position), "Wähle einen Bauplatz auf der Insel.");
@@ -599,7 +614,7 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
         assert(legalRoads(game, actorId, setup ? game.setupVertex : null).includes(action.position), "Hier kannst du keine Straße bauen.");
         if (!setup && !free) transfer(player.resources, game.bank, COSTS.road);
         game.board.edges[action.position].owner = actorId;
-        addLog(game, `${player.name} baut eine Straße.`);
+        logAction(`${player.name} baut eine Straße.`, "Hat eine Straße gebaut.");
         if (setup) {
           game.setupIndex++; game.setupVertex = null;
           if (game.setupIndex === game.players.length * 2) { game.phase = "roll"; game.currentPlayer = 0; game.turn = 1; addLog(game, "Die Gründung ist abgeschlossen. Das Spiel beginnt."); }
@@ -615,7 +630,7 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
           : "Hier fehlt der Anschluss oder der Abstand zur nächsten Siedlung.");
         if (!setup) transfer(player.resources, game.bank, COSTS.settlement);
         const vertex = game.board.vertices[action.position]; vertex.owner = actorId; vertex.building = "settlement";
-        addLog(game, `${player.name} gründet eine Siedlung.`);
+        logAction(`${player.name} gründet eine Siedlung.`, "Hat eine Siedlung gegründet.");
         if (setup) {
           game.setupVertex = vertex.id; game.phase = "setup_road";
           if (game.setupIndex >= game.players.length) for (const id of vertex.hexes) {
@@ -626,14 +641,14 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
         assert(!setup && !free, "Städte kannst du erst nach der Gründung bauen.");
         assert(legalCities(game, actorId).includes(action.position), "Wähle eine eigene Siedlung. Du darfst höchstens vier Städte haben.");
         transfer(player.resources, game.bank, COSTS.city); game.board.vertices[action.position].building = "city";
-        addLog(game, `${player.name} baut eine Siedlung zur Stadt aus.`);
+        logAction(`${player.name} baut eine Siedlung zur Stadt aus.`, "Hat eine Siedlung zur Stadt ausgebaut.");
       } else throw new Error("Unbekanntes Bauwerk.");
       game.trade = null; updateAwards(game); break;
     }
     case "roll": {
       assert(game.phase === "roll", "Du hast bereits gewürfelt oder musst erst deine Aufgabe abschließen.");
       game.dice = [random(6) + 1, random(6) + 1]; const roll = game.dice[0] + game.dice[1];
-      addLog(game, `${player.name} würfelt ${roll} (${game.dice.join(" + ")}).`);
+      logAction(`${player.name} würfelt ${roll} (${game.dice.join(" + ")}).`, `Hat eine ${roll} gewürfelt.`);
       if (roll === 7) {
         game.discards = Object.fromEntries(game.players.filter((p) => resourceCount(p.resources) > 7).map((p) => [p.id, Math.floor(resourceCount(p.resources) / 2)]));
         game.returnPhase = "main"; game.phase = Object.keys(game.discards).length ? "discard" : "robber";
@@ -645,7 +660,8 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
       const bag = readResources(action.resources, game.playerTier);
       assert(resourceCount(bag) === game.discards[actorId], `Gib genau ${game.discards[actorId]} Rohstoffkarten ab.`);
       transfer(player.resources, game.bank, bag); delete game.discards[actorId];
-      addLog(game, `${player.name} gibt ${resourceCount(bag)} Rohstoffkarten ab.`);
+      const count = resourceCount(bag);
+      logAction(`${player.name} gibt ${count} Rohstoffkarten ab.`, `Hat ${count} ${count === 1 ? "Rohstoffkarte" : "Rohstoffkarten"} abgegeben.`);
       if (!Object.keys(game.discards).length) game.phase = "robber";
       break;
     }
@@ -656,14 +672,14 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
       const owners = new Set(game.board.hexes[action.hex].vertices.map((id) => game.board.vertices[id].owner));
       game.victims = game.players.filter((p) => p.id !== actorId && owners.has(p.id) && resourceCount(p.resources) > 0).map((p) => p.id);
       game.phase = game.victims.length ? "steal" : game.returnPhase;
-      addLog(game, `${player.name} versetzt den Räuber auf Feld ${action.hex + 1}.`); break;
+      logAction(`${player.name} versetzt den Räuber auf Feld ${action.hex + 1}.`, "Hat den Räuber versetzt."); break;
     }
     case "steal": {
       assert(game.phase === "steal" && game.victims.includes(action.victimId), "Wähle eine Person am Räuberfeld mit Rohstoffkarten.");
       const victim = game.players.find((p) => p.id === action.victimId)!;
       let index = random(resourceCount(victim.resources));
       for (const r of RESOURCES) { if (index < victim.resources[r]) { transfer(victim.resources, player.resources, { [r]: 1 }); break; } index -= victim.resources[r]; }
-      addLog(game, `${player.name} stiehlt ${victim.name} eine verdeckte Rohstoffkarte.`);
+      logAction(`${player.name} stiehlt ${victim.name} eine verdeckte Rohstoffkarte.`, `Hat ${victim.name} eine Rohstoffkarte gestohlen.`);
       game.victims = []; game.phase = game.returnPhase; break;
     }
     case "bank_trade": {
@@ -671,7 +687,10 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
       assert(game.bank[action.receive] > 0, "Dieser Rohstoff ist in der Bank aufgebraucht.");
       const ratio = tradeRatio(game, actorId, action.give);
       transfer(player.resources, game.bank, { [action.give]: ratio }); transfer(game.bank, player.resources, { [action.receive]: 1 });
-      game.trade = null; addLog(game, `${player.name} tauscht ${ratio} ${RESOURCE_INFO[action.give].label} gegen 1 ${RESOURCE_INFO[action.receive].label}.`); break;
+      game.trade = null;
+      logAction(`${player.name} tauscht ${ratio} ${RESOURCE_INFO[action.give].label} gegen 1 ${RESOURCE_INFO[action.receive].label}.`,
+        ratio < 4 ? "Hat am Hafen getauscht." : "Hat mit der Bank getauscht.");
+      break;
     }
     case "offer_trade": {
       main(); const to = game.players.find((p) => p.id === action.toId);
@@ -681,7 +700,8 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
       assert(resourceCount(give) > 0 || resourceCount(receive) > 0, "Wähle mindestens einen Rohstoff zum Abgeben oder Erhalten.");
       assert(RESOURCES.every((r) => !give[r] || !receive[r]), "Gleiche Rohstoffarten dürfen nicht auf beiden Seiten stehen.");
       assert(canAfford(player.resources, give), "Du besitzt die angebotenen Rohstoffe nicht.");
-      addLog(game, `${player.name} bietet ${to ? to.name : "allen Mitspielenden"} einen Handel an.`);
+      logAction(`${player.name} bietet ${to ? to.name : "allen Mitspielenden"} einen Handel an.`,
+        actorId === active.id ? "Hat ein Handelsangebot gemacht." : `Hat ein Handelsangebot von ${player.name} erhalten.`, active.id);
       game.trade = { id: game.sequence, fromId: actorId, toId: action.toId, give, receive }; break;
     }
     case "accept_trade": {
@@ -690,7 +710,13 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
       const from = game.players.find((p) => p.id === offer.fromId)!;
       assert(canAfford(from.resources, offer.give) && canAfford(player.resources, offer.receive), "Mindestens einer Seite fehlen inzwischen die Rohstoffe.");
       transfer(from.resources, player.resources, offer.give); transfer(player.resources, from.resources, offer.receive);
-      addLog(game, tradeGiftMessage(offer, from.name, player.name) ?? `${from.name} und ${player.name} handeln miteinander.`);
+      const partner = actorId === active.id ? from : player;
+      const isOfferer = from.id === active.id;
+      const gives = resourceCount(isOfferer ? offer.give : offer.receive);
+      const receives = resourceCount(isOfferer ? offer.receive : offer.give);
+      const status = !receives ? `Hat ${partner.name} Rohstoffe geschenkt.`
+        : !gives ? `Hat Rohstoffe von ${partner.name} geschenkt bekommen.` : `Hat mit ${partner.name} gehandelt.`;
+      logAction(tradeGiftMessage(offer, from.name, player.name) ?? `${from.name} und ${player.name} handeln miteinander.`, status, active.id);
       game.trade = null; break;
     }
     case "cancel_trade": {
@@ -698,17 +724,21 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
       assert(offer && offer.id === action.offerId && (offer.fromId === actorId || isTradeRecipient(offer, actorId) || active.id === actorId), "Dieses Angebot kannst du nicht schließen.");
       if (offer.toId === null && offer.fromId !== actorId) {
         offer.declinedBy = [...(offer.declinedBy ?? []), actorId];
-        addLog(game, `${player.name} lehnt das Handelsangebot ab.`);
+        logAction(`${player.name} lehnt das Handelsangebot ab.`, `${player.name} hat das Handelsangebot abgelehnt.`, active.id);
         if (!game.players.some((p) => isTradeRecipient(offer, p.id))) game.trade = null;
         break;
       }
-      addLog(game, `${player.name} beendet das Handelsangebot.`); game.trade = null; break;
+      const verb = offer.fromId === actorId ? "zurückgezogen" : "abgelehnt";
+      const subject = active.id === actorId ? "Hat" : `${player.name} hat`;
+      logAction(`${player.name} beendet das Handelsangebot.`, `${subject} das Handelsangebot ${verb}.`, active.id);
+      game.trade = null; break;
     }
     case "buy_development": {
       main(); assert(game.deck.length, "Alle Entwicklungskarten wurden gekauft.");
       transfer(player.resources, game.bank, COSTS.development);
       player.development.push({ id: `${game.id}-${game.deck.length}`, type: game.deck.pop()!, boughtOnTurn: game.turn });
-      game.trade = null; addLog(game, `${player.name} kauft eine verdeckte Entwicklungskarte.`); break;
+      game.trade = null;
+      logAction(`${player.name} kauft eine verdeckte Entwicklungskarte.`, "Hat eine Entwicklungskarte gekauft."); break;
     }
     case "play_development": {
       assert(game.phase === "roll" || game.phase === "main", "Schließe zuerst die aktuelle Aufgabe ab.");
@@ -732,7 +762,8 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
         for (const other of game.players) if (other.id !== actorId) transfer(other.resources, player.resources, { [action.resource]: other.resources[action.resource] });
       }
       player.development = player.development.filter((c) => c.id !== card.id); game.playedDevelopment = true; game.trade = null;
-      addLog(game, `${player.name} spielt „${DEVELOPMENT_INFO[card.type].label}“.`); break;
+      const label = DEVELOPMENT_INFO[card.type].label;
+      logAction(`${player.name} spielt „${label}“.`, `Hat „${label}“ ausgespielt.`); break;
     }
     case "end_turn": {
       main(); game.currentPlayer = (game.currentPlayer + 1) % game.players.length; game.turn++; game.phase = "roll";
@@ -740,6 +771,10 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
       addLog(game, `${game.players[game.currentPlayer].name} ist am Zug.`); break;
     }
     default: throw new Error("Unbekannter Spielzug.");
+  }
+  if (statusLog) {
+    const { entry, playerId, text } = statusLog;
+    entry.status = { playerId, turn: original.turn, phase: game.phase, text };
   }
   checkWinner(game); recordNotifications(original, game, actorId, action); return game;
 }

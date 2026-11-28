@@ -59,6 +59,7 @@ async function assertScoreboard(page, expanded) {
   const play = page.locator(".catan-play");
   const points = play.getByRole("button", { name: /Punktetafel/ });
   const scoreboard = play.getByRole("region", { name: "Punktetafel", exact: true });
+  const activeStats = play.locator("[data-catan-status-player-stats]");
   const rows = scoreboard.locator("[data-catan-scoreboard-player]");
   const player = (id) => scoreboard.locator(`[data-catan-scoreboard-player="${id}"]`);
   const board = play.locator(".catan-board");
@@ -67,6 +68,9 @@ async function assertScoreboard(page, expanded) {
   await expect(points).toHaveAttribute("aria-expanded", "false");
   await expect(points.getByText("Punkte", { exact: true })).toBeHidden();
   await assertUnboxedStatusMetric(points);
+  await expect(activeStats).toHaveAttribute("data-catan-status-player-stats", "qa-0");
+  await expect(activeStats.locator("[data-catan-status-player-hand]")).toHaveText("25");
+  await expect(activeStats.locator("[data-catan-status-player-points]")).toHaveText("3");
   await points.tap();
   await expect(points).toHaveAttribute("aria-expanded", "true");
   await assertUnboxedStatusMetric(points);
@@ -84,6 +88,7 @@ async function assertScoreboard(page, expanded) {
   // Simulate an incoming update without a pointer press on the open score view.
   await page.locator(".qa-controls button").filter({ hasText: "Bestand leeren" }).evaluate((button) => button.click());
   await expect(player("qa-0").locator("[data-catan-scoreboard-hand]")).toHaveText(/^0\b/);
+  await expect(activeStats.locator("[data-catan-status-player-hand]")).toHaveText("0");
   await expect(board).toHaveAttribute("viewBox", initialViewBox);
   await page.keyboard.press("Escape");
   await expect(scoreboard).toBeHidden();
@@ -96,12 +101,12 @@ async function assertScoreboard(page, expanded) {
   await expect(scoreboard).toBeHidden();
 
   await play.getByRole("button", { name: "Zug beenden", exact: true }).click();
-  const opponent = play.locator("[data-catan-status-player-stats]");
-  await expect(play.locator(".catan-status-copy > strong")).toHaveText("Benjamin Alexander");
-  await expect(opponent.locator("[data-catan-status-player-points]")).toHaveText(/^4\b/);
-  await expect(opponent.locator("[data-catan-status-player-hand]")).toHaveText(/^5\b/);
-  await expect(opponent.getByRole("img", { name: "Längste Straße", exact: true })).toBeVisible();
-  await expect(opponent.getByRole("img", { name: "Größte Rittermacht", exact: true })).toHaveCount(0);
+  await expect(play.locator(".catan-status-player-name")).toHaveText("Benjamin Alexander");
+  await expect(activeStats).toHaveAttribute("data-catan-status-player-stats", "qa-1");
+  await expect(activeStats.locator("[data-catan-status-player-points]")).toHaveText(/^4\b/);
+  await expect(activeStats.locator("[data-catan-status-player-hand]")).toHaveText(/^5\b/);
+  await expect(activeStats.getByRole("img", { name: "Längste Straße", exact: true })).toBeVisible();
+  await expect(activeStats.getByRole("img", { name: "Größte Rittermacht", exact: true })).toHaveCount(0);
 }
 async function assertSlidingHighlight(page, reducedMotion) {
   await page.emulateMedia({ reducedMotion });
@@ -323,7 +328,7 @@ try {
       await assertSlidingHighlight(page, "no-preference");
       await assertSlidingHighlight(page, "reduce");
       await assertResourceHand(page, { expanded, mobile: width < 900 });
-      const activeName = page.locator(".catan-status-copy > strong");
+      const activeName = page.locator(".catan-status-player-name");
       await expect(activeName).toBeVisible();
       await expect(activeName).toHaveText("Anna");
       const fullscreenToggle = page.locator(".catan-island-tools > .catan-fullscreen-toggle");
@@ -512,7 +517,7 @@ try {
     await scenario(statusPage, name);
     await nav(statusPage, "insel").click();
     if (expanded) await statusPage.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
-    if (name === "waiting") await expect(statusPage.locator(".catan-status-copy > strong")).toHaveText("Anna");
+    if (name === "waiting") await expect(statusPage.locator(".catan-status-player-name")).toHaveText("Anna");
     for (const local of [false, true]) {
       await qa(statusPage, () => statusPage.getByLabel("Lokales Spiel", { exact: true }).setChecked(local));
       await assertStatusControls(statusPage);
@@ -682,7 +687,7 @@ try {
   await road.click();
   await nav(page, "insel").click();
   await page.locator(".catan-island-screen").getByRole("button", { name: "Zug beenden", exact: true }).click();
-  await expect(page.locator(".catan-status-copy > strong")).toHaveText("Benjamin Alexander");
+  await expect(page.locator(".catan-status-player-name")).toHaveText("Benjamin Alexander");
   await nav(page, "bauen").click();
   await expect(road).toHaveAttribute("aria-pressed", "false");
   await expect(build.getByText("Du kannst in deinem eigenen Zug bauen.", { exact: true })).toBeVisible();

@@ -362,6 +362,62 @@ export async function checkMenus(page, { expanded, largeText, observe }) {
   return results;
 }
 
+export async function checkTurnStatus(page, { expanded, largeText, observe }) {
+  await fixture(page, "roll", largeText);
+  if (expanded) await page.getByRole("button", { name:"Insel im Vollbild öffnen", exact:true }).click();
+  const status = page.locator(".catan-status-bar");
+  const readStatus = async (name) => {
+    await observe?.();
+    assert.equal(await status.locator(".catan-status-hint").count(), 1);
+    const result = await status.evaluate((bar) => {
+      const player = bar.querySelector(".catan-status-identity .catan-status-player-name");
+      const hand = bar.querySelector(".catan-status-identity [data-catan-status-player-hand]");
+      const points = bar.querySelector(".catan-status-identity [data-catan-status-player-points]");
+      const hint = bar.querySelector(".catan-status-hint");
+      const dice = bar.querySelector(".catan-status-roll");
+      const nameBox = player.getBoundingClientRect();
+      const handBox = hand.getBoundingClientRect();
+      const pointsBox = points.getBoundingClientRect();
+      const hintBox = hint.getBoundingClientRect();
+      const playerStyle = getComputedStyle(player);
+      const nameBesideHand = nameBox.width > 0 && nameBox.right <= handBox.left + 1
+        && nameBox.top < handBox.bottom && nameBox.bottom > handBox.top;
+      const handBesidePoints = Math.abs(handBox.top - pointsBox.top) <= 1 && handBox.right <= pointsBox.left + 1;
+      const identityBottom = Math.max(nameBox.bottom, handBox.bottom, pointsBox.bottom);
+      const hintLineHeight = parseFloat(getComputedStyle(hint).lineHeight);
+      return {
+        name:player.textContent, fullName:player.title, width:innerWidth,
+        clipped:player.scrollWidth > player.clientWidth + 1, ellipsis:playerStyle.textOverflow,
+        sameRow:nameBesideHand && handBesidePoints,
+        beforeDice:pointsBox.right <= dice.getBoundingClientRect().left + 1,
+        action:hint.textContent.trim(),
+        separateLine:hintBox.top >= identityBottom - 1 && hintBox.height <= hintLineHeight + 1,
+        height:bar.getBoundingClientRect().height,
+      };
+    });
+    assert.equal(result.name, name);
+    assert.equal(result.fullName, name);
+    assert.equal(result.ellipsis, "ellipsis");
+    assert.ok(result.sameRow && result.beforeDice, "The active player's name and both counts fit on one row before the dice");
+    assert.ok(result.action && result.separateLine, "A single action line sits below the active player");
+    return result;
+  };
+  const initial = await readStatus("Anna");
+  assert.equal(initial.action, "Jetzt würfeln.");
+  await page.getByRole("button", { name:"Würfeln", exact:true }).click();
+  const rolled = await readStatus("Anna");
+  assert.equal(rolled.action, "Hat eine 6 gewürfelt.");
+  await page.getByRole("button", { name:"Zug beenden", exact:true }).click();
+  const next = await readStatus("Benjamin Alexander");
+  assert.equal(next.action, "Muss würfeln.");
+  if (next.width === 320 && largeText) assert.ok(next.clipped, "A long name truncates at 200% text on a narrow screen");
+  await flag(page, "Verbindung unterbrochen", true);
+  const offline = await readStatus("Benjamin Alexander");
+  assert.match(offline.action, /Verbindung unterbrochen/);
+  for (const { height } of [rolled, next, offline]) assert.ok(Math.abs(height - initial.height) <= 1, "The status height stays fixed during live updates");
+  await flag(page, "Verbindung unterbrochen", false);
+}
+
 export async function checkTransitions(page, options = {}) {
   for (const scenario of ["robber-after-seven","robber-after-knight"]) {
     await checkRobber(page, { ...options, expanded:false, largeText:false, failureCases:true, scenario });
@@ -433,6 +489,7 @@ if (typeof process !== "undefined" && process.argv[1] && import.meta.url === pat
       const options = {expanded,largeText,failureCases:!largeText,clickVisible:([x,y]) => page.mouse.click(x,y),observe:() => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())))};
       await checkMapUnderHud(page, options);
       await checkRobber(page, options); await checkVictims(page, options); await checkMenus(page, options);
+      if (width === 320 || width === 1440) await checkTurnStatus(page, options);
       await page.close();
     }
     for (const largeText of [false,true]) {
@@ -450,6 +507,6 @@ if (typeof process !== "undefined" && process.argv[1] && import.meta.url === pat
     const page = await browser.newPage({viewport:{width:390,height:844}, reducedMotion:"reduce"});
     await page.goto(process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002");
     await checkTransitions(page, { observe:() => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve()))) });
-    console.log("Catan layout checks passed: five sizes, normal/fullscreen, 200% text, map panning behind the HUD, menu controls, map selection and confirmed theft.");
+    console.log("Catan layout checks passed: five sizes, normal/fullscreen, 200% text, turn status, map panning behind the HUD, menu controls, map selection and confirmed theft.");
   } finally { await browser.close(); }
 }

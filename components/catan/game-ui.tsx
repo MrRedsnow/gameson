@@ -20,6 +20,7 @@ import { TradePanel } from "./trade-panel";
 import { useIslandFullscreen } from "./use-island-fullscreen";
 import { useFullscreenMenu, type FullscreenMenu } from "./use-fullscreen-menu";
 import { COSTS, MAX_TARGET_POINTS, MIN_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, canAfford, isTradeRecipient, legalCities, legalRoads, legalSettlements, mapVoteProgress, resourceCount, victoryPoints, type CatanView, type Resources } from "@/lib/catan";
+import { catanTurnStatus } from "@/lib/catan-status";
 import { buildPhaseUnavailable, buildUnavailable, missingResources, type BuildKind } from "@/lib/catan-ux";
 export { TradePanel } from "./trade-panel";
 
@@ -87,20 +88,6 @@ export function resolveNavigation(game: CatanView, state: { task: string | null;
   const task = navigationTask(game);
   if (task?.key === state.task || (!task && state.task === null)) return state;
   return { task: task?.key ?? null, tab: task?.tab ?? state.tab };
-}
-
-function phaseHint(phase: CatanView["phase"], own: boolean, placement: BoardMode) {
-  switch (phase) {
-    case "setup_settlement": return own ? "Setze eine Siedlung." : "Setzt eine Siedlung.";
-    case "setup_road": return own ? "Setze eine Straße." : "Setzt eine Straße.";
-    case "roll": return own ? "Jetzt würfeln." : "Würfelt als Nächstes.";
-    case "main": return own ? placement ? "Bauplatz wählen." : "Bauen oder handeln." : null;
-    case "discard": return "Rohstoffe werden abgegeben.";
-    case "robber": return own ? "Räuberfeld wählen." : "Versetzt den Räuber.";
-    case "steal": return own ? "Person wählen." : "Stiehlt eine Karte.";
-    case "free_roads": return own ? "Kostenlose Straßen setzen." : "Platziert kostenlose Straßen.";
-    default: return null;
-  }
 }
 
 function BuildChoices({ game, busy, selected, onBuild }: { game: CatanView; busy: boolean; selected: BuildKind | null; onBuild: (kind: BuildKind) => void }) {
@@ -204,13 +191,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const voted = voting && Object.hasOwn(game.mapVote!.votes, me.id);
   const voteTied = voting && mapVoteProgress(game).tied;
   const resolvesMapTie = voteTied && me.id === game.mapVote!.hostPlayerId;
-  let statusTitle: string;
-  if (voteTied) statusTitle = resolvesMapTie ? "Gleichstand · Du entscheidest" : "Gleichstand · Spielleitung entscheidet";
-  else if (voted) statusTitle = "Stimme abgegeben · Warte auf weitere Stimmen";
-  else if (voting) statusTitle = "Kartenabstimmung";
-  else if (finished) statusTitle = `${game.players.find((p) => p.id === game.winner)!.name} gewinnt!`;
-  else statusTitle = active.name;
-  const showsPlayerName = !voting && !finished;
+  const statusPlayer = (finished ? game.players.find((p) => p.id === game.winner) : undefined) ?? active;
   const setup = own && game.phase.startsWith("setup");
   let mode: BoardMode = null;
   if (own) {
@@ -251,10 +232,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const go = (target: CatanTab, text: string) => <Button className="catan-primary" onClick={() => selectTab(target)}>{text}</Button>;
   const incomingTrade = isTradeRecipient(game.trade, me.id);
   const outgoingTrade = game.trade?.fromId === me.id;
-  const statusHint = needsDiscard ? `Gib ${discardCount} ${discardCount === 1 ? "Rohstoffkarte" : "Rohstoffkarten"} ab.`
-    : incomingTrade ? "Handelsangebot offen."
-    : outgoingTrade ? "Dein Handelsangebot ist offen."
-    : phaseHint(game.phase, own, mode);
+  const statusHint = offline ? "Verbindung unterbrochen" : catanTurnStatus(game, { choosingBuild: mode !== null });
   const points = victoryPoints(game, me);
   let turnActions: ReactNode;
   if (voting) turnActions = !voted || resolvesMapTie ? <MapVoteActions mapId={game.mapVote!.id} resolvesTie={resolvesMapTie} send={send} busy={busy} /> : undefined;
@@ -317,18 +295,18 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     if (control?.getAttribute("data-catan-sound") === "cancel" && !control.hasAttribute("disabled") && control.getAttribute("aria-disabled") !== "true") sounds.cue("ui_cancel");
   }}>
     <div className={`catan-status-bar${own ? " is-yours" : ""}`}>
-      <div className="catan-status" style={{ "--player-color": PLAYER_COLORS[active.color] } as React.CSSProperties}>
+      <div className="catan-status" style={{ "--player-color": PLAYER_COLORS[statusPlayer.color] } as React.CSSProperties}>
         <div className="catan-status-main" aria-live="polite" aria-atomic="true">
           <i className="catan-player-dot" aria-hidden="true" />
           <span className="catan-status-copy">
-            <strong className={showsPlayerName ? "catan-status-player-name" : undefined} title={showsPlayerName ? statusTitle : undefined}>{statusTitle}</strong>
-            {showsPlayerName && <span className="sr-only">{own ? "Du bist am Zug." : "Ist am Zug."}</span>}
-            {offline
-              ? <span className="catan-status-offline"><WifiOff aria-hidden="true" />Verbindung unterbrochen</span>
-              : <>
-                {showsPlayerName && !own && <CatanStatusPlayerStats game={game} player={active} />}
-                {statusHint && <span className="catan-status-hint">{statusHint}</span>}
-              </>}
+            {voting ? <strong>Kartenabstimmung</strong> : <span className="catan-status-identity">
+              <strong className="catan-status-player-name" title={statusPlayer.name}>{statusPlayer.name}</strong>
+              <CatanStatusPlayerStats game={game} player={statusPlayer} points={statusPlayer.id === me.id ? points : statusPlayer.points} />
+            </span>}
+            {!voting && !finished && <span className="sr-only">{own ? "Du bist am Zug." : "Ist am Zug."}</span>}
+            <span className={`catan-status-hint${offline ? " catan-status-offline" : ""}`} title={statusHint}>
+              {offline ? <><WifiOff aria-hidden="true" /><span>{statusHint}</span></> : statusHint}
+            </span>
           </span>
         </div>
         {!voting && <div className="catan-status-metrics">

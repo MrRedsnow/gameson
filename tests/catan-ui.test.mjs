@@ -181,6 +181,7 @@ test("zeigt die Person am Zug, Würfel und eigene Punkte in der Statusleiste", (
   assert.match(status, /<span class="sr-only">Ist am Zug\.<\/span>/);
   assert.match(pointsButton(status), /aria-label="[^"]*Punktetafel[^"]*"/);
   assert.match(status, /<div class="catan-status-main" aria-live="polite" aria-atomic="true">/);
+  assert.match(status, /<span class="catan-status-identity"><strong[^>]*>[^<]+<\/strong><span class="catan-status-player-stats"/);
   assert.doesNotMatch(status, /<button[^>]*class="catan-status-main"|Zug erklären|catan-phase-help|Warten auf den Würfelwurf/);
   const own = ui(game, active);
   const ownStatus = statusRow(own);
@@ -197,6 +198,7 @@ test("zeigt die Person am Zug, Würfel und eigene Punkte in der Statusleiste", (
   game = applyCatanAction(game, active, { type: "roll" }, sequence([1, 3]));
   // Nach dem Wurf steht das Ergebnis in derselben Zeile – auch für alle, die nicht am Zug sind.
   const result = statusRow(ui(game, other));
+  assert.match(result, /class="catan-status-hint"[^>]*>Hat [^<]*gewürfelt\.<\/span>/);
   const roll = result.slice(result.indexOf('class="catan-status-roll"'), result.indexOf('class="catan-status-points"'));
   assert.match(roll, /class="catan-dice"[^>]*aria-label="Würfel: 2 und 4, Summe 6"/);
   assert.deepEqual([...roll.matchAll(/data-catan-die-face="(\d+)"/g)].map(([, face]) => Number(face)), [2, 4]);
@@ -217,6 +219,7 @@ test("Statusleiste bietet in allen Phasen ausschließlich die Punktetafel als St
       const status = statusRow(ui(game, viewer, { local, busy, offline, onHide() {} }));
       assert.doesNotMatch(status, /catan-status-actions|tabindex=|Handkarten verdecken|Gerät weitergeben/);
       assert.equal(status.includes("Verbindung unterbrochen"), offline);
+      assert.equal((status.match(/class="catan-status-hint(?: catan-status-offline)?" title="[^"]+"/g) ?? []).length, 1);
       assert.equal(Boolean(pointsButton(status)), phase !== "map_vote");
     }
   }
@@ -237,8 +240,49 @@ test("die aktive Gegenspielerin zeigt öffentliche Punkte, Rohstoffkarten und ge
   assert.match(status, /data-catan-status-player-hand[^>]*aria-label="9 Rohstoffkarten"/);
   assert.match(status, /Längste (Handelsstraße|Straße)/);
   assert.match(status, /Größte Rittermacht/);
-  assert.doesNotMatch(status, /Kann bauen und handeln/);
-  assert.doesNotMatch(statusRow(ui(game, actor.id)), /data-catan-status-player-stats/);
+  const ownStatus = statusRow(ui(game, actor.id));
+  assert.match(ownStatus, /data-catan-status-player-points[^>]*aria-label="7 Siegpunkte"/);
+  assert.match(ownStatus, /data-catan-status-player-hand[^>]*aria-label="9 Rohstoffkarten"/);
+});
+
+test("die Aktionszeile zeigt die bestätigten Schritte des aktuellen Zugs", () => {
+  let game = foundedGame();
+  const [actor, victim, observer] = game.players;
+  const actionText = (state) => statusRow(ui(state, observer.id)).match(/class="catan-status-hint"[^>]*>([^<]+)<\/span>/)?.[1];
+  const act = (action, playerId = actor.id, random = sequence([0])) => { game = applyCatanAction(game, playerId, action, random); };
+  actor.resources = { ...emptyResources(), wood: 7 };
+  victim.resources = { ...emptyResources(), brick: 1, ore: 1 };
+  observer.resources = emptyResources();
+  game.board.harbors = [];
+
+  assert.equal(actionText(game), "Muss würfeln.");
+  act({ type: "roll" }, actor.id, sequence([2, 3]));
+  assert.equal(actionText(game), "Hat eine 7 gewürfelt.");
+  const hex = game.board.hexes.find((tile) => tile.id !== game.robberHex && tile.vertices.some((id) => game.board.vertices[id].owner === victim.id));
+  act({ type: "move_robber", hex: hex.id });
+  assert.equal(actionText(game), "Hat den Räuber versetzt.");
+  act({ type: "steal", victimId: victim.id });
+  assert.equal(actionText(game), `Hat ${victim.name} eine Rohstoffkarte gestohlen.`);
+
+  act({ type: "bank_trade", give: "wood", receive: "grain" });
+  assert.equal(actionText(game), "Hat mit der Bank getauscht.");
+  const edge = game.board.edges.find(({ a, b }) => [a, b].some((id) => game.board.vertices[id].owner === actor.id));
+  game.board.harbors = [{ edge: edge.id, resource: "any" }];
+  act({ type: "bank_trade", give: "wood", receive: "wool" });
+  assert.equal(actionText(game), "Hat am Hafen getauscht.");
+  act({ type: "offer_trade", toId: victim.id, give: { grain: 1 }, receive: { ore: 1 } });
+  assert.equal(actionText(game), "Hat ein Handelsangebot gemacht.");
+  act({ type: "accept_trade", offerId: game.trade.id }, victim.id);
+  assert.equal(actionText(game), `Hat mit ${victim.name} gehandelt.`);
+
+  for (const [type, label, choices] of [["knight", "Ritter", {}], ["road_building", "Straßenbau", {}], ["plenty", "Erfindung", { resources: { ore: 2 } }], ["monopoly", "Monopol", { resource: "wood" }]]) {
+    const beforeCard = structuredClone(game);
+    beforeCard.players[beforeCard.currentPlayer].development.push({ id: type, type, boughtOnTurn: 0 });
+    const afterCard = applyCatanAction(beforeCard, actor.id, { type: "play_development", cardId: type, ...choices });
+    assert.equal(actionText(afterCard), `Hat „${label}“ ausgespielt.`);
+  }
+  act({ type: "end_turn" });
+  assert.equal(actionText(game), "Muss würfeln.");
 });
 
 test("Ganze Insel bleibt als Reset auch beim Erkunden und während einer Spielaktion erreichbar", () => {
