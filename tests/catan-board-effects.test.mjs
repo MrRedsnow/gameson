@@ -79,11 +79,34 @@ test("production outlines wait for dice docking, pulse 900ms and mark the histor
   env.document.documentElement.classList.add("catan-dice-rolling"); env.playback.update(next);
   env.frameAt(0); env.frameAt(2400); assert.equal(env.layer.children.length, 0);
   env.document.documentElement.classList.remove("catan-dice-rolling"); env.frameAt(2410);
-  assert.ok(env.layer.children.some((node) => node.textContent === "Blockiert"));
-  assert.ok(env.layer.children.filter((node) => node.tagName === "polygon").every((node) => node.getAttribute("pointer-events") === "none"));
+  const label = env.layer.children.find((node) => node.textContent === "Blockiert");
+  const fields = env.layer.children.filter((node) => node.tagName === "polygon");
+  assert.ok(label);
+  assert.ok(fields.length && fields.every((node) => node.getAttribute("pointer-events") === "none"));
   assert.equal(env.numbers[hex.id].classes.has("is-roll-hit"), true);
+  const strokeWidths = () => fields.map((node) => Number(node.getAttribute("stroke-width")));
+  const initialWidths = strokeWidths();
+  env.frameAt(2560);
+  const peakWidths = strokeWidths();
+  assert.ok(peakWidths.every((width, index) => width > initialWidths[index]));
+  assert.equal(label.getAttribute("stroke-width"), null);
+  env.frameAt(3200);
+  assert.ok(strokeWidths().every((width, index) => width < peakWidths[index]));
   env.frameAt(3309); assert.ok(env.layer.children.length);
   env.frameAt(3310); assert.equal(env.layer.children.length, 0); assert.equal(env.numbers[hex.id].classes.size, 0); assert.deepEqual(env.busy, [true, false]);
+});
+
+test("reduced motion keeps the roll outline thick without changing its width", (t) => {
+  const before = initial(); const hex = before.board.hexes.find((hex) => hex.number);
+  const env = environment(t, before, { reducedMotion: true });
+  env.playback.update(rolled(before, hex.id));
+  env.frameAt(0);
+  const outline = env.layer.children.find((node) => node.tagName === "polygon");
+  const width = outline.getAttribute("stroke-width");
+  assert.ok(Number(width) > 4.5);
+  env.frameAt(225); assert.equal(outline.getAttribute("stroke-width"), width);
+  env.frameAt(449); assert.equal(outline.getAttribute("stroke-width"), width);
+  env.frameAt(450); assert.equal(env.layer.children.length, 0);
 });
 
 test("seven never highlights production and a subsequent same-result turn is fresh", (t) => {

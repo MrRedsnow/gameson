@@ -89,12 +89,18 @@ export class BoardEffectsPlayback {
       }
     }
     if (!nodes.length) return;
+    const reducedMotion = this.motion.matches;
     this.begin("roll", {
-      duration: this.motion.matches ? 450 : BOARD_ROLL_HIGHLIGHT_MS, started: null, waitForDice: true,
+      duration: reducedMotion ? 450 : BOARD_ROLL_HIGHLIGHT_MS, started: null, waitForDice: true,
       paint: (progress) => {
         if (!appended) { this.layer.append(...nodes); numbers.forEach((node) => node.classList.add("is-roll-hit")); appended = true; }
-        const opacity = this.motion.matches ? .95 : Math.min(1, .65 + progress * 3, (1 - progress) * 3);
-        nodes.forEach((node) => node.setAttribute("opacity", String(opacity)));
+        const opacity = String(reducedMotion ? .95 : Math.min(1, .65 + progress * 3, (1 - progress) * 3));
+        const borderPulse = reducedMotion ? 1 : Math.min(1, progress * 6, (1 - progress) * 3);
+        const strokeWidth = String(4.5 + 3.5 * borderPulse);
+        for (const node of nodes) {
+          node.setAttribute("opacity", opacity);
+          if (node.tagName === "polygon") node.setAttribute("stroke-width", strokeWidth);
+        }
       },
       dispose: () => { nodes.forEach((node) => node.remove()); numbers.forEach((node) => node.classList.remove("is-roll-hit")); },
     });
