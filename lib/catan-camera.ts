@@ -4,7 +4,8 @@ export type BoardCamera = { x: number; y: number; zoom: number };
 export type ScreenPoint = { x: number; y: number };
 export type BoardPointer = ScreenPoint & { id: number };
 
-export const MIN_BOARD_ZOOM = 1;
+const FIT_BOARD_ZOOM = 1;
+export const MIN_BOARD_ZOOM = .55;
 export const MAX_BOARD_ZOOM = 6;
 export const BOARD_PAN_THRESHOLD = 8;
 
@@ -12,7 +13,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 const positive = (value: number) => Number.isFinite(value) && value > 0 ? value : 1;
 
 export function fitCamera(bounds: BoardBounds): BoardCamera {
-  return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2, zoom: MIN_BOARD_ZOOM };
+  return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2, zoom: FIT_BOARD_ZOOM };
 }
 
 export function cameraMetrics(bounds: BoardBounds, size: ViewportSize, camera: BoardCamera) {
@@ -66,9 +67,9 @@ export function constrainCamera(camera: BoardCamera, bounds: BoardBounds, size: 
   };
 }
 
-/** Preserve a chosen physical scale; an explicitly fitted overview keeps fitting. */
+/** Keep overviews relative to the viewport and preserve the physical scale of detail views. */
 export function resizeCamera(camera: BoardCamera, previousBounds: BoardBounds, previousSize: ViewportSize, bounds: BoardBounds, size: ViewportSize): BoardCamera {
-  const zoom = camera.zoom === MIN_BOARD_ZOOM ? MIN_BOARD_ZOOM
+  const zoom = camera.zoom <= FIT_BOARD_ZOOM ? camera.zoom
     : cameraMetrics(previousBounds, previousSize, camera).scale / cameraMetrics(bounds, size, fitCamera(bounds)).fitScale;
   return constrainCamera({ ...camera, zoom }, bounds, size);
 }

@@ -24,6 +24,9 @@
 .is-settling .catan-ambient-sheep .catan-ambient-pose.is-secondary { opacity:0; }
 .catan-ambient-dolphin .catan-ambient-pose { animation:catan-ambient-swim var(--ambient-scene-duration,5.5s) linear both; }
 .catan-ambient-dolphin .catan-ambient-pose.is-secondary { animation-name:catan-ambient-jump; }
+.catan-ambient-sea-creature-surface { animation:catan-ambient-sea-creature-surface var(--ambient-scene-duration) ease-in-out both; }
+.catan-ambient-sea-creature-tail { animation:catan-ambient-sea-creature-tail 3.1s ease-in-out infinite; }
+.catan-ambient-sea-creature-wake { animation:catan-ambient-sea-creature-wake var(--ambient-scene-duration) ease-in-out both; }
 .catan-ambient-wind-patch { animation:catan-ambient-breeze 2.8s ease-in-out infinite; animation-delay:var(--ambient-wind-delay,0ms); transform-origin:0 40px; }
 .catan-ambient-wind-patch.on-grain { animation-name:catan-ambient-grain-breeze; }
 .catan-ambient-smoke-puff { fill:#dddacf; opacity:0; animation:catan-ambient-smoke 3s ease-out both; }
@@ -31,7 +34,7 @@
 .catan-ambient-boat { transform-box:view-box; transform-origin:0 0; animation:catan-ambient-boat var(--catan-boat-period,6.5s) ease-in-out infinite; animation-delay:var(--catan-boat-delay,0ms); animation-play-state:paused; }
 .catan-board[data-catan-ambient-active=true][data-catan-water-enabled=true] .catan-ambient-boat { animation-play-state:running; }
 .catan-board[data-catan-water-enabled=false] .catan-ambient-water-ring { display:none; animation:none; }
-.catan-board[data-catan-water-enabled=false] .catan-ambient-sailboat-wake { display:none; }
+.catan-board[data-catan-water-enabled=false] :is(.catan-ambient-sailboat-wake,.catan-ambient-sea-creature-wake) { display:none; }
 .catan-board[data-catan-ambient-active=false] .catan-ambient-island * { animation-play-state:paused; }
 .catan-board[data-catan-atmosphere-active=false] .catan-atmosphere { visibility:hidden; }
 .catan-atmosphere-cloud-size {
@@ -51,6 +54,13 @@
 @keyframes catan-ambient-second-pose { 0%,49.99% { opacity:0; } 50%,100% { opacity:1; } }
 @keyframes catan-ambient-swim { 0%,23%,79%,100% { opacity:1; } 32%,68% { opacity:0; } }
 @keyframes catan-ambient-jump { 0%,23%,79%,100% { opacity:0; } 32%,68% { opacity:1; } }
+@keyframes catan-ambient-sea-creature-surface {
+  0%,100% { transform:translateY(46px); }
+  13%,48%,72% { transform:translateY(0); }
+  32%,62%,82% { transform:translateY(5px); }
+}
+@keyframes catan-ambient-sea-creature-tail { 0%,100% { transform:translateY(1px); } 50% { transform:translateY(-2px); } }
+@keyframes catan-ambient-sea-creature-wake { 0%,100% { opacity:0; } 13%,84% { opacity:.68; } 35%,68% { opacity:.35; } }
 @keyframes catan-ambient-breeze { 0%,100% { transform:translate(0px,0px) skewX(0deg); } 50% { transform:translate(calc(.8px * var(--ambient-wind-direction,1)),-.2px) skewX(calc(.7deg * var(--ambient-wind-direction,1))); } }
 @keyframes catan-ambient-grain-breeze { 0%,100% { transform:translate(0px,0px) skewX(0deg); } 50% { transform:translate(calc(1px * var(--ambient-wind-direction,1)),-.25px) skewX(calc(.9deg * var(--ambient-wind-direction,1))); } }
 @keyframes catan-ambient-smoke { 0% { opacity:0; transform:translate(0px,0px) scale(.65); } 20% { opacity:.38; } 70% { opacity:.2; } 100% { opacity:0; transform:translate(6px,-19px) scale(2.2); } }

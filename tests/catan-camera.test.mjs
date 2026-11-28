@@ -17,7 +17,7 @@ await build({
 after(() => rm(output, { force: true }));
 const {
   fitCamera, cameraMetrics, constrainCamera, panCamera, zoomCamera, transformCamera,
-  BoardCameraFrameScheduler, BoardGestureController,
+  BoardCameraFrameScheduler, BoardGestureController, MIN_BOARD_ZOOM,
 } = createRequire(import.meta.url)(output);
 const bounds = { x: -400, y: -300, width: 800, height: 600 };
 const size = { width: 400, height: 300 };
@@ -167,13 +167,37 @@ test("Zoomgrenzen verhindern eine verlorene Insel und begrenzen maximales Vergr�
   const maximum = zoomCamera(fit, bounds, size, 1e6);
   near(maximum.zoom, 6);
   const minimum = zoomCamera({ x: 100, y: 50, zoom: 4 }, bounds, size, 1e-6);
-  assert.deepEqual(minimum, fit);
+  assert.deepEqual(minimum, { ...fit, zoom: MIN_BOARD_ZOOM });
+  const wider = zoomCamera(fit, bounds, size, 1 / 1.35);
+  const wideMetrics = cameraMetrics(bounds, size, wider);
+  assert.ok(wider.zoom < fit.zoom);
+  assert.ok(wideMetrics.width > bounds.width && wideMetrics.height > bounds.height);
+  assert.deepEqual(zoomCamera(wider, bounds, size, 1 / 1.35), minimum);
   assert.deepEqual(constrainCamera({ x: 1e6, y: -1e6, zoom: 1 }, bounds, size), fit);
   const clamped = constrainCamera({ x: 1e6, y: -1e6, zoom: 2 }, bounds, size);
   const metrics = cameraMetrics(bounds, size, clamped);
   near(clamped.x + metrics.width / 2, bounds.x + bounds.width);
   near(clamped.y - metrics.height / 2, bounds.y);
   assert.deepEqual(constrainCamera(clamped, bounds, size), clamped);
+});
+
+test("Zusammenziehen zeigt mehr Meer und behält die weite Ansicht beim Bildschirmwechsel", () => {
+  const gesture = controller();
+  down(gesture, 1, 150, 150);
+  down(gesture, 2, 250, 150);
+  move(gesture, 2, 215, 150);
+  gesture.pointerUp(2);
+  gesture.pointerUp(1);
+  near(gesture.camera.zoom, .65);
+  samePoint(gesture.camera, fitCamera(bounds));
+
+  const portrait = { width: 300, height: 400 };
+  gesture.updateViewport(bounds, portrait);
+  near(gesture.camera.zoom, .65);
+  const wide = cameraMetrics(bounds, portrait, gesture.camera);
+  assert.ok(wide.width > bounds.width && wide.height > bounds.height);
+  gesture.setCamera(fitCamera(bounds));
+  assert.deepEqual(gesture.camera, fitCamera(bounds));
 });
 
 test("Bildschirmwechsel erhält tatsächliche Vergrößerung und Weltmittelpunkt statt den relativen Zoomfaktor", () => {
@@ -231,7 +255,10 @@ test("Resize respektiert die Zoomgrenzen, wenn die bisherige Vergrößerung nich
   assert.deepEqual(constrainCamera(gesture.camera, bounds, smaller), gesture.camera);
   const larger = { width: 2400, height: 1800 };
   gesture.updateViewport(bounds, larger);
-  assert.deepEqual(gesture.camera, fitCamera(bounds));
+  near(gesture.camera.zoom, 5 / 6);
+  samePoint(gesture.camera, fitCamera(bounds));
+  gesture.updateViewport(bounds, { width: 4800, height: 3600 });
+  assert.deepEqual(gesture.camera, { ...fitCamera(bounds), zoom: MIN_BOARD_ZOOM });
   gesture.updateViewport(bounds, size);
   assert.deepEqual(gesture.camera, { x: 60, y: -40, zoom: 5 }, "Ein vorübergehendes Größenlimit darf die zuvor gewählte Kamera nicht verlieren.");
 });

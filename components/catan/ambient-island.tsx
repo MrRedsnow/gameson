@@ -2,12 +2,13 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  AMBIENT_DOLPHIN_SIZE, AMBIENT_PIRATE_SHIP_SIZE, AMBIENT_PIRATE_SHIP_WAKE, AMBIENT_SAILBOAT_SIZE, AMBIENT_SAILBOAT_WAKE, AMBIENT_WALK_REST, AMBIENT_WILDLIFE_BOB, AMBIENT_WILDLIFE_SPRITES, AmbientSchedule, ambientBounds, ambientHarborExclusions, ambientPathPoint, ambientRandom, ambientSceneValid, ambientSheep, ambientShipWakeAnchor, createAmbientScene, isAmbientWildlifeKind,
+  AMBIENT_DOLPHIN_SIZE, AMBIENT_PIRATE_SHIP_SIZE, AMBIENT_PIRATE_SHIP_WAKE, AMBIENT_SAILBOAT_SIZE, AMBIENT_SAILBOAT_WAKE, AMBIENT_WALK_REST, AMBIENT_WILDLIFE_BOB, AMBIENT_WILDLIFE_SPRITES, AmbientSchedule, ambientBounds, ambientHarborExclusions, ambientPathPoint, ambientRandom, ambientSceneValid, ambientSheep, ambientShipWakeAnchor, createAmbientScene, isAmbientSeaCreatureKind, isAmbientWildlifeKind,
   type AmbientGame, type AmbientKind, type AmbientScene, type WildlifeSpecies,
 } from "@/lib/catan-ambient";
 import { AtmosphereClock, createAtmosphere, preloadAtmosphereArtwork } from "@/lib/catan-atmosphere";
 import type { BoardBounds } from "@/lib/catan-camera";
 import { AtmosphereDefinitions, AtmosphereLayer, atmosphereNodes, paintAtmosphere } from "./atmosphere";
+import { SeaCreature } from "./sea-creature";
 
 // A 4 × 3 atlas has 100-unit square cells irrespective of its pixel dimensions.
 const SPRITE_CELLS: Partial<Record<AmbientKind, readonly [number, number]>> = {
@@ -74,7 +75,9 @@ function Scene({ game, artId, scene }: { game: AmbientGame; artId: string; scene
   const flip = scene.kind === "sheep" ? ((scene.sheepIndex ?? 0) % 2 ? -1 : 1) : scene.wildlifeSpecies || scene.kind === "pedestrian" ? groundDirection < 0 ? -1 : 1 : scene.path && scene.path[scene.path.length - 1].x < start.x ? -1 : 1;
   return <g data-ambient-scene={scene.id} data-ambient-kind={scene.kind} data-wildlife-species={scene.wildlifeSpecies} data-ambient-hex={scene.hexId} transform={`translate(${start.x} ${start.y})`} style={{ "--ambient-scene-duration": `${scene.duration}ms` } as CSSProperties}>
     <g className="catan-ambient-body" transform={`scale(${flip} 1)`}>
-      {scene.kind === "gull" ? [[0, 0], [-17, 12], [-34, -8]].map(([x, y], index) => <g key={index} data-ambient-flock-bird={index} className={index === 2 ? "is-desktop-flock-bird" : undefined} transform={`translate(${x} ${y})`}><Sprite artId={artId} kind="gull" /></g>) : <Sprite artId={artId} kind={scene.kind} wildlifeSpecies={scene.wildlifeSpecies} />}
+      {isAmbientSeaCreatureKind(scene.kind) ? <SeaCreature id={`${artId}-${scene.id}`} kind={scene.kind} />
+        : scene.kind === "gull" ? [[0, 0], [-17, 12], [-34, -8]].map(([x, y], index) => <g key={index} data-ambient-flock-bird={index} className={index === 2 ? "is-desktop-flock-bird" : undefined} transform={`translate(${x} ${y})`}><Sprite artId={artId} kind="gull" /></g>)
+        : <Sprite artId={artId} kind={scene.kind} wildlifeSpecies={scene.wildlifeSpecies} />}
     </g>
   </g>;
 }
@@ -306,7 +309,7 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
     {cleanPasture && ambientSheep(game.board).filter((sheep) => !movingSheep.has(`${sheep.hexId}:${sheep.sheepIndex}`)).map((sheep) => <g key={`${sheep.hexId}:${sheep.sheepIndex}`} clipPath={`url(#${artId}-hex-${sheep.hexId})`} className={`catan-ambient-standing-sheep${sheep.hexId === game.robberHex ? " is-blocked" : ""}`}>
       <g transform={`translate(${sheep.point.x} ${sheep.point.y}) scale(${sheep.sheepIndex % 2 ? -1 : 1} 1)`}><Sprite artId={artId} kind="sheep" staticPose /></g>
     </g>)}
-    {scenes.filter((scene) => scene.kind !== "pedestrian").map((scene) => <g key={scene.id} mask={scene.kind === "dolphin" ? `url(#${artId}-ambient-sea-mask)` : undefined} clipPath={(scene.kind === "sheep" || scene.kind === "desert_dust") && scene.hexId !== undefined ? `url(#${artId}-hex-${scene.hexId})` : scene.kind === "sailboat" || scene.kind === "pirate_ship" ? `url(#${artId}-harbor-sea-clip)` : undefined}>
+    {scenes.filter((scene) => scene.kind !== "pedestrian").map((scene) => <g key={scene.id} mask={scene.kind === "dolphin" || isAmbientSeaCreatureKind(scene.kind) ? `url(#${artId}-ambient-sea-mask)` : undefined} clipPath={(scene.kind === "sheep" || scene.kind === "desert_dust") && scene.hexId !== undefined ? `url(#${artId}-hex-${scene.hexId})` : scene.kind === "sailboat" || scene.kind === "pirate_ship" ? `url(#${artId}-harbor-sea-clip)` : undefined}>
       {scene.kind === "dolphin" && scene.path && [scene.path[0], scene.path[scene.path.length - 1]].map((point, index) => <ellipse key={index} className="catan-ambient-water-ring" cx={point.x} cy={point.y} rx={11} ry={4.4} style={{ animationDelay: `${index * Math.max(0, scene.duration - 1800)}ms`, transformOrigin: `${point.x}px ${point.y}px` }} />)}
       <Scene game={game} artId={artId} scene={scene} />
     </g>)}

@@ -9,7 +9,8 @@ export function seaParallax(bounds: BoardBounds, size: ViewportSize, camera: Boa
   const visible = constrainCamera(camera, bounds, viewport);
   const center = fitCamera(bounds);
   const { fitScale } = cameraMetrics(bounds, viewport, visible);
-  const imageSize = Math.max(viewport.width, viewport.height) * (1 + SEA_PARALLAX * (1 - 1 / visible.zoom));
+  const overscan = SEA_PARALLAX * Math.max(0, 1 - 1 / visible.zoom);
+  const imageSize = Math.max(viewport.width, viewport.height) * (1 + overscan);
   const offset = (delta: number, axis: number) => {
     // Leave one pixel inside the image at each edge to absorb subpixel rounding.
     const margin = Math.max(0, (imageSize - axis) / 2 - 1);

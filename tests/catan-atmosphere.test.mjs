@@ -18,7 +18,7 @@ const {
   ambientSailboatPosition, ambientSailboatRectangle, validSailboatPath, ambientSailboatHeading, ambientShipWakeAnchor, createAmbientScene, ambientSceneValid,
   ambientPirateShipPosition, validPirateShipPath, AMBIENT_PIRATE_SHIP_SIZE, AMBIENT_PIRATE_SHIP_WAKE,
   AmbientSchedule, AMBIENT_INTERVALS, AMBIENT_FIRST_INTERVALS, AMBIENT_DURATIONS, AMBIENT_SAILBOAT_SIZE, AMBIENT_SAILBOAT_WAKE,
-  fitCamera, cameraMetrics, harborAmbientPoint, harborLayout, HARBOR_BOAT_CLEARANCE,
+  fitCamera, cameraMetrics, MIN_BOARD_ZOOM, harborAmbientPoint, harborLayout, HARBOR_BOAT_CLEARANCE,
 } = require(output);
 const bounds = { x: -420, y: -370, width: 840, height: 740 };
 const makeGame = () => { const board = createBoard(() => 0); return { id: "atmosphere", board, robberHex: board.hexes.find((hex) => hex.resource === "desert").id }; };
@@ -214,13 +214,13 @@ test("pirates use longer safe sea routes when space permits and skip narrow inla
   assert.ok(headings.size > 1, "Available routes include different prepainted headings.");
 });
 
-test("pirates share the sea actor exclusion and ordinary scene cap with sailing boats and dolphins", () => {
+test("pirates, sea creatures, sailing boats and dolphins share the sea actor exclusion and scene cap", () => {
   assert.deepEqual(AMBIENT_INTERVALS.pirate_ship, [150_000, 240_000]);
   assert.deepEqual(AMBIENT_FIRST_INTERVALS.pirate_ship, [45_000, 70_000]);
   assert.equal(AMBIENT_DURATIONS.pirate_ship, 40_000);
   for (const mobile of [false, true]) {
     const queue = new AmbientSchedule(() => 0); const seen = new Set(); const ids = new Set(); const starts = new Map();
-    const seaActors = ["sailboat", "pirate_ship", "dolphin"];
+    const seaActors = ["sailboat", "pirate_ship", "dolphin", "leviathan", "sea_serpent"];
     const create = (kind) => seaActors.includes(kind) || kind === "sheep" ? { point: { x: 0, y: 0 } } : null;
     for (let now = 0; now <= 600_000; now += 800) {
       const scenes = queue.tick(now, { available: true, blocked: false, mobile }, create);
@@ -234,6 +234,67 @@ test("pirates share the sea actor exclusion and ordinary scene cap with sailing 
       }
     }
     assert.deepEqual([...seen].sort(), [...seaActors, "sheep"].sort());
+  }
+});
+
+test("sea creatures alternate on one pirate-frequency deadline across missed routes and suspended views", () => {
+  const queue = new AmbientSchedule(() => 0);
+  const state = { available: true, blocked: false, mobile: false };
+  const [first] = AMBIENT_FIRST_INTERVALS.pirate_ship;
+  const [repeat] = AMBIENT_INTERVALS.pirate_ship;
+  const kinds = ["leviathan", "sea_serpent"];
+  let safeWater = false;
+  const attempts = [];
+  const spawn = (kind) => {
+    if (!kinds.includes(kind)) return null;
+    attempts.push(kind);
+    return safeWater ? { point: { x: 0, y: 0 } } : null;
+  };
+  const tick = (now, available = true) => queue.tick(now, { ...state, available }, spawn).filter((scene) => kinds.includes(scene.kind));
+  for (const kind of kinds) {
+    assert.deepEqual(AMBIENT_FIRST_INTERVALS[kind], AMBIENT_FIRST_INTERVALS.pirate_ship);
+    assert.deepEqual(AMBIENT_INTERVALS[kind], AMBIENT_INTERVALS.pirate_ship);
+  }
+  tick(0);
+  assert.deepEqual(tick(first - 1), []);
+  assert.deepEqual(attempts, []);
+  assert.deepEqual(tick(first), []);
+  safeWater = true;
+  const start = first + 10_000;
+  assert.equal(tick(start)[0]?.kind, "leviathan");
+  assert.deepEqual(tick(start + repeat - 1), []);
+  assert.deepEqual(attempts, ["leviathan", "leviathan"]);
+  assert.equal(tick(start + repeat)[0]?.kind, "sea_serpent");
+  tick(start + repeat + 1, false);
+  const resume = start + repeat * 2;
+  assert.deepEqual(tick(resume), []);
+  assert.equal(tick(resume + first)[0]?.kind, "leviathan");
+});
+
+test("both sea creatures find fully visible open-water routes at fitted and widest zooms", () => {
+  const game = makeGame();
+  const boardBounds = fittedBoardBounds(game.board);
+  for (const size of [{ width: 320, height: 568 }, { width: 844, height: 390 }, { width: 1100, height: 650 }]) {
+    for (const zoom of [MIN_BOARD_ZOOM, 1]) {
+      const visible = ambientBounds(cameraMetrics(boardBounds, size, { ...fitCamera(boardBounds), zoom }).viewBox);
+      const headings = new Set();
+      for (const kind of ["leviathan", "sea_serpent"]) {
+        for (let seed = 0; seed < 10; seed++) {
+          const route = createAmbientScene(kind, game, visible, ambientRandom(`${kind}-${seed}`));
+          assert.ok(route, `${kind} has safe water at ${size.width}×${size.height} and zoom ${zoom}.`);
+          headings.add(route.heading);
+          assert.equal(route.pathKind, "polyline");
+          assert.equal(route.path.length, 2);
+          assert.notEqual(route.path[0].x, route.path[1].x);
+          for (let step = 0; step <= 160; step++) {
+            const point = ambientPathPoint(route.path, step / 160, route.pathKind);
+            assert.ok(ambientSeaRectangle(game.board, visible, { x: point.x - 54, y: point.y - 40, width: 108, height: 80 }));
+          }
+        }
+        assert.equal(createAmbientScene(kind, game, { x: -30, y: -30, width: 60, height: 60 }, () => 0), null);
+      }
+      assert.ok(headings.size > 1);
+    }
   }
 });
 

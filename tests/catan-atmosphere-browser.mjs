@@ -188,7 +188,7 @@ try {
     for (const expanded of [false, true]) {
       if (expanded) await page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
       await expect(page.locator("[data-qa-expanded]")).toHaveAttribute("data-qa-expanded", String(expanded));
-      for (const level of [1, 3, 6]) {
+      for (const level of [.55, 1, 3, 6]) {
         await zoom(page, level);
         await boundedLayers(page, width);
         const viewport = await page.locator(".catan-board-viewport").boundingBox();
@@ -221,6 +221,21 @@ try {
     await page.waitForTimeout(450);
     await shipNotClipped(pirate);
     await page.screenshot({ path: `${output}${width}x${height}-pirate-ship.png` });
+    await zoom(page, .55);
+    for (const kind of ["leviathan", "sea_serpent"]) {
+      const creature = await pick(page, kind);
+      await expect(creature.locator(`[data-ambient-sea-creature="${kind}"]`)).toHaveCount(1);
+      await expect(creature.locator("..")).toHaveAttribute("mask", /ambient-sea-mask/);
+      await movement(page, `[data-ambient-kind="${kind}"]`);
+      if (width === 1440) {
+        const surface = creature.locator(".catan-ambient-sea-creature-surface");
+        await expect.poll(() => surface.evaluate((element) => {
+          const transform = getComputedStyle(element).transform;
+          return transform === "none" ? Infinity : new DOMMatrix(transform).f;
+        }), { timeout: 10_000 }).toBeLessThanOrEqual(4);
+        await page.screenshot({ path: `${output}${width}x${height}-${kind}.png` });
+      }
+    }
     await selectionThroughScenery(page);
     await pick(page, "desert_dust");
     await movement(page, '[data-ambient-kind="desert_dust"]');
@@ -254,7 +269,7 @@ try {
     await page.close();
   }
   assert.deepEqual(errors, [], "Atmosphere fixture browser errors");
-  console.log("Catan atmosphere checks passed: four screen sizes; zoom 1, 3 and 6; normal/native fullscreen where available; moving clouds/flocks/sailing boat/pirate ship at double size; selection through scenery; persisted ambient toggle; reduced motion; independent asset failures.");
+  console.log("Catan atmosphere checks passed across four screen sizes, zoom .55–6 and fullscreen. Ships and sea creatures move, scenery preserves map selection, and motion preferences and asset failure handling still work.");
 } finally {
   await browser.close();
 }

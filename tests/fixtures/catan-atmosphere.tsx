@@ -59,7 +59,7 @@ function Preview() {
       <details className="qa-controls">
         <summary>QA · Atmosphäre</summary>
         <label>Passiver Effekt<select aria-label="Passiver Effekt" value={kind} onChange={(event) => setKind(event.target.value as AmbientKind | "")}>
-          <option value="">Automatisch</option><option value="sailboat">Segelboot</option><option value="pirate_ship">Piratenschiff</option><option value="gull">Möwenschwarm</option><option value="desert_dust">Wüstenstaub</option><option value="wind">Windböe</option>
+          <option value="">Automatisch</option><option value="sailboat">Segelboot</option><option value="pirate_ship">Piratenschiff</option><option value="leviathan">Leviathan</option><option value="sea_serpent">Seeschlange</option><option value="gull">Möwenschwarm</option><option value="desert_dust">Wüstenstaub</option><option value="wind">Windböe</option>
         </select></label>
         <label><input type="checkbox" checked={atmosphere} onChange={(event) => setAtmosphere(event.target.checked)} />Nebel ohne Wartezeit zeigen</label>
         <label><input type="checkbox" checked={ambient.enabled} onChange={(event) => ambient.setEnabled(event.target.checked)} />Insel beleben</label>

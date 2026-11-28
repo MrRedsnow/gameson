@@ -17,7 +17,7 @@ after(() => rm(output, { force: true }));
 const require = createRequire(import.meta.url);
 const {
   ambientBounds, ambientRandom, ambientSeaPoint, ambientPathPoint, ambientPath, ambientPolylineLength, ambientSceneDuration, ambientRoadRoute, ambientSheep, ambientSceneValid, harborAmbientPoint, ambientHarborExclusions, harborLayout, HARBOR_BOAT_CLEARANCE, fitCamera, cameraMetrics, pointInPolygon,
-  validDolphinPath, ambientDolphinPosition, createAmbientScene, AmbientSchedule, AMBIENT_INTERVALS, AMBIENT_FIRST_INTERVALS, AMBIENT_DURATIONS, AMBIENT_DOLPHIN_SIZE, AMBIENT_DOLPHIN_JUMP, AMBIENT_WILDLIFE_SPRITES, AMBIENT_WILDLIFE_BOB, preloadAmbientArtwork, CatanAmbientIsland, createBoard,
+  validDolphinPath, ambientDolphinPosition, createAmbientScene, isAmbientSeaCreatureKind, AmbientSchedule, AMBIENT_INTERVALS, AMBIENT_FIRST_INTERVALS, AMBIENT_DURATIONS, AMBIENT_DOLPHIN_SIZE, AMBIENT_DOLPHIN_JUMP, AMBIENT_WILDLIFE_SPRITES, AMBIENT_WILDLIFE_BOB, preloadAmbientArtwork, CatanAmbientIsland, createBoard,
 } = require(output);
 const React = require("react"); const { createElement } = React; const { renderToStaticMarkup } = require("react-dom/server");
 const bounds = { x: -420, y: -370, width: 840, height: 740 };
@@ -459,7 +459,8 @@ test("busy mobile islands show walkers early and give every waiting animal its t
     }
     assert.ok(firstWalker <= 10_000, `${seed}: a confirmed road must have a visible early walker.`);
     assert.ok(firstWalkDuration >= 7000, "Even one road leaves time to notice the figure.");
-    assert.deepEqual([...seen].sort(), Object.keys(AMBIENT_INTERVALS).sort(), `${seed}: birds cannot starve another kind indefinitely.`);
+    const independentKinds = Object.keys(AMBIENT_INTERVALS).filter((kind) => !isAmbientSeaCreatureKind(kind));
+    assert.deepEqual([...seen].filter((kind) => !isAmbientSeaCreatureKind(kind)).sort(), independentKinds.sort(), `${seed}: birds cannot starve another kind indefinitely.`);
   }
 });
 

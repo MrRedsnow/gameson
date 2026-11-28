@@ -5,7 +5,8 @@ import { HARBOR_BOAT_CLEARANCE, harborLayout } from "./catan-harbor";
 export { pointInPolygon, segmentDistance, type AmbientPoint } from "./catan-geometry";
 export type AmbientBounds = AmbientPoint & { width: number; height: number };
 export type WildlifeKind = "ore_wildlife" | "clay_wildlife" | "grain_wildlife" | "forest_wildlife";
-export type AmbientKind = "gull" | "forest_bird" | "butterfly" | "dolphin" | "sailboat" | "pirate_ship" | "desert_dust" | "sheep" | "pedestrian" | "smoke" | "wind" | WildlifeKind;
+export type SeaCreatureKind = "leviathan" | "sea_serpent";
+export type AmbientKind = "gull" | "forest_bird" | "butterfly" | "dolphin" | "sailboat" | "pirate_ship" | "desert_dust" | "sheep" | "pedestrian" | "smoke" | "wind" | WildlifeKind | SeaCreatureKind;
 export type WildlifeSpecies = "deer" | "stag" | "fox" | "boar" | "salamander" | "toad" | "newt" | "hare" | "field_mouse" | "pheasant" | "squirrel" | "badger" | "hedgehog";
 export type AmbientGame = Pick<CatanView, "id" | "board" | "robberHex">;
 export type AmbientScene = {
@@ -14,12 +15,16 @@ export type AmbientScene = {
   roadEdges?: number[]; windFields?: number[]; wildlifeSpecies?: WildlifeSpecies; heading?: number;
 };
 
+export function isAmbientSeaCreatureKind(kind: AmbientKind): kind is SeaCreatureKind { return kind === "leviathan" || kind === "sea_serpent"; }
+
+const RARE_SEA_INTERVAL = [150_000, 240_000] as const;
+const RARE_SEA_FIRST_INTERVAL = [45_000, 70_000] as const;
 export const AMBIENT_INTERVALS: Record<AmbientKind, readonly [number, number]> = {
   gull: [10_000, 18_000], forest_bird: [12_000, 24_000], butterfly: [12_000, 24_000],
   dolphin: [18_000, 32_000], sheep: [6_000, 12_000], pedestrian: [8000, 14_000],
   smoke: [6000, 10_000], wind: [16_000, 28_000],
   sailboat: [90_000, 150_000], desert_dust: [60_000, 100_000],
-  pirate_ship: [150_000, 240_000],
+  pirate_ship: RARE_SEA_INTERVAL, leviathan: RARE_SEA_INTERVAL, sea_serpent: RARE_SEA_INTERVAL,
   ore_wildlife: [16_000, 28_000], clay_wildlife: [16_000, 28_000],
   grain_wildlife: [16_000, 28_000], forest_wildlife: [16_000, 28_000],
 };
@@ -28,15 +33,15 @@ export const AMBIENT_FIRST_INTERVALS: Record<AmbientKind, readonly [number, numb
   dolphin: [7000, 12_000], sheep: [1000, 3000], pedestrian: [1000, 2000],
   smoke: [3000, 5000], wind: [8000, 12_000],
   sailboat: [30_000, 50_000], desert_dust: [20_000, 35_000],
-  pirate_ship: [45_000, 70_000],
+  pirate_ship: RARE_SEA_FIRST_INTERVAL, leviathan: RARE_SEA_FIRST_INTERVAL, sea_serpent: RARE_SEA_FIRST_INTERVAL,
   ore_wildlife: [6000, 12_000], clay_wildlife: [6000, 12_000],
   grain_wildlife: [6000, 12_000], forest_wildlife: [6000, 12_000],
 };
-const KINDS = Object.keys(AMBIENT_INTERVALS) as AmbientKind[];
+const INDEPENDENT_KINDS = (Object.keys(AMBIENT_INTERVALS) as AmbientKind[]).filter((kind) => !isAmbientSeaCreatureKind(kind));
 export const AMBIENT_DURATIONS: Record<AmbientKind, number> = {
   gull: 18_000, forest_bird: 7000, butterfly: 6500, dolphin: 8000,
   sailboat: 30_000, desert_dust: 8000,
-  pirate_ship: 40_000,
+  pirate_ship: 40_000, leviathan: 18_000, sea_serpent: 18_000,
   sheep: 6000, pedestrian: 8500, smoke: 4500, wind: 8500,
   ore_wildlife: 8000, clay_wildlife: 7500,
   grain_wildlife: 7500, forest_wildlife: 8000,
@@ -305,12 +310,18 @@ export function ambientSailboatRectangle(point: AmbientPoint, heading = 0, size 
 export function ambientSailboatPosition(board: Board, bounds: AmbientBounds, point: AmbientPoint, heading = 0, size = AMBIENT_SAILBOAT_SIZE, wakeLength = AMBIENT_SAILBOAT_WAKE) {
   return ambientSeaRectangle(board, bounds, ambientSailboatRectangle(point, heading, size, wakeLength));
 }
-export function validSailboatPath(board: Board, bounds: AmbientBounds, points: readonly AmbientPoint[], heading = ambientSailboatHeading(points), size = AMBIENT_SAILBOAT_SIZE, wakeLength = AMBIENT_SAILBOAT_WAKE) {
+function seaPassageClear(geometry: DolphinGeometry, bounds: AmbientBounds, points: readonly AmbientPoint[], footprint: (point: AmbientPoint) => AmbientBounds) {
   if (points.length !== 2 || points.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return false;
-  const steps = Math.max(40, Math.ceil(distance(points[0], points[1]) / 1.5));
-  const prepared = dolphinGeometry(board);
-  for (let step = 0; step <= steps; step++) if (!seaRectangleClear(prepared, bounds, ambientSailboatRectangle(ambientPathPoint(points, step / steps, "polyline"), heading, size, wakeLength), 12)) return false;
+  const [start, end] = points;
+  const steps = Math.max(40, Math.ceil(distance(start, end) / 1.5));
+  for (let step = 0; step <= steps; step++) {
+    const t = step / steps;
+    if (!seaRectangleClear(geometry, bounds, footprint({ x: lerp(start.x, end.x, t), y: lerp(start.y, end.y, t) }), 12)) return false;
+  }
   return true;
+}
+export function validSailboatPath(board: Board, bounds: AmbientBounds, points: readonly AmbientPoint[], heading = ambientSailboatHeading(points), size = AMBIENT_SAILBOAT_SIZE, wakeLength = AMBIENT_SAILBOAT_WAKE) {
+  return seaPassageClear(dolphinGeometry(board), bounds, points, (point) => ambientSailboatRectangle(point, heading, size, wakeLength));
 }
 export function ambientPirateShipPosition(board: Board, bounds: AmbientBounds, point: AmbientPoint, heading = 0) {
   return ambientSailboatPosition(board, bounds, point, heading, AMBIENT_PIRATE_SHIP_SIZE, AMBIENT_PIRATE_SHIP_WAKE);
@@ -318,13 +329,25 @@ export function ambientPirateShipPosition(board: Board, bounds: AmbientBounds, p
 export function validPirateShipPath(board: Board, bounds: AmbientBounds, points: readonly AmbientPoint[], heading = ambientSailboatHeading(points)) {
   return validSailboatPath(board, bounds, points, heading, AMBIENT_PIRATE_SHIP_SIZE, AMBIENT_PIRATE_SHIP_WAKE);
 }
-const sailboatRouteCache = new Map<string, { path: AmbientPoint[]; heading: number }[]>();
-function sailboatRoute(board: Board, bounds: AmbientBounds, random: () => number, size = AMBIENT_SAILBOAT_SIZE, wakeLength = AMBIENT_SAILBOAT_WAKE) {
-  const key = `${publicBoardGeometryKey(board)}|${bounds.x}:${bounds.y}:${bounds.width}:${bounds.height}|${size}:${wakeLength}`;
-  const large = size > AMBIENT_SAILBOAT_SIZE;
-  let routes = sailboatRouteCache.get(key);
+// Includes both mirrored poses, their wakes and the full motion of the artwork.
+function seaCreatureRectangle(point: AmbientPoint): AmbientBounds {
+  return { x: point.x - 54, y: point.y - 40, width: 108, height: 80 };
+}
+const seaPassageCache = new Map<string, { path: AmbientPoint[]; heading: number }[]>();
+function seaPassage(board: Board, bounds: AmbientBounds, random: () => number, actor: "sailboat" | "pirate_ship" | "sea_creature") {
+  const key = `${publicBoardGeometryKey(board)}|${bounds.x}:${bounds.y}:${bounds.width}:${bounds.height}|${actor}`;
+  let routes = seaPassageCache.get(key);
   if (!routes) {
     routes = [];
+    const geometry = dolphinGeometry(board);
+    const large = actor !== "sailboat";
+    const offsets = actor === "sea_creature" ? [126, 146, 166, 186, 206, 226, 246, 112, 96]
+      : large ? [126, 146, 166, 186, 206, 226, 246] : [74, 86, 98, 110, 122, 134, 146, 158];
+    const lengths = large ? [240, 200, 160, 110, 80] : [140, 110, 80, 60];
+    // Larger actors favor open-water passages; small boats stay close to shore.
+    const candidates = large ? lengths.flatMap((length) => offsets.map((offset) => ({ length, offset }))) : offsets.flatMap((offset) => lengths.map((length) => ({ length, offset })));
+    const size = large ? AMBIENT_PIRATE_SHIP_SIZE : AMBIENT_SAILBOAT_SIZE;
+    const wake = large ? AMBIENT_PIRATE_SHIP_WAKE : AMBIENT_SAILBOAT_WAKE;
     for (const edge of board.edges.filter((edge) => edge.hexes.length === 1)) {
       const a = board.vertices[edge.a]; const b = board.vertices[edge.b];
       const midpoint = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -334,21 +357,17 @@ function sailboatRoute(board: Board, bounds: AmbientBounds, random: () => number
       for (const heading of [tangentHeading, (tangentHeading + 3) % 6]) {
         let found: AmbientPoint[] | undefined;
         const direction = { x: Math.cos(heading * Math.PI / 3), y: Math.sin(heading * Math.PI / 3) };
-        const offsets = large ? [126, 146, 166, 186, 206, 226, 246] : [74, 86, 98, 110, 122, 134, 146, 158];
-        const lengths = large ? [240, 200, 160, 110, 80] : [140, 110, 80, 60];
-        // Larger ships prefer an open-water passage over a short near-coast
-        // fallback. Small boats retain their existing shoreline preference.
-        const candidates = large ? lengths.flatMap((length) => offsets.map((offset) => ({ length, offset }))) : offsets.flatMap((offset) => lengths.map((length) => ({ length, offset })));
+        const footprint = actor === "sea_creature" ? seaCreatureRectangle : (point: AmbientPoint) => ambientSailboatRectangle(point, heading, size, wake);
         for (const { offset, length } of candidates) {
           const center = { x: midpoint.x + outward.x * offset, y: midpoint.y + outward.y * offset };
           const path = [{ x: center.x - direction.x * length / 2, y: center.y - direction.y * length / 2 }, { x: center.x + direction.x * length / 2, y: center.y + direction.y * length / 2 }];
-          if (validSailboatPath(board, bounds, path, heading, size, wakeLength)) { found = path; break; }
+          if (seaPassageClear(geometry, bounds, path, footprint)) { found = path; break; }
         }
         if (found) routes.push({ path: found, heading });
       }
     }
-    if (sailboatRouteCache.size >= 12) sailboatRouteCache.delete(sailboatRouteCache.keys().next().value!);
-    sailboatRouteCache.set(key, routes);
+    if (seaPassageCache.size >= 12) seaPassageCache.delete(seaPassageCache.keys().next().value!);
+    seaPassageCache.set(key, routes);
   }
   const sectors = new Map<number, typeof routes>();
   for (const route of routes) {
@@ -480,8 +499,8 @@ export function ambientRoadRoute(board: Board, bounds: AmbientBounds, random: ()
 export function createAmbientScene(kind: AmbientKind, game: AmbientGame, bounds: AmbientBounds, random: () => number): Omit<AmbientScene, "id" | "startedAt" | "duration" | "kind"> | null {
   if (isAmbientWildlifeKind(kind)) return wildlifeRoute(kind, game, bounds, random);
   if (kind === "dolphin") { const path = dolphinPath(game.board, bounds, random); return path ? { path, pathKind: "bezier" } : null; }
-  if (kind === "sailboat") return sailboatRoute(game.board, bounds, random);
-  if (kind === "pirate_ship") return sailboatRoute(game.board, bounds, random, AMBIENT_PIRATE_SHIP_SIZE, AMBIENT_PIRATE_SHIP_WAKE);
+  if (kind === "sailboat" || kind === "pirate_ship") return seaPassage(game.board, bounds, random, kind);
+  if (isAmbientSeaCreatureKind(kind)) return seaPassage(game.board, bounds, random, "sea_creature");
   if (kind === "desert_dust") {
     const routes = game.board.hexes.filter((hex) => hex.resource === "desert" && hex.id !== game.robberHex).flatMap((hex) => {
       const from = { x: hex.x - 10, y: hex.y - 28 }; const to = { x: hex.x + 10, y: hex.y - 28 };
@@ -558,17 +577,27 @@ export function ambientSceneValid(scene: AmbientScene, game: AmbientGame, cleanP
   }
   return true;
 }
+function isSeaActor(kind: AmbientKind) {
+  return kind === "sailboat" || kind === "pirate_ship" || kind === "dolphin" || isAmbientSeaCreatureKind(kind);
+}
+
 /** One deadline queue for every transient; inactive time is never replayed. */
 export class AmbientSchedule {
   private deadlines = new Map<AmbientKind, number>();
   private scenes: AmbientScene[] = [];
+  private nextSeaCreature?: SeaCreatureKind;
   private counter = 0;
   private available = false;
   private disposed = false;
   constructor(private random: () => number = Math.random) {}
   prune(keep: (scene: AmbientScene) => boolean) { this.scenes = this.scenes.filter(keep); }
   private delay(kind: AmbientKind, first = false) { const [min, max] = (first ? AMBIENT_FIRST_INTERVALS : AMBIENT_INTERVALS)[kind]; return lerp(min, max, this.random()); }
-  reset(now: number) { this.scenes = []; this.deadlines = new Map(KINDS.map((kind) => [kind, now + this.delay(kind, true)])); }
+  reset(now: number) {
+    this.scenes = [];
+    this.deadlines = new Map(INDEPENDENT_KINDS.map((kind) => [kind, now + this.delay(kind, true)]));
+    this.nextSeaCreature ??= this.random() < .5 ? "leviathan" : "sea_serpent";
+    this.deadlines.set(this.nextSeaCreature, now + this.delay(this.nextSeaCreature, true));
+  }
   tick(now: number, state: AmbientScheduleState, create: (kind: AmbientKind) => ReturnType<typeof createAmbientScene>): AmbientScene[] {
     if (this.disposed) return [];
     if (!state.available) { this.available = false; this.scenes = []; this.deadlines.clear(); return []; }
@@ -592,11 +621,20 @@ export class AmbientSchedule {
       // Keep a waiting scene's original deadline. Resetting every waiting kind
       // to the same time let birds repeatedly jump ahead of people and wildlife.
       if (!allowed) continue;
-      const seaActor = (candidate: AmbientKind) => candidate === "sailboat" || candidate === "pirate_ship" || candidate === "dolphin";
-      if (seaActor(kind) && this.scenes.some((scene) => seaActor(scene.kind))) continue;
+      if (isSeaActor(kind) && this.scenes.some((scene) => isSeaActor(scene.kind))) continue;
       const details = create(kind);
-      this.deadlines.set(kind, now + (details ? this.delay(kind) : 10_000));
-      if (details) this.scenes.push({ ...details, id: `ambient-${++this.counter}`, kind, startedAt: now, duration: ambientSceneDuration(kind, details) });
+      if (!details) {
+        this.deadlines.set(kind, now + 10_000);
+        continue;
+      }
+      let nextKind = kind;
+      if (isAmbientSeaCreatureKind(kind)) {
+        this.nextSeaCreature = kind === "leviathan" ? "sea_serpent" : "leviathan";
+        nextKind = this.nextSeaCreature;
+        this.deadlines.delete(kind);
+      }
+      this.deadlines.set(nextKind, now + this.delay(nextKind));
+      this.scenes.push({ ...details, id: `ambient-${++this.counter}`, kind, startedAt: now, duration: ambientSceneDuration(kind, details) });
     }
     return [...this.scenes];
   }

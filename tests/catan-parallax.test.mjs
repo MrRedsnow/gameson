@@ -14,7 +14,7 @@ await build({
   absWorkingDir: root, bundle: true, platform: "node", format: "cjs", outfile: output, logLevel: "silent",
 });
 after(() => rm(output, { force: true }));
-const { seaParallax, fitCamera, cameraMetrics, constrainCamera, panCamera, BoardGestureController } = createRequire(import.meta.url)(output);
+const { seaParallax, fitCamera, cameraMetrics, constrainCamera, panCamera, BoardGestureController, MIN_BOARD_ZOOM } = createRequire(import.meta.url)(output);
 
 const bounds = { x: -400, y: -300, width: 800, height: 600 };
 const size = { width: 400, height: 300 };
@@ -42,7 +42,7 @@ test("Reset bewahrt das zentrierte Cover-Bild in jedem Bildschirmformat", () => 
 
 test("Meerzoom wächst stetig und bleibt bei maximal einem Sechstel zusätzlicher Bildgröße", () => {
   let previous = size.width;
-  for (const zoom of [1, 1.0001, 1.35, 2, 4, 6, 1000]) {
+  for (const zoom of [MIN_BOARD_ZOOM, .75, 1, 1.0001, 1.35, 2, 4, 6, 1000]) {
     const sea = seaParallax(bounds, size, { ...fitCamera(bounds), zoom });
     assert.ok(sea.size >= previous);
     assert.ok(sea.size <= size.width * (1 + 1 / 6) + 1e-8);
@@ -114,7 +114,7 @@ test("Alle Kameraecken und extremen Seitenverhältnisse behalten bedeckte Viewpo
     { width: 10000, height: 1 }, { width: 1, height: 10000 },
     { width: 3840, height: 2160 },
   ];
-  for (const board of boards) for (const viewport of viewports) for (const zoom of [1, 1.00001, 1.1, 2, 6, 1000]) {
+  for (const board of boards) for (const viewport of viewports) for (const zoom of [.01, MIN_BOARD_ZOOM, .75, 1, 1.00001, 1.1, 2, 6, 1000]) {
     for (const x of [board.x - board.width, board.x + board.width * 2]) for (const y of [board.y - board.height, board.y + board.height * 2]) {
       const context = JSON.stringify({ board, viewport, x, y, zoom });
       const sea = seaParallax(board, viewport, { x, y, zoom });
@@ -143,7 +143,7 @@ test("Resize und Vollbild verwenden die sichtbare Kamera und die Rückkehr stell
 
   const oversized = { width: 2400, height: 1800 };
   gesture.updateViewport(bounds, oversized);
-  assert.deepEqual(gesture.camera, fitCamera(bounds));
+  assert.deepEqual(gesture.camera, { ...fitCamera(bounds), zoom: MIN_BOARD_ZOOM });
   assert.deepEqual(seaParallax(bounds, oversized, gesture.camera), { size: 2400, x: 0, y: 0 });
 
   gesture.updateViewport(bounds, size);
