@@ -327,7 +327,7 @@
 .catan-hand-resource>svg { justify-self:end; width:clamp(25px,5.4vw,44px); height:clamp(25px,5.4vw,44px); filter:drop-shadow(0 3px 3px #0003); }
 .catan-hand-resource b { justify-self:start; color:#fff8ed; font-size:clamp(1.25rem,3.5vw,2.25rem); font-weight:750; line-height:1; }
 .catan-hand-resource small { grid-column:1/-1; color:#f0ede4; font-size:clamp(.6875rem,1.8vw,1.125rem); font-weight:400; line-height:1.2; text-align:center; overflow-wrap:anywhere; }
-.catan-hand-strip>.catan-hand-total { --resource-bg:rgba(56,65,68,var(--catan-glass-alpha,.6)); --resource-border:rgba(204,214,216,.32); color:#d9e1df; }
+.catan-hand-strip>.catan-hand-total { --resource-bg:var(--catan-glass-tint); --resource-border:var(--catan-glass-edge); color:var(--catan-glass-text); }
 .catan-hand-bar.is-warn .catan-hand-total { --resource-border:#b8772a; }
 .catan-hand-bar.is-alert .catan-hand-total { --resource-border:#c74a3c; }
 .catan-supply { display:flex; align-items:center; gap:11px; font-size:.9375rem; font-weight:650; color:#cddada; font-variant-numeric:tabular-nums; }
@@ -674,7 +674,7 @@
 .catan-world :is(.catan-board-panel,.catan-board-map,.catan-board-viewport,.catan-board) { background:transparent; }
 .catan-menu-stage .catan-board-controls { position:static; z-index:3; }
 .catan-world .catan-menu-stage .catan-island-tools { position:static; z-index:3; flex-direction:column; gap:4px; padding:0; border:0; border-radius:var(--catan-glass-button-radius); background:transparent; }
-.catan-theme .catan-world .catan-menu-stage :is(.catan-board-controls,.catan-island-tools) [data-slot=button] { width:44px; min-width:44px; height:44px; min-height:44px; padding:8px; border:1px solid var(--catan-glass-edge); border-radius:var(--catan-glass-button-radius); background:var(--catan-glass-opal),rgba(12,48,63,var(--catan-glass-alpha)); color:var(--catan-glass-text); box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 3px 12px rgba(4,32,43,.16); pointer-events:auto; }
+.catan-theme .catan-world .catan-menu-stage :is(.catan-board-controls,.catan-island-tools) [data-slot=button] { width:44px; min-width:44px; height:44px; min-height:44px; padding:8px; border:1px solid var(--catan-glass-edge); border-radius:var(--catan-glass-button-radius); background:var(--catan-glass-opal),var(--catan-glass-tint); color:var(--catan-glass-text); box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 3px 12px rgba(4,32,43,.16); pointer-events:auto; }
 .catan-theme .catan-board-controls .catan-map-battery-saver[data-slot=button][aria-pressed=true] { border-color:#efcb7d; background:#394335; color:#fff1ce; }
 .catan-theme .catan-world .catan-board-field-info { border-color:var(--catan-glass-inner-edge); border-radius:var(--catan-glass-button-radius); background:var(--catan-glass-opal),rgba(12,48,63,var(--catan-glass-alpha)); color:var(--catan-glass-text); }
 .catan-theme .catan-menu-stage :is(.catan-board-controls,.catan-island-tools) [data-slot=button]>svg { width:22px; height:22px; }
