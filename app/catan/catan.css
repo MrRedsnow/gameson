@@ -1159,6 +1159,7 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
   }
   .catan-play:not(.is-board-expanded), .catan-play:not(.is-board-expanded) .catan-world { gap:4px; }
   .catan-play:not(.is-board-expanded)>.catan-status-bar { min-height:50px; padding-block:2px; }
+  .catan-world .catan-hand-strip>.catan-hand-resource { min-height:44px; }
   .catan-theme .catan-play:not(.is-board-expanded) .catan-nav-tab { min-height:46px; gap:3px; padding-block:4px; }
   .catan-play:not(.is-board-expanded) .catan-nav-icon { height:22px; }
   .catan-play:not(.is-board-expanded) .catan-nav-icon>svg { width:21px; height:21px; }
