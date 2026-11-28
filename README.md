@@ -42,6 +42,7 @@ Kistenhof and Gänge suit 2–4 players. Lagerhalle and Doppelhof offer more spa
 and routes for 4–8. Players choose Einzelschuss, Schnellfeuer or Streu in the
 lobby. Schnellfeuer keeps firing while the fire control is held. The minimap
 shows the arena, your position and your teammates in team mode.
+On mobile, drag the left joystick to move and swipe on the right to aim.
 
 ### CORE BALL
 

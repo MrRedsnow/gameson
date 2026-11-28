@@ -151,11 +151,15 @@ try {
     await expect(marker).toHaveCount(1);
     await expect(marker).toHaveAttribute("data-player-id", player(device, name).id);
   }
+  await expect(mobile.page.getByRole("group", { name: "Bewegungsjoystick" })).toBeVisible();
+  await expect(desktop.page.getByTestId("baintpall-joystick")).toBeHidden();
 
   await mobile.page.setViewportSize({ width: 844, height: 390 });
   const touchSession = await mobile.context.newCDPSession(mobile.page);
   const touch = (type, touchPoints) => touchSession.send("Input.dispatchTouchEvent", { type, touchPoints });
-  const forward = { ...await centerOf(mobile.page.getByRole("button", { name: "Vorwärts", exact: true })), id: 1 };
+  const mobileArena = mobile.page.locator(".baintpall-arena");
+  const stick = { ...await centerOf(mobile.page.getByTestId("baintpall-joystick")), id: 1 };
+  const forward = { ...stick, y: stick.y - 35 };
   const fire = { ...await centerOf(mobile.page.getByRole("button", { name: "Feuern", exact: true })), id: 2 };
   const look = { ...await centerOf(mobile.page.getByRole("group", { name: "Umsehen", exact: true })), id: 2 };
   const mobileSpawn = player(desktop, "Handy");
@@ -167,7 +171,8 @@ try {
     await touch("touchEnd", []);
     await expect.poll(() => Math.abs(angleBetween(mobileSpawn.yaw, player(mobile, "Handy").yaw))).toBeLessThan(0.005);
 
-    await touch("touchStart", [forward]);
+    await touch("touchStart", [stick]);
+    await touch("touchMove", [forward]);
     await expect.poll(() => distance(player(desktop, "Handy"), mobileSpawn)).toBeGreaterThan(0.15);
     await touch("touchStart", [forward, fire]);
     await expect.poll(() => player(desktop, "Handy").score).toBe(1);
@@ -183,6 +188,8 @@ try {
     await touch("touchEnd", []);
     await touchSession.detach();
   }
+  await expect(mobileArena).toHaveAttribute("data-forward", "0");
+  await expect(mobileArena).toHaveAttribute("data-strafe", "0");
   await expect.poll(() => player(desktop, desktopName).alive).toBe(true);
 
   await desktop.page.bringToFront();
@@ -299,6 +306,29 @@ try {
   assert.deepEqual(mappedIds, mobileSquad.map(entry => entry.id).sort(), "Only the player and their teammates appear on the minimap");
 
   const rapidSession = await mobile.context.newCDPSession(mobile.page);
+  const teamStick = { ...await centerOf(mobile.page.getByTestId("baintpall-joystick")), id: 1 };
+  const diagonal = { ...teamStick, x: teamStick.x + 14, y: teamStick.y - 14 };
+  const beforeDiagonal = player(observer, "Handy");
+  try {
+    await rapidSession.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [teamStick] });
+    await rapidSession.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [diagonal] });
+    await expect.poll(() => mobileArena.evaluate(({ dataset }) => {
+      const forward = Number(dataset.forward);
+      const strafe = Number(dataset.strafe);
+      return forward > 0.08 && strafe > 0.08 && Math.hypot(forward, strafe) < 0.95;
+    })).toBe(true);
+    await expect.poll(() => {
+      const current = player(observer, "Handy");
+      const x = current.x - beforeDiagonal.x;
+      const z = current.z - beforeDiagonal.z;
+      const { yaw } = beforeDiagonal;
+      return -x * Math.sin(yaw) - z * Math.cos(yaw) > 0.05 && x * Math.cos(yaw) - z * Math.sin(yaw) > 0.05;
+    }).toBe(true);
+  } finally {
+    await rapidSession.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+  }
+  await expect(mobileArena).toHaveAttribute("data-forward", "0");
+  await expect(mobileArena).toHaveAttribute("data-strafe", "0");
   const rapidFire = { ...await centerOf(mobile.page.getByRole("button", { name: "Feuern", exact: true })), id: 1 };
   const rapidShotCount = () => mobile.shots.filter(shot => shot.markerId === "rapid").length;
   const shotsBeforeHold = rapidShotCount();
@@ -311,7 +341,7 @@ try {
   }
 
   assert.deepEqual(pageErrors, [], "No browser has an uncaught page error");
-  console.log("PASS Baintpall: lobby discovery, touch and desktop duel, synced wall paint, uneven teams, map and marker selection, private minimap and rapid fire");
+  console.log("PASS Baintpall: lobby discovery, analog joystick and desktop duel, synced wall paint, uneven teams, map and marker selection, private minimap and rapid fire");
 } finally {
   await browser.close();
 }

@@ -99,10 +99,12 @@ async function moveAndFireTogether(host, mobile) {
   const baselineShots = host.shots;
   const session = await mobile.context.newCDPSession(mobile.page);
   const touch = (type, touchPoints) => session.send("Input.dispatchTouchEvent", { type, touchPoints });
-  const forward = { ...await centerOf(mobile.page.getByRole("button", { name: "Vorwärts", exact: true })), id: 1 };
+  const stick = { ...await centerOf(mobile.page.getByTestId("baintpall-joystick")), id: 1 };
+  const forward = { ...stick, y: stick.y - 35 };
   const fire = { ...await centerOf(mobile.page.getByRole("button", { name: "Feuern", exact: true })), id: 2 };
   try {
-    await Promise.all([host.page.keyboard.down("w"), touch("touchStart", [forward])]);
+    await Promise.all([host.page.keyboard.down("w"), touch("touchStart", [stick])]);
+    await touch("touchMove", [forward]);
     await expect.poll(() => distance(member(host), hostStart) > 0.15 && distance(member(host, mobile), mobileStart) > 0.15, { timeout }).toBe(true);
     await host.page.keyboard.up("w");
     await touch("touchStart", [forward, fire]);

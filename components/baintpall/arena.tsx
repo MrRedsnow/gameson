@@ -42,10 +42,20 @@ type AimPointer = {
   distance: number;
 };
 
+type JoystickPointer = {
+  id: number;
+  centerX: number;
+  centerY: number;
+  radius: number;
+  forward: number;
+  strafe: number;
+};
+
 const MOVEMENT_KEYS = new Set(["KeyW", "KeyS", "KeyA", "KeyD"]);
 const MOUSE_SENSITIVITY = 0.0025;
 const TOUCH_SENSITIVITY = 0.005;
 const FIRE_INTERVAL_MARGIN_MS = 16;
+const JOYSTICK_DEAD_ZONE = 0.15;
 
 function buildArena(scene: THREE.Scene, map: BaintpallMap) {
   const { width, depth, wallHeight, cover } = map;
@@ -159,6 +169,7 @@ function Minimap({ map, mapId, state, player }: {
 export function BaintpallArena({ state, playerId, onInput, onFire, shot, wallPaint, disabled = false }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
+  const joystickElement = useRef<HTMLDivElement>(null);
   const player = state.players.find(({ id }) => id === playerId);
   const mapId = state.mapId ?? BAINTPALL_DEFAULT_MAP_ID;
   const map = BAINTPALL_MAPS[mapId];
@@ -168,7 +179,7 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, wallPai
   const latest = useRef({ state, shot, wallPaint, canPlay, running, onInput, onFire, marker });
   const aim = useRef<Aim>({ yaw: player?.yaw ?? 0, pitch: player?.pitch ?? 0 });
   const keys = useRef(new Set<string>());
-  const pad = useRef({ id: null as number | null, forward: 0, strafe: 0 });
+  const joystick = useRef<JoystickPointer | null>(null);
   const touchAim = useRef<AimPointer | null>(null);
   const mouseDrag = useRef<AimPointer | null>(null);
   const mouseMode = useRef<"off" | "locked" | "drag">("off");
@@ -179,8 +190,9 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, wallPai
     const input: BaintpallInput = { ...aim.current, forward: 0, strafe: 0 };
     if (latest.current.canPlay) {
       const pressed = (code: string) => Number(keys.current.has(code));
-      input.forward = Math.sign(pad.current.forward + pressed("KeyW") - pressed("KeyS"));
-      input.strafe = Math.sign(pad.current.strafe + pressed("KeyD") - pressed("KeyA"));
+      const movement = joystick.current;
+      input.forward = THREE.MathUtils.clamp((movement?.forward ?? 0) + pressed("KeyW") - pressed("KeyS"), -1, 1);
+      input.strafe = THREE.MathUtils.clamp((movement?.strafe ?? 0) + pressed("KeyD") - pressed("KeyA"), -1, 1);
     }
 
     if (root.current) {
@@ -196,14 +208,24 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, wallPai
     heldFire.current = null;
   }, []);
 
+  const resetJoystick = useCallback(() => {
+    joystick.current = null;
+    const element = joystickElement.current;
+    if (element) {
+      delete element.dataset.active;
+      element.style.removeProperty("--joystick-x");
+      element.style.removeProperty("--joystick-y");
+    }
+  }, []);
+
   const clearInput = useCallback(() => {
     keys.current.clear();
-    pad.current = { id: null, forward: 0, strafe: 0 };
+    resetJoystick();
     touchAim.current = null;
     mouseDrag.current = null;
     stopHeldFire();
     publishInput();
-  }, [publishInput, stopHeldFire]);
+  }, [publishInput, resetJoystick, stopHeldFire]);
 
   const look = useCallback((dx: number, dy: number, sensitivity: number) => {
     if (!latest.current.canPlay) return;
@@ -476,31 +498,47 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, wallPai
     }
   }
 
-  function updatePad(event: ReactPointerEvent<HTMLDivElement>) {
-    if (pad.current.id !== event.pointerId) return;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const x = (event.clientX - bounds.left - bounds.width / 2) / (bounds.width / 2);
-    const y = (event.clientY - bounds.top - bounds.height / 2) / (bounds.height / 2);
-    const strafe = Math.abs(x) > Math.max(0.19, Math.abs(y) * 0.52) ? Math.sign(x) : 0;
-    const forward = Math.abs(y) > Math.max(0.19, Math.abs(x) * 0.52) ? -Math.sign(y) : 0;
-    if (forward !== pad.current.forward || strafe !== pad.current.strafe) {
-      pad.current.forward = forward;
-      pad.current.strafe = strafe;
+  function moveJoystick(event: ReactPointerEvent<HTMLDivElement>) {
+    const movement = joystick.current;
+    if (movement?.id !== event.pointerId) return;
+
+    const x = event.clientX - movement.centerX;
+    const y = event.clientY - movement.centerY;
+    const distance = Math.hypot(x, y);
+    const stretch = Math.min(1, movement.radius / Math.max(1, distance));
+    event.currentTarget.style.setProperty("--joystick-x", `${x * stretch}px`);
+    event.currentTarget.style.setProperty("--joystick-y", `${y * stretch}px`);
+
+    const strength = THREE.MathUtils.clamp((distance / movement.radius - JOYSTICK_DEAD_ZONE) / (1 - JOYSTICK_DEAD_ZONE), 0, 1);
+    const scale = strength / Math.max(1, distance);
+    const forward = -y * scale;
+    const strafe = x * scale;
+    if (forward !== movement.forward || strafe !== movement.strafe) {
+      movement.forward = forward;
+      movement.strafe = strafe;
       publishInput();
     }
   }
 
-  function holdPad(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!canPlay || pad.current.id !== null || event.button !== 0) return;
-    pad.current.id = event.pointerId;
+  function holdJoystick(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!canPlay || joystick.current || event.button !== 0) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    joystick.current = {
+      id: event.pointerId,
+      centerX: bounds.left + bounds.width / 2,
+      centerY: bounds.top + bounds.height / 2,
+      radius: Math.min(bounds.width, bounds.height) * 0.3,
+      forward: 0,
+      strafe: 0,
+    };
+    event.currentTarget.dataset.active = "true";
     capturePointer(event.currentTarget, event.pointerId);
-    updatePad(event);
+    moveJoystick(event);
   }
 
-  function releasePad(event: ReactPointerEvent<HTMLDivElement>) {
-    if (pad.current.id !== event.pointerId) return;
-    if (event.type === "lostpointercapture" && event.target !== event.currentTarget) return;
-    pad.current = { id: null, forward: 0, strafe: 0 };
+  function releaseJoystick(event: ReactPointerEvent<HTMLDivElement>) {
+    if (joystick.current?.id !== event.pointerId) return;
+    resetJoystick();
     publishInput();
   }
 
@@ -585,20 +623,19 @@ export function BaintpallArena({ state, playerId, onInput, onFire, shot, wallPai
             <small>Wischen zum Zielen</small>
           </div>
           <div
-            className="baintpall-dpad"
+            ref={joystickElement}
+            className="baintpall-joystick"
             role="group"
-            aria-label="Steuerkreuz"
-            onPointerDown={holdPad}
-            onPointerMove={updatePad}
-            onPointerUp={releasePad}
-            onPointerCancel={releasePad}
-            onLostPointerCapture={releasePad}
+            aria-label="Bewegungsjoystick"
+            aria-disabled={!canPlay}
+            data-testid="baintpall-joystick"
+            onPointerDown={holdJoystick}
+            onPointerMove={moveJoystick}
+            onPointerUp={releaseJoystick}
+            onPointerCancel={releaseJoystick}
+            onLostPointerCapture={releaseJoystick}
           >
-            <button type="button" data-direction="up" aria-label="Vorwärts" tabIndex={-1}>▲</button>
-            <button type="button" data-direction="left" aria-label="Links" tabIndex={-1}>◀</button>
-            <span aria-hidden="true" />
-            <button type="button" data-direction="right" aria-label="Rechts" tabIndex={-1}>▶</button>
-            <button type="button" data-direction="down" aria-label="Rückwärts" tabIndex={-1}>▼</button>
+            <span className="baintpall-joystick-thumb" aria-hidden="true" />
           </div>
           <button
             type="button"

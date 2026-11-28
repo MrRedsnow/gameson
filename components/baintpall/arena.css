@@ -175,7 +175,7 @@
 }
 
 .baintpall-touch-look,
-.baintpall-dpad,
+.baintpall-joystick,
 .baintpall-touch-fire,
 .baintpall-graphics-error {
   display: none;
@@ -197,12 +197,12 @@
 }
 
 .baintpall-arena[data-graphics="unavailable"] :is(
-  .baintpall-mouse-entry, .baintpall-touch-fire, .baintpall-dpad, .baintpall-touch-look, .baintpall-reticle
+  .baintpall-mouse-entry, .baintpall-touch-fire, .baintpall-joystick, .baintpall-touch-look, .baintpall-reticle
 ) {
   display: none;
 }
 
-.baintpall-arena[data-playing="false"] :is(.baintpall-reticle, .baintpall-dpad, .baintpall-touch-fire) {
+.baintpall-arena[data-playing="false"] :is(.baintpall-reticle, .baintpall-joystick, .baintpall-touch-fire) {
   opacity: 0.38;
 }
 
@@ -226,66 +226,39 @@
     pointer-events: none;
   }
 
-  .baintpall-dpad {
+  .baintpall-joystick {
     position: absolute;
     z-index: 2;
     bottom: max(1rem, env(safe-area-inset-bottom));
     left: max(1rem, env(safe-area-inset-left));
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(3, 1fr);
-    width: clamp(6.9rem, 30vw, 8.4rem);
+    display: block;
+    width: clamp(6rem, 30vw, 8rem);
     aspect-ratio: 1;
-    padding: 0.2rem;
-    border: 1px solid #ffffff55;
-    border-radius: 1.1rem;
-    background: #202426bd;
-    color: var(--arena-control-ink);
-    touch-action: none;
-  }
-
-  .baintpall-dpad button {
-    display: grid;
-    place-items: center;
-    padding: 0;
-    border: 1px solid #ffffff28;
-    border-radius: 0.45rem;
-    background: var(--arena-control-fill);
-    font-size: 0.8rem;
-    touch-action: none;
-  }
-
-  .baintpall-dpad [data-direction="up"] {
-    grid-area: 1 / 2;
-  }
-
-  .baintpall-dpad [data-direction="left"] {
-    grid-area: 2 / 1;
-  }
-
-  .baintpall-dpad [data-direction="right"] {
-    grid-area: 2 / 3;
-  }
-
-  .baintpall-dpad [data-direction="down"] {
-    grid-area: 3 / 2;
-  }
-
-  .baintpall-dpad span {
-    grid-area: 2 / 2;
-    place-self: center;
-    width: 0.32rem;
-    height: 0.32rem;
+    border: 1px solid #ffffff80;
     border-radius: 50%;
-    background: #ffffff72;
+    background: #202426bd;
+    box-shadow: inset 0 0 0 0.35rem #ffffff14, 0 2px 8px #12181d45;
+    touch-action: none;
   }
 
-  .baintpall-arena[data-forward="1"] [data-direction="up"],
-  .baintpall-arena[data-forward="-1"] [data-direction="down"],
-  .baintpall-arena[data-strafe="1"] [data-direction="right"],
-  .baintpall-arena[data-strafe="-1"] [data-direction="left"] {
+  .baintpall-joystick-thumb {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 40%;
+    aspect-ratio: 1;
+    border: 1px solid #ffffffa0;
+    border-radius: 50%;
+    background: #fff5ebcc;
+    box-shadow: 0 2px 7px #12181d80;
+    pointer-events: none;
+    transform: translate(calc(-50% + var(--joystick-x, 0px)), calc(-50% + var(--joystick-y, 0px)));
+    transition: transform 100ms ease-out;
+  }
+
+  .baintpall-joystick[data-active="true"] .baintpall-joystick-thumb {
     background: #fff5eb;
-    color: #282524;
+    transition: none;
   }
 
   .baintpall-touch-fire {
@@ -301,5 +274,11 @@
     border: 2px solid #ffffff9e;
     background: #9e3d2c;
     touch-action: none;
+  }
+}
+
+@media (pointer: coarse) and (max-height: 480px) {
+  .baintpall-joystick {
+    width: clamp(5.25rem, 25dvh, 7rem);
   }
 }
