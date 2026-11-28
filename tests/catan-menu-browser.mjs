@@ -206,6 +206,9 @@ try {
       const activeName = page.locator(".catan-status-copy > strong");
       await expect(activeName).toBeVisible();
       await expect(activeName).toHaveText("Anna");
+      const fullscreenToggle = page.locator(".catan-fullscreen-toggle");
+      await fullscreenToggle.hover();
+      await expect(fullscreenToggle).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       assert.ok(await page.evaluate(() => window.qaFullscreenToggle === document.querySelector(".catan-fullscreen-toggle")), "Entering fullscreen must preserve the toggle instance");
       const endTurn = page.getByRole("button", { name: "Zug beenden", exact: true });
       await visibleInViewport(endTurn, width, height);
