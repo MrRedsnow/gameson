@@ -752,7 +752,7 @@
 .catan-status-player-stat>svg { width:14px; height:14px; flex:none; stroke-width:1.6; }
 .catan-player-award { display:inline-flex; align-items:center; color:var(--primary); }
 .catan-status-metrics { display:flex; flex:0 0 auto; align-items:center; gap:4px; max-width:100%; margin-inline-start:auto; }
-.catan-play .catan-status-roll, .catan-theme .catan-play .catan-status-points { display:grid; align-content:center; justify-items:center; gap:2px; min-width:46px; min-height:44px; width:auto; height:auto; padding:3px clamp(4px,1.1vw,12px); border:1px solid #6b9dae36; border-radius:10px; background:#061c2a75; line-height:1; }
+.catan-play .catan-status-roll, .catan-theme .catan-play .catan-status-points { display:grid; align-content:center; justify-items:center; gap:2px; min-width:46px; min-height:44px; width:auto; height:auto; padding:3px clamp(4px,1.1vw,12px); border:1px solid transparent; border-radius:10px; background:transparent; line-height:1; }
 .catan-play .catan-status-roll {
   --catan-die-size:clamp(24px,4.25vw,32px);
   --catan-dice-gap:2px;
@@ -766,8 +766,8 @@
 .catan-status-roll-label { font-size:min(.75rem,calc(var(--catan-die-size) / 2)); font-weight:650; white-space:nowrap; }
 .catan-theme .catan-play .catan-status-points { display:flex; align-items:center; gap:4px; font-size:1rem; white-space:nowrap; }
 .catan-status-points>svg { width:15px; height:15px; flex:none; stroke-width:1.6; }
-.catan-theme .catan-play .catan-status-points[aria-expanded=true] { border-color:#e8c98791; background:#273c3e; }
-@media(hover:hover) { .catan-theme .catan-play .catan-status-points:hover { border-color:#e8c98791; background:#273c3e; } }
+.catan-theme .catan-play .catan-status-points[aria-expanded=true] { color:#ffe2a0; }
+@media(hover:hover) { .catan-theme .catan-play .catan-status-points:hover { color:#ffe2a0; } }
 .catan-roll-button>svg { stroke-width:2.35; }
 .catan-scoreboard {
   position:absolute;
@@ -1067,10 +1067,8 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
 .catan-play.is-board-expanded .catan-status-roll {
   min-height:0;
   padding-block:0;
-  border-color:transparent;
-  background:transparent;
 }
-.catan-theme .catan-play.is-board-expanded .catan-status-points { padding-inline:5px; border-color:transparent; background:transparent; }
+.catan-theme .catan-play.is-board-expanded .catan-status-points { padding-inline:5px; }
 .catan-play.is-board-expanded .catan-world { gap:4px; }
 .catan-play.is-board-expanded .catan-hand-bar { width:min(22.5rem,100%); }
 .catan-play.is-board-expanded>.catan-nav .catan-nav-tab { min-height:44px; padding-inline:1px; }

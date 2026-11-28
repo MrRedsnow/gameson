@@ -47,9 +47,10 @@ async function visibleInViewport(locator, width, height) {
   const box = await locator.boundingBox();
   assert.ok(box.x >= -1 && box.y >= -1 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1, `Control clipped: ${JSON.stringify(box)} at ${width}×${height}`);
 }
-async function assertUnboxedPoints(points) {
-  await expect(points).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(points).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+async function assertUnboxedStatusMetric(metric) {
+  await expect(metric).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(metric).toHaveCSS("background-image", "none");
+  await expect(metric).toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
 }
 async function assertScoreboard(page, expanded) {
   await scenario(page, "rich");
@@ -65,11 +66,10 @@ async function assertScoreboard(page, expanded) {
 
   await expect(points).toHaveAttribute("aria-expanded", "false");
   await expect(points.getByText("Punkte", { exact: true })).toBeHidden();
-  if (expanded) await assertUnboxedPoints(points);
-  else await expect(points).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await assertUnboxedStatusMetric(points);
   await points.tap();
   await expect(points).toHaveAttribute("aria-expanded", "true");
-  if (expanded) await assertUnboxedPoints(points);
+  await assertUnboxedStatusMetric(points);
   await expect(points).toHaveAttribute("aria-controls", await scoreboard.getAttribute("id"));
   await visibleInViewport(scoreboard, 320, 568);
   await expect(rows).toHaveCount(4);
@@ -334,11 +334,10 @@ try {
       const soundBox = await soundToggle.boundingBox();
       assert.ok(fullscreenBox.x === soundBox.x && fullscreenBox.y + fullscreenBox.height < soundBox.y, "Fullscreen and sound controls stack in the map toolbar");
       assert.ok(await page.evaluate(() => window.qaFullscreenToggle === document.querySelector(".catan-fullscreen-toggle")), "Entering fullscreen must preserve the toggle instance");
-      if (expanded) {
-        const points = page.getByRole("button", { name: /Punktetafel/ });
-        await points.hover();
-        await assertUnboxedPoints(points);
-      }
+      await assertUnboxedStatusMetric(page.locator(".catan-status-roll"));
+      const points = page.getByRole("button", { name: /Punktetafel/ });
+      await points.hover();
+      await assertUnboxedStatusMetric(points);
       const endTurn = page.getByRole("button", { name: "Zug beenden", exact: true });
       await visibleInViewport(endTurn, width, height);
       await page.mouse.move(1, 1);
@@ -668,12 +667,14 @@ try {
   await nav(page, "insel").click();
   const roll = page.locator(".catan-status-roll");
   await expect(roll).toHaveText("Würfeln");
+  await assertUnboxedStatusMetric(roll);
   const beforeRoll = await roll.boundingBox();
   const label = await roll.getByText("Würfeln", { exact: true }).boundingBox();
   assert.ok(Math.abs(label.x + label.width / 2 - beforeRoll.x - beforeRoll.width / 2) < 1, "The roll label is centered in the dice dock");
   await page.locator(".catan-island-dock").getByRole("button", { name: "Würfeln", exact: true }).click();
   await expect(roll.getByRole("img", { name: "Würfel: 3 und 3, Summe 6", exact: true })).toBeVisible();
   await expect(roll).toHaveText("");
+  await assertUnboxedStatusMetric(roll);
   assert.equal((await roll.boundingBox()).width, beforeRoll.width, "The dice dock keeps its width after a roll");
   await expect(build.getByText("Würfle zuerst.", { exact: true })).toHaveCount(0);
   await scenario(page, "rich");
