@@ -39,13 +39,17 @@ async function assertStatusControls(page) {
   await expect(status).toBeVisible();
   await expect(status.locator('button:not(.catan-status-points), [role="button"], a, input, select, textarea, [tabindex]')).toHaveCount(0);
   await expect(points).toHaveCount(expectedPoints);
-  await expect(bar.getByRole("button")).toHaveCount(1 + expectedPoints);
-  await expect(bar.locator(".catan-fullscreen-toggle")).toBeVisible();
+  await expect(bar.getByRole("button")).toHaveCount(expectedPoints);
+  await expect(bar.locator(".catan-fullscreen-toggle")).toHaveCount(0);
 }
 async function visibleInViewport(locator, width, height) {
   await expect(locator).toBeVisible();
   const box = await locator.boundingBox();
   assert.ok(box.x >= -1 && box.y >= -1 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1, `Control clipped: ${JSON.stringify(box)} at ${width}×${height}`);
+}
+async function assertUnboxedPoints(points) {
+  await expect(points).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(points).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
 }
 async function assertScoreboard(page, expanded) {
   await scenario(page, "rich");
@@ -61,8 +65,11 @@ async function assertScoreboard(page, expanded) {
 
   await expect(points).toHaveAttribute("aria-expanded", "false");
   await expect(points.getByText("Punkte", { exact: true })).toBeHidden();
+  if (expanded) await assertUnboxedPoints(points);
+  else await expect(points).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await points.tap();
   await expect(points).toHaveAttribute("aria-expanded", "true");
+  if (expanded) await assertUnboxedPoints(points);
   await expect(points).toHaveAttribute("aria-controls", await scoreboard.getAttribute("id"));
   await visibleInViewport(scoreboard, 320, 568);
   await expect(rows).toHaveCount(4);
@@ -319,10 +326,19 @@ try {
       const activeName = page.locator(".catan-status-copy > strong");
       await expect(activeName).toBeVisible();
       await expect(activeName).toHaveText("Anna");
-      const fullscreenToggle = page.locator(".catan-fullscreen-toggle");
-      await fullscreenToggle.hover();
-      await expect(fullscreenToggle).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      const fullscreenToggle = page.locator(".catan-island-tools > .catan-fullscreen-toggle");
+      const soundToggle = page.locator(".catan-island-tools > .catan-sound-toggle");
+      await visibleInViewport(fullscreenToggle, width, height);
+      await visibleInViewport(soundToggle, width, height);
+      const fullscreenBox = await fullscreenToggle.boundingBox();
+      const soundBox = await soundToggle.boundingBox();
+      assert.ok(fullscreenBox.x === soundBox.x && fullscreenBox.y + fullscreenBox.height < soundBox.y, "Fullscreen and sound controls stack in the map toolbar");
       assert.ok(await page.evaluate(() => window.qaFullscreenToggle === document.querySelector(".catan-fullscreen-toggle")), "Entering fullscreen must preserve the toggle instance");
+      if (expanded) {
+        const points = page.getByRole("button", { name: /Punktetafel/ });
+        await points.hover();
+        await assertUnboxedPoints(points);
+      }
       const endTurn = page.getByRole("button", { name: "Zug beenden", exact: true });
       await visibleInViewport(endTurn, width, height);
       await page.mouse.move(1, 1);
@@ -340,6 +356,7 @@ try {
         const panel = menu(page, id);
         await expect(panel).toBeVisible();
         await expect(endTurn).toBeHidden();
+        await expect(fullscreenToggle).toBeHidden();
         await expect(page.locator(".catan-island-dock")).toHaveAttribute("data-menu-hidden", "true");
         await expect(page.locator(".catan-island-dock")).toHaveAttribute("inert", "");
         await expect(page.locator(".catan-island-dock")).toHaveAttribute("aria-hidden", "true");
@@ -382,6 +399,7 @@ try {
         await panel.getByRole("button", { name: "Menü schließen", exact: true }).click();
         await expect(panel).toBeHidden();
         await expect(endTurn).toBeVisible();
+        await expect(fullscreenToggle).toBeVisible();
         await expect(nav(page, id)).toBeFocused();
       }
     }
@@ -698,6 +716,8 @@ try {
   await expect(board).not.toHaveAttribute("viewBox", beforePan);
   await nav(page, "bauen").click();
   await expect(build).toBeVisible();
+  await expect(page.locator(".catan-fullscreen-toggle")).toBeHidden();
+  await build.getByRole("button", { name: "Menü schließen", exact: true }).click();
   await page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
   await nav(page, "bauen").hover();
   await expect(build).toBeHidden();
@@ -705,8 +725,10 @@ try {
   await nav(page, "bauen").click();
   await page.mouse.move(1, 1);
   await expect(build).toBeVisible();
+  await expect(page.locator(".catan-fullscreen-toggle")).toBeHidden();
+  await build.getByRole("button", { name: "Menü schließen", exact: true }).press("Enter");
   await page.getByRole("button", { name: "Vollbild der Insel schließen", exact: true }).press("Enter");
-  await expect(build).toBeHidden();
+  await expect(page.locator(".catan-play")).not.toHaveClass(/is-board-expanded/);
   await expect(page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true })).toBeFocused();
   await qa(page, () => page.getByLabel("Text 200%").check());
   await nav(page, "bauen").click();

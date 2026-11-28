@@ -43,7 +43,7 @@ async function auditFrame(page, fittedBoard) {
       const style = getComputedStyle(element);
       return style.display !== "none" && style.visibility !== "hidden" && element.getBoundingClientRect().width;
     };
-    const selector = '.catan-nav button, .is-game-menu[data-state="active"] button, .is-game-menu[data-state="active"] summary, .catan-island-dock button, .catan-board-controls button, .catan-island-tools button, .catan-fullscreen-toggle';
+    const selector = '.catan-nav button, .is-game-menu[data-state="active"] button, .is-game-menu[data-state="active"] summary, .catan-island-dock button, .catan-board-controls button, .catan-island-tools button';
     const controls = [...play.querySelectorAll(selector)].filter(isVisible).map((element) => {
       const rect = visibleBox(element);
       const hit = rect && document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
@@ -61,8 +61,8 @@ async function auditFrame(page, fittedBoard) {
     const actionOverflow = [...actions.querySelectorAll("button")].filter(isVisible)
       .filter((button) => button.scrollWidth > button.clientWidth + 1).map((button) => button.textContent);
     const islandContext = play.querySelector(".catan-island-context:not(:empty)");
-    const statusBar = play.querySelector(".catan-status-bar");
-    const toggle = statusBar?.querySelector(".catan-fullscreen-toggle");
+    const toggle = toolbar.querySelector(".catan-island-tools > .catan-fullscreen-toggle");
+    const sound = toolbar.querySelector(".catan-island-tools > .catan-sound-toggle");
     const fit = toolbar.querySelector(".catan-map-overview");
     const nav = play.querySelector(".catan-nav");
     const navBounds = box(nav);
@@ -90,7 +90,7 @@ async function auditFrame(page, fittedBoard) {
       viewport:box(play.querySelector(".catan-board-viewport")), board:box(play.querySelector(".catan-board")),
       toolbar:toolbarVisible && box(toolbar), leftButtons, rightButtons, actions:actions && actions.children.length && box(actions), actionOverflow,
       islandContext:islandContext && box(islandContext), fit:fit && isVisible(fit) && box(fit),
-      statusBar:statusBar && box(statusBar), toggle:toggle && isVisible(toggle) && box(toggle),
+      toggle:toggle && isVisible(toggle) && box(toggle), sound:sound && isVisible(sound) && box(sound),
       toggleCount:play.querySelectorAll(".catan-fullscreen-toggle").length,
     };
   });
@@ -106,10 +106,6 @@ async function auditFrame(page, fittedBoard) {
     assert.ok(blockGap > 0 && Math.abs(blockGap - inlineGap) <= 1 && Math.abs(blockGap - radiusGap) <= 1, `Edge tabs need an even inset around the navigation corners: ${context}`);
   }
   assert.equal(result.toggleCount, 1, `There must be one fullscreen toggle: ${context}`);
-  const { statusBar, toggle } = result;
-  assert.ok(statusBar && toggle, `The fullscreen toggle must stay visible inside the status bar: ${context}`);
-  assert.ok(toggle.top >= statusBar.top && toggle.bottom <= statusBar.bottom + 1 && toggle.bottom <= result.hand.top + 1, `The fullscreen toggle must stay above the resources: ${context}`);
-  assert.ok(toggle.left >= statusBar.left + statusBar.width / 2 && toggle.right <= statusBar.right + 1, `The fullscreen toggle must fit on the right of the status bar: ${context}`);
   const mapEdges = result.expanded ? { left:0, top:0, right:result.width, bottom:result.height } : result.world;
   for (const edge of ["left", "top", "right", "bottom"]) {
     assert.ok(Math.abs(result.viewport[edge] - mapEdges[edge]) <= 1, `Map must reach the ${edge} edge behind the HUD: ${context}`);
@@ -150,10 +146,13 @@ async function auditFrame(page, fittedBoard) {
     assert.ok(result.toolbar.top >= result.hand.bottom, `Toolbar overlaps resources: ${context}`);
     assert.ok(result.toolbar.bottom <= result.nav.top + 1, `Toolbar overlaps navigation: ${context}`);
     assert.ok(result.leftButtons.length === 1 && result.fit, `The map reset must be the only visible map control: ${context}`);
+    const { toggle, sound } = result;
+    assert.ok(toggle && sound, `The fullscreen and sound controls must be visible on the map: ${context}`);
+    assert.ok(toggle.bottom <= sound.top && Math.abs(toggle.left - sound.left) <= 1, `The fullscreen toggle must sit above the sound control: ${context}`);
     if (compact) {
       const { actions, leftButtons, rightButtons, toolbar } = result;
-      assert.equal(rightButtons.length, 1, `Mobile sound control must stay visible: ${context}`);
-      const row = [...leftButtons, ...rightButtons];
+      assert.equal(rightButtons.length, 2, `Mobile map tools must include fullscreen and sound: ${context}`);
+      const row = [...leftButtons, sound];
       for (const [index, button] of row.entries()) {
         assert.ok(button.width >= 43 && button.height >= 43, `Mobile map and sound controls need 44px targets: ${context}`);
         assert.ok(Math.abs(button.bottom - row[0].bottom) <= 1, `Mobile map and sound controls need a shared row: ${context}`);

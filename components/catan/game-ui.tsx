@@ -317,13 +317,6 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     if (control?.getAttribute("data-catan-sound") === "cancel" && !control.hasAttribute("disabled") && control.getAttribute("aria-disabled") !== "true") sounds.cue("ui_cancel");
   }}>
     <div className={`catan-status-bar${own ? " is-yours" : ""}`}>
-      <Button ref={fullscreenToggleRef} type="button" variant="ghost" size="icon" className="catan-fullscreen-toggle" aria-label={expanded ? "Vollbild der Insel schließen" : "Insel im Vollbild öffnen"} title={expanded ? "Zurück zur Spielansicht (Esc)" : "Insel maximieren"} onClick={() => {
-        setScoreboardOpen(false);
-        if (activeMenu) closeMenu(false);
-        fullscreen.toggle();
-      }}>
-        {expanded ? <Minimize2 /> : <Maximize2 />}
-      </Button>
       <div className="catan-status" style={{ "--player-color": PLAYER_COLORS[active.color] } as React.CSSProperties}>
         <div className="catan-status-main" aria-live="polite" aria-atomic="true">
           <i className="catan-player-dot" aria-hidden="true" />
@@ -390,6 +383,12 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
             <div ref={setControlsTarget} className="catan-island-map-controls" />
             <footer className={`catan-screen-actions${mode ? " catan-placement-actions" : ""}`}>{islandActions}</footer>
             <div className="catan-island-tools">
+              <Button ref={fullscreenToggleRef} type="button" variant="ghost" size="icon" className="catan-fullscreen-toggle" aria-label={expanded ? "Vollbild der Insel schließen" : "Insel im Vollbild öffnen"} title={expanded ? "Zurück zur Spielansicht (Esc)" : "Insel maximieren"} onClick={() => {
+                setScoreboardOpen(false);
+                fullscreen.toggle();
+              }}>
+                {expanded ? <Minimize2 /> : <Maximize2 />}
+              </Button>
               <Button variant="ghost" size="icon" className="catan-sound-toggle" aria-label={sounds.enabled ? "Soundeffekte ausschalten" : "Soundeffekte einschalten"} aria-pressed={sounds.enabled} title="Soundeffekte für Rohstoffe, Würfeln, Bauen, Handel und Spielaktionen" onClick={() => void sounds.toggle()}>{sounds.enabled ? <Volume2 /> : <VolumeX />}</Button>
             </div>
           </div>

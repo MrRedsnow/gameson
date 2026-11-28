@@ -101,7 +101,7 @@ const ui = (game, viewerId, extra = {}) => {
   return html;
 };
 function statusRow(html) {
-  const start = html.indexOf('class="catan-status"');
+  const start = html.search(/<div class="catan-status-bar(?: is-yours)?">/);
   const end = html.indexOf('<div class="catan-world">', start);
   assert.ok(start >= 0 && end > start, "Die Statusleiste vor der Insel fehlt.");
   return html.slice(start, end);
@@ -186,7 +186,11 @@ test("zeigt die Person am Zug, Würfel und eigene Punkte in der Statusleiste", (
   const ownStatus = statusRow(own);
   assert.ok(ownStatus.includes(playerName));
   assert.match(ownStatus, /<span class="sr-only">Du bist am Zug\.<\/span>/);
-  assert.match(own, /<div class="catan-status-bar is-yours"><button[^>]*catan-fullscreen-toggle[^>]*aria-label="Insel im Vollbild öffnen"/);
+  const tools = own.match(/<div class="catan-island-tools">([\s\S]*?)<\/div>/)?.[1] ?? "";
+  const toolButtons = tools.match(/<button\b[^>]*>/g) ?? [];
+  assert.equal(toolButtons.length, 2);
+  assert.match(toolButtons[0], /\bcatan-fullscreen-toggle\b[^>]*aria-label="Insel im Vollbild öffnen"/);
+  assert.match(toolButtons[1], /\bcatan-sound-toggle\b/);
   assert.match(ownStatus, /Jetzt würfeln/);
   assert.match(ownStatus, /class="catan-status-roll"><span class="catan-status-roll-label">Würfeln<\/span><\/div>/);
   assert.match(ui(acceptedCatanGame(seats, 12, sequence([0])), seats[0].id), /Erste Siedlung setzen/);

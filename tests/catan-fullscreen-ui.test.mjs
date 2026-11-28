@@ -58,14 +58,18 @@ function foundedGame() {
 }
 const ui = (game, viewerId, extra = {}) => {
   const html = renderToStaticMarkup(createElement(CatanGameUI, { game: catanView(game, viewerId), send: async () => true, busy: false, local: false, ...extra }));
-  const start = html.indexOf('class="catan-status"');
+  const start = html.search(/<div class="catan-status-bar(?: is-yours)?">/);
   const end = html.indexOf('<div class="catan-world">', start);
   assert.ok(start >= 0 && end > start, "Die Statusleiste vor der Insel fehlt.");
   const status = html.slice(start, end);
   const scoreboard = /<button\b[^>]*class="[^"]*\bcatan-status-points\b[^"]*"[^>]*>[\s\S]*?<\/button>/;
   if (game.phase !== "map_vote") assert.match(status, scoreboard);
   assert.doesNotMatch(status.replace(scoreboard, ""), /<button\b|role="button"/, "Nur die Punktetafel darf im Vollbildstatus interaktiv sein.");
-  assert.match(html, /<div class="catan-status-bar(?: is-yours)?"><button[^>]*catan-fullscreen-toggle[^>]*aria-label="Vollbild der Insel schließen"/);
+  const tools = html.match(/<div class="catan-island-tools">([\s\S]*?)<\/div>/)?.[1] ?? "";
+  const toolButtons = tools.match(/<button\b[^>]*>/g) ?? [];
+  assert.equal(toolButtons.length, 2);
+  assert.match(toolButtons[0], /\bcatan-fullscreen-toggle\b[^>]*aria-label="Vollbild der Insel schließen"/);
+  assert.match(toolButtons[1], /\bcatan-sound-toggle\b/);
   return html;
 };
 const attribute = (tag, name) => tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
