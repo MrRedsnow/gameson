@@ -105,7 +105,7 @@ export default function BaintpallPage() {
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       const invite = roomCode(new URLSearchParams(window.location.search).get("code") ?? "");
-      setCode(invite);
+      setCode((current) => current || invite);
       const stored = readSession();
       if (stored && (!invite || invite === stored.code)) {
         window.history.replaceState(null, "", invitationPath(stored.code));

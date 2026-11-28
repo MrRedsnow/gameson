@@ -285,6 +285,11 @@ desktop and touch duel, and a four-player lobby with map and marker selection,
 minimap visibility and held rapid fire. Pass a local URL as the first argument
 to use a different port.
 
+Run `node tests/baintpall-eight-player.mjs` against the same development server
+for the full-room check. It uses four desktop and four touch-emulated Chromium
+sessions to play both larger arenas, check that a ninth guest is refused and
+verify the result on all eight screens.
+
 ### Live Catan browser demo
 
 After the local database setup above, install Playwright's Chromium once and
