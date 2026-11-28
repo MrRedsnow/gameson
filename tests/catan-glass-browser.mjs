@@ -163,7 +163,7 @@ try {
   await capture(page,"390x844-build-selected");
 
   const trade = panel(page,"handel");
-  const unavailableTradeOpacity = "0.4";
+  const unavailableTradeOpacity = "0.35";
   const giveWood = trade.getByRole("button",{name:/^Du gibst \d: Holz$/});
   const receiveWood = trade.getByRole("button",{name:/^Du erhältst 1.*: Holz$/});
   const openBank = async (scenario) => {

@@ -964,7 +964,7 @@
 .catan-world .is-game-menu .catan-resource-choices button[aria-pressed=true] { border-color:#efcb7d; background:var(--catan-glass-selected); color:#fff1ce; box-shadow:inset 0 0 0 1px #efcb7d55; }
 .catan-world .catan-bank-selection .catan-resource-choices button:disabled { filter:grayscale(1); border-color:var(--catan-glass-inner-edge); background:var(--catan-glass-inner); color:var(--catan-glass-muted); box-shadow:none; }
 .catan-world .catan-bank-selection .catan-resource-choices button:disabled,
-.catan-world .catan-trade-minus:disabled { opacity:.4; }
+.catan-world .catan-trade-minus:disabled { opacity:.35; }
 .catan-bank-selection .catan-resource-choices button:disabled::after { display:none; }
 .catan-world .is-game-menu .catan-trade-result>div>span { border-radius:12px; border:1px solid rgba(219,247,245,.14); }
 .catan-world .is-game-menu .catan-trade-result .is-gain { background:rgba(58,113,80,var(--catan-glass-alpha)); }
