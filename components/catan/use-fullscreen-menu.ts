@@ -49,6 +49,7 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
     const hand = play.querySelector<HTMLElement>(".catan-hand-bar");
     const world = island.closest<HTMLElement>(".catan-world");
     const canvas = island.querySelector<HTMLElement>(".catan-island-canvas");
+    const toolbar = expanded ? island.querySelector<HTMLElement>(".catan-island-toolbar") : null;
     const screen = active ? panel(active)?.querySelector<HTMLElement>(":scope > .catan-screen") : null;
     const heading = screen?.querySelector<HTMLElement>(":scope > .catan-screen-heading");
     const footer = screen?.querySelector<HTMLElement>(":scope > .catan-screen-actions");
@@ -62,7 +63,15 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
       play.style.setProperty("--catan-hand-top", `${bounds.top - container.top + 8}px`);
       play.style.setProperty("--catan-hand-height", `${handHeight}px`);
       play.style.setProperty("--catan-menu-height", `${menuHeight}px`);
-      if (world && canvas) {
+      if (expanded) {
+        // Fit the island in the space between the HUD and the turn controls.
+        // The outer viewport keeps drawing and receiving gestures to the edges.
+        const toolbarSpace = Math.min(toolbar?.getBoundingClientRect().height ?? 0, bounds.height / 3);
+        play.style.setProperty("--catan-camera-inset-top", `${Math.max(0, bounds.top - container.top)}px`);
+        play.style.setProperty("--catan-camera-inset-right", `${Math.max(0, container.right - bounds.right)}px`);
+        play.style.setProperty("--catan-camera-inset-bottom", `${Math.max(0, container.bottom - bounds.bottom) + toolbarSpace}px`);
+        play.style.setProperty("--catan-camera-inset-left", `${Math.max(0, bounds.left - container.left)}px`);
+      } else if (world && canvas) {
         const worldBounds = world.getBoundingClientRect();
         const canvasBounds = canvas.getBoundingClientRect();
         play.style.setProperty("--catan-map-top", `${Math.min(0, worldBounds.top - canvasBounds.top)}px`);
@@ -81,6 +90,7 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
     const observer = new ResizeObserver(measure);
     observer.observe(island); observer.observe(play); if (hand) observer.observe(hand);
     if (world) observer.observe(world); if (canvas) observer.observe(canvas);
+    if (toolbar) observer.observe(toolbar);
     if (heading) observer.observe(heading); if (footer) observer.observe(footer);
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };

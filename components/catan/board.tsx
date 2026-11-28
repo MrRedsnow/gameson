@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Anchor, LocateFixed, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import { NumberLabel } from "./number-label";
 export { ResourceIcon, WoodIcon } from "./resource-icon";
 export type BoardMode = "road" | "settlement" | "city" | "robber" | null;
 type BoardInspection = { id: number; gameId: string };
+const BOARD_ZOOM_STEP = 1.35;
 
 // Compute the matte paints once so ownership and camera updates can reuse them.
 const ROAD_PAINTS = PLAYER_COLORS.map((base) => {
@@ -41,9 +42,9 @@ function HexNumber({ artId, hex, blocked = false }: { artId: string; hex: Hex; b
   </> : null;
 }
 
-export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, onInspect, islandVisible = true, animationBaseline = 0, ambientEnabled = true, waterEnabled = true, seaTarget, controlsTarget, ambientPreviewKind, ambientPreviewAtmosphere = false }: {
+export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, onInspect, fullscreen = false, islandVisible = true, animationBaseline = 0, ambientEnabled = true, waterEnabled = true, seaTarget, controlsTarget, ambientPreviewKind, ambientPreviewAtmosphere = false }: {
   game: CatanView; mode: BoardMode; choices: number[]; selected: number | null;
-  onSelect: (id: number) => void; disabled: boolean; onInspect?: (resource: Resource) => void; expanded?: boolean; islandVisible?: boolean; animationBaseline?: number; ambientEnabled?: boolean; waterEnabled?: boolean; seaTarget?: HTMLElement | null; controlsTarget?: HTMLElement | null;
+  onSelect: (id: number) => void; disabled: boolean; onInspect?: (resource: Resource) => void; fullscreen?: boolean; islandVisible?: boolean; animationBaseline?: number; ambientEnabled?: boolean; waterEnabled?: boolean; seaTarget?: HTMLElement | null; controlsTarget?: HTMLElement | null;
   ambientPreviewKind?: AmbientKind; ambientPreviewAtmosphere?: boolean;
 }) {
   const artId = `catan-${useId().replace(/:/g, "")}`;
@@ -96,38 +97,48 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     const nextSea = seaParallax({ x: left, y: top, width, height }, seaViewport, nextCamera);
     seaRef.current?.setCameraLayout(nextSea);
   }, [svgRef, left, top, width, height, seaViewport]);
-  const { camera, viewBox, scale, reset, zoomBy, viewportProps, viewportRef, interactionActive } = useBoardCamera(boardBounds, size, { onFrame: paintCamera });
+  const { camera, viewBox, scale, reset, zoomBy, viewportProps, viewportRef, interactionActive } = useBoardCamera(boardBounds, size, {
+    onFrame: paintCamera,
+    coordinateRef: fullscreen ? svgRef : undefined,
+  });
   const sea = seaParallax(boardBounds, seaViewport, camera);
   const seaStyle = size.measured ? { "--catan-sea-size": `${sea.size}px`, "--catan-sea-x": `${sea.x}px`, "--catan-sea-y": `${sea.y}px` } as CSSProperties : undefined;
   useLayoutEffect(() => {
-    const node = viewportRef.current;
-    if (!node) return;
+    const viewport = viewportRef.current;
+    const cameraFrame = fullscreen ? svgRef.current : viewport;
+    if (!viewport || !cameraFrame) return;
     const measure = () => {
-      const { width, height } = node.getBoundingClientRect();
+      const { width, height } = cameraFrame.getBoundingClientRect();
       if (width && height) setSize((previous) => previous.measured && previous.width === width && previous.height === height ? previous : { width, height, measured: true });
       if (seaTarget) {
         const { width: worldWidth, height: worldHeight } = seaTarget.getBoundingClientRect();
         if (worldWidth && worldHeight) setWorldSize((previous) => previous.measured && previous.width === worldWidth && previous.height === worldHeight ? previous : { width: worldWidth, height: worldHeight, measured: true });
       }
     };
-    measure(); const observer = new ResizeObserver(measure); observer.observe(node);
+    measure(); const observer = new ResizeObserver(measure); observer.observe(viewport);
+    if (cameraFrame !== viewport) observer.observe(cameraFrame);
     if (seaTarget) observer.observe(seaTarget);
     return () => observer.disconnect();
-  }, [viewportRef, seaTarget]);
+  }, [fullscreen, svgRef, viewportRef, seaTarget]);
   useLayoutEffect(() => {
     const node = viewportRef.current;
     const info = infoRef.current;
     if (!node || !info) return;
     const hand = node.closest(".catan-play")?.querySelector<HTMLElement>(".catan-hand-bar");
+    const cameraFrame = fullscreen ? svgRef.current : null;
     const measure = () => {
       const viewport = node.getBoundingClientRect(); const handBounds = hand?.getBoundingClientRect(); const infoBounds = info.getBoundingClientRect();
       const overlapsHand = handBounds && handBounds.bottom > viewport.top && handBounds.top < viewport.bottom && handBounds.right > infoBounds.left && handBounds.left < infoBounds.right;
-      node.style.setProperty("--catan-inspection-top", `${overlapsHand ? Math.max(8, handBounds.bottom - viewport.top + 8) : 8}px`);
+      // The fullscreen camera starts below the safe-area HUD, even though the map viewport reaches the edge.
+      const frameTop = cameraFrame ? cameraFrame.getBoundingClientRect().top : viewport.top;
+      const top = Math.max(viewport.top, frameTop, overlapsHand ? handBounds.bottom : viewport.top) - viewport.top + 8;
+      node.style.setProperty("--catan-inspection-top", `${top}px`);
     };
     measure(); const observer = new ResizeObserver(measure); observer.observe(node); observer.observe(info); if (hand) observer.observe(hand);
+    if (cameraFrame) observer.observe(cameraFrame);
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
-  }, [viewportRef, inspection]);
+  }, [fullscreen, svgRef, viewportRef, inspection]);
   const color = (id: string) => PLAYER_COLORS[game.players.find((p) => p.id === id)!.color];
   const inspectBuilding = (id: number) => setInspect({ id, gameId: game.id });
   const activate = (id: number) => {
@@ -198,20 +209,42 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     onClick: (event: React.MouseEvent<SVGGElement>) => { if (!disabled) { event.stopPropagation(); if (run) run(event); else activateFromTap(id, event); } },
     onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!disabled) { if (run) run(null); else activateFromTap(id, null); } } },
   });
+  const handleViewportKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key !== "+" && event.key !== "-") return;
+    event.preventDefault();
+    zoomBy(event.key === "+" ? BOARD_ZOOM_STEP : 1 / BOARD_ZOOM_STEP);
+  };
+  const navigationHintId = `${artId}-navigation-hint`;
   const seaSurface = <CatanSeaBackground ref={seaRef} width={seaViewport.width} height={seaViewport.height} size={sea.size} x={sea.x} y={sea.y} active={islandVisible && seaViewport.measured} interacting={interactionActive} ambientEnabled={ambientEnabled} waterEnabled={waterEnabled} />;
   // Only the controls move into the shared toolbar; the camera and map stay mounted.
   const controls = <div className="catan-board-controls">
-    <div className="catan-board-zoom" role="group" aria-label="Kartenzoom">
-      <Button type="button" variant="outline" size="icon" aria-label="Insel vergrößern" title="Vergrößern" disabled={camera.zoom >= MAX_BOARD_ZOOM} onClick={() => zoomBy(1.35)}><Plus /></Button>
-      <Button type="button" variant="outline" size="icon" aria-label="Insel verkleinern" title="Verkleinern" disabled={camera.zoom <= MIN_BOARD_ZOOM} onClick={() => zoomBy(1 / 1.35)}><Minus /></Button>
-    </div>
+    {!fullscreen && <div className="catan-board-zoom" role="group" aria-label="Kartenzoom">
+      <Button type="button" variant="outline" size="icon" aria-label="Insel vergrößern" title="Vergrößern" disabled={camera.zoom >= MAX_BOARD_ZOOM} onClick={() => zoomBy(BOARD_ZOOM_STEP)}><Plus /></Button>
+      <Button type="button" variant="outline" size="icon" aria-label="Insel verkleinern" title="Verkleinern" disabled={camera.zoom <= MIN_BOARD_ZOOM} onClick={() => zoomBy(1 / BOARD_ZOOM_STEP)}><Minus /></Button>
+    </div>}
     <Button type="button" variant="outline" size="icon" className="catan-map-overview" aria-label="Ganze Insel anzeigen und zentrieren" title="Ganze Insel zentrieren" onClick={() => { reset(); setInspect(null); }}><LocateFixed /></Button>
-    <span className="sr-only" id={`${artId}-navigation-hint`}>Insel verschieben und mit zwei Fingern zoomen.</span>
   </div>;
   return <section className="catan-board-panel" aria-label="Catan-Spielbrett">
-    <div className="catan-board-map"><div ref={viewportRef} className="catan-board-viewport" role="presentation" style={seaStyle} data-interacting={interactionActive} {...viewportProps} onClick={() => setInspect(null)}>
+    <span className="sr-only" id={navigationHintId}>
+      {fullscreen ? "Insel verschieben. Mit zwei Fingern, dem Mausrad oder den Tasten Plus und Minus zoomen." : "Insel verschieben und mit zwei Fingern zoomen."}
+    </span>
+    <div className="catan-board-map"><div
+      ref={viewportRef}
+      className="catan-board-viewport"
+      role={fullscreen ? "group" : "presentation"}
+      tabIndex={fullscreen ? 0 : undefined}
+      aria-label={fullscreen ? "Catan-Kartensteuerung" : undefined}
+      aria-describedby={fullscreen ? navigationHintId : undefined}
+      aria-keyshortcuts={fullscreen ? "Plus -" : undefined}
+      onKeyDown={fullscreen ? handleViewportKey : undefined}
+      style={seaStyle}
+      data-interacting={interactionActive}
+      {...viewportProps}
+      onClick={() => setInspect(null)}
+    >
       {seaTarget ? createPortal(seaSurface, seaTarget) : seaTarget === undefined ? seaSurface : null}
-      <svg ref={svgRef} className="catan-board" viewBox={viewBox} style={{ "--catan-camera-scale": scale } as CSSProperties} role="group" aria-label="Insel mit Landschaften, Häfen, Straßen und Siedlungen" aria-describedby={`${artId}-navigation-hint`} data-zoom={camera.zoom} data-catan-ambient-active={ambientEnabled && islandVisible && !interactionActive && !effectsBusy} data-catan-atmosphere-active={ambientEnabled && islandVisible} data-catan-water-enabled={waterEnabled}>
+      <svg ref={svgRef} className="catan-board" viewBox={viewBox} style={{ "--catan-camera-scale": scale } as CSSProperties} role="group" aria-label="Insel mit Landschaften, Häfen, Straßen und Siedlungen" aria-describedby={fullscreen ? undefined : navigationHintId} data-zoom={camera.zoom} data-catan-ambient-active={ambientEnabled && islandVisible && !interactionActive && !effectsBusy} data-catan-atmosphere-active={ambientEnabled && islandVisible} data-catan-water-enabled={waterEnabled}>
         <title>Catan – Spielbrett</title>
         <defs>
           <LandscapeDefinitions id={artId} cleanPasture={pastureReady} />
@@ -329,7 +362,18 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
           </g>
         </g>
       </svg>
-      {inspectedBuilding?.building && inspectedOwner && <p ref={infoRef} id={infoId} className="catan-board-field-info" style={{ top: "var(--catan-inspection-top,8px)" }} role="status" aria-atomic="true">{inspectedBuilding.building === "city" ? "Stadt" : "Siedlung"} · {inspectedOwner.name}</p>}
+      {inspectedBuilding?.building && inspectedOwner && <p
+        ref={infoRef}
+        id={infoId}
+        className="catan-board-field-info"
+        style={{
+          top: "var(--catan-inspection-top,8px)",
+          left: fullscreen ? "calc(var(--catan-camera-inset-left,0px) + 8px)" : undefined,
+          maxWidth: fullscreen ? "min(360px,calc(100% - var(--catan-camera-inset-left,0px) - var(--catan-camera-inset-right,0px) - 16px))" : undefined,
+        }}
+        role="status"
+        aria-atomic="true"
+      >{inspectedBuilding.building === "city" ? "Stadt" : "Siedlung"} · {inspectedOwner.name}</p>}
     </div>
     {controlsTarget ? createPortal(controls, controlsTarget) : controls}</div>
   </section>;

@@ -41,6 +41,27 @@ async function visibleInViewport(locator, width, height) {
   const box = await locator.boundingBox();
   assert.ok(box.x >= -1 && box.y >= -1 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1, `Control clipped: ${JSON.stringify(box)} at ${width}×${height}`);
 }
+async function assertFullscreenChrome(page, width, height, normalHandHeight) {
+  const exit = page.getByRole("button", { name: "Vollbild der Insel schließen", exact: true });
+  await visibleInViewport(exit, width, height);
+  await expect(exit).toBeFocused();
+  await expect(page.getByRole("button", { name: "Insel vergrößern", exact: true })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Insel verkleinern", exact: true })).toBeHidden();
+  await visibleInViewport(page.getByRole("button", { name: "Ganze Insel anzeigen und zentrieren", exact: true }), width, height);
+  const roll = page.locator(".catan-status-roll");
+  await expect(roll.getByRole("img", { name: "Würfel: 3 und 3, Summe 6", exact: true })).toBeVisible();
+  await expect(roll.getByText("6", { exact: true })).toBeHidden();
+  await expect(roll.getByText("Wurf", { exact: true })).toBeHidden();
+  const hand = page.getByRole("group", { name: /^Deine Rohstoffe:/ });
+  await expect(hand).toHaveAccessibleName(/5 Holz, 5 Lehm, 5 Wolle, 5 Getreide, 5 Erz/);
+  await expect(hand.locator(".catan-hand-resource > svg")).toHaveCount(5);
+  await expect(hand.locator(".catan-hand-count")).toHaveText(["5", "5", "5", "5", "5"]);
+  assert.ok(await hand.locator(".catan-hand-resource > small").evaluateAll((labels) => labels.every((label) => {
+    const { width, height } = label.getBoundingClientRect();
+    return getComputedStyle(label).visibility === "hidden" || width <= 1 || height <= 1;
+  })), "Fullscreen presents resource icons and counts without visible labels");
+  assert.ok((await hand.boundingBox()).height <= normalHandHeight + 1, "Fullscreen hand does not take more space than normal mode");
+}
 async function assertTradeEditor() {
   const tradePage = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
   tradePage.on("pageerror", (error) => errors.push(error.message));
@@ -164,15 +185,23 @@ try {
     await loadPreview(page);
     await expect(page.locator(".catan-board")).toBeVisible();
     await page.evaluate(() => { window.qaBoard = document.querySelector(".catan-board"); window.qaHand = document.querySelector(".catan-hand-bar"); });
+    const normalHandHeight = (await page.locator(".catan-hand-strip").boundingBox()).height;
     for (const expanded of [false, true]) {
-      if (expanded) await page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
+      if (expanded) {
+        await page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
+        await assertFullscreenChrome(page, width, height, normalHandHeight);
+      } else {
+        await expect(page.getByRole("button", { name: "Insel vergrößern", exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Insel verkleinern", exact: true })).toBeVisible();
+        await expect(page.locator(".catan-status-roll").getByText("6", { exact: true })).toBeVisible();
+      }
       const endTurn = page.getByRole("button", { name: "Zug beenden", exact: true });
       await visibleInViewport(endTurn, width, height);
       await page.mouse.move(1, 1);
       await expect(endTurn).toHaveCSS("background-color", "rgb(239, 209, 138)");
       await expect(endTurn).toHaveCSS("color", "rgb(28, 43, 49)");
       await expect(endTurn).toHaveCSS("border-radius", "12px");
-      await expect(page.locator(".catan-board-panel")).toHaveCSS("border-radius", "18px");
+      await expect(page.locator(".catan-board-panel")).toHaveCSS("border-radius", expanded ? "0px" : "18px");
       await expect(page.locator(".catan-status .catan-end-turn")).toHaveCount(0);
       const endTurnBox = await endTurn.boundingBox();
       const dockBox = await page.locator(".catan-island-dock").boundingBox();
@@ -522,6 +551,7 @@ try {
   await expect(build).toBeVisible();
   await build.getByRole("button", { name: "Menü schließen", exact: true }).click();
   await page.getByRole("button", { name: "Vollbild der Insel schließen", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true })).toBeFocused();
   await qa(page, () => page.getByLabel("Text 200%").check());
   await nav(page, "bauen").click();
   await visibleInViewport(build.getByRole("button", { name: "Auswählen", exact: true }), 390, 844);

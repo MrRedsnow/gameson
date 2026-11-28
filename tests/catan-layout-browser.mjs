@@ -20,6 +20,7 @@ async function flag(page, name, checked) {
 
 async function auditFrame(page) {
   const result = await page.locator(".catan-play").evaluate((play) => {
+    const expanded = play.classList.contains("is-board-expanded");
     const box = (element) => {
       const r = element.getBoundingClientRect();
       return { left:r.left, top:r.top, right:r.right, bottom:r.bottom, width:r.width, height:r.height };
@@ -35,12 +36,13 @@ async function auditFrame(page) {
       }
       return r.right > r.left && r.bottom > r.top ? r : null;
     };
-    const selector = '.catan-nav button, .is-game-menu[data-state="active"] button, .is-game-menu[data-state="active"] summary, .catan-island-dock button, .catan-board-controls button, .catan-island-tools button';
-    const controls = [...play.querySelectorAll(selector)].filter((element) => {
+    const isVisible = (element) => {
       if (element.closest("[inert]")) return false;
       const style = getComputedStyle(element);
       return style.display !== "none" && style.visibility !== "hidden" && element.getBoundingClientRect().width;
-    }).map((element) => {
+    };
+    const selector = '.catan-nav button, .is-game-menu[data-state="active"] button, .is-game-menu[data-state="active"] summary, .catan-island-dock button, .catan-board-controls button, .catan-island-tools button, button[aria-label="Vollbild der Insel schließen"]';
+    const controls = [...play.querySelectorAll(selector)].filter(isVisible).map((element) => {
       const rect = visibleBox(element);
       const hit = rect && document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
       return { label:element.getAttribute("aria-label") ?? element.textContent, rect, covered:rect && !(element.contains(hit) || (element.disabled && hit?.contains(element))), height:box(element).height };
@@ -51,17 +53,42 @@ async function auditFrame(page) {
     const dock = play.querySelector(".catan-island-dock");
     const toolbar = play.querySelector(".catan-island-toolbar");
     const toolbarVisible = toolbar && getComputedStyle(toolbar).visibility !== "hidden";
-    const leftButtons = [...play.querySelectorAll(".catan-board-controls button")].map(box);
-    const rightButtons = [...play.querySelectorAll(".catan-island-tools button")].map(box);
+    const leftButtons = [...toolbar.querySelectorAll(".catan-board-controls button")].filter(isVisible).map(box);
+    const rightButtons = [...toolbar.querySelectorAll(".catan-island-tools button")].filter(isVisible).map(box);
     const actions = toolbar?.querySelector(".catan-screen-actions");
     const islandContext = play.querySelector(".catan-island-context:not(:empty)");
-    return { controls, overflow, width:innerWidth, height:innerHeight, nav:box(play.querySelector(".catan-nav")), hand:box(play.querySelector(".catan-hand-bar")), stage:box(play.querySelector(".catan-menu-stage")), panel:panel && box(panel), dock:dock && box(dock), canvas:box(play.querySelector(".catan-island-canvas")), world:box(play.querySelector(".catan-world")), viewport:box(play.querySelector(".catan-board-viewport")), toolbar:toolbarVisible && box(toolbar), leftButtons, rightButtons, actions:actions && actions.children.length && box(actions), islandContext:islandContext && box(islandContext) };
+    const exit = play.querySelector('button[aria-label="Vollbild der Insel schließen"]');
+    const fit = toolbar.querySelector(".catan-map-overview");
+    return {
+      controls, overflow, expanded, width:innerWidth, height:innerHeight,
+      nav:box(play.querySelector(".catan-nav")), hand:box(play.querySelector(".catan-hand-bar")), stage:box(play.querySelector(".catan-menu-stage")),
+      panel:panel && box(panel), dock:dock && box(dock), canvas:box(play.querySelector(".catan-island-canvas")),
+      world:box(play.querySelector(".catan-world")), sea:box(play.querySelector(".catan-world-sea")),
+      viewport:box(play.querySelector(".catan-board-viewport")), board:box(play.querySelector(".catan-board")),
+      toolbar:toolbarVisible && box(toolbar), leftButtons, rightButtons, actions:actions && actions.children.length && box(actions),
+      islandContext:islandContext && box(islandContext), exit:exit && isVisible(exit) && box(exit), fit:fit && isVisible(fit) && box(fit),
+    };
   });
-  const context = `${result.width}×${result.height}`;
+  const size = `${result.width}×${result.height}`;
+  const context = `${size} ${result.expanded ? "fullscreen" : "normal"}`;
   assert.equal(result.overflow.length, 0, `Horizontal overflow: ${context}: ${result.overflow.join(", ")}`);
   assert.ok(result.nav.top >= 0 && result.nav.bottom <= result.height + 1, `Navigation clipped: ${context}`);
+  const mapEdges = result.expanded ? { left:0, top:0, right:result.width, bottom:result.height } : result.world;
   for (const edge of ["left", "top", "right", "bottom"]) {
-    assert.ok(Math.abs(result.viewport[edge] - result.world[edge]) <= 1, `Map must reach the world ${edge} edge behind the HUD: ${context}`);
+    assert.ok(Math.abs(result.viewport[edge] - mapEdges[edge]) <= 1, `Map must reach the ${edge} edge behind the HUD: ${context}`);
+    assert.ok(Math.abs(result.sea[edge] - mapEdges[edge]) <= 1, `Sea must reach the ${edge} edge behind the HUD: ${context}`);
+  }
+  if (result.expanded) {
+    for (const edge of ["left", "top", "right"]) {
+      assert.ok(Math.abs(result.board[edge] - result.stage[edge]) <= 1, `Fullscreen fit must use the safe stage at its ${edge} edge: ${context}`);
+    }
+    assert.ok(result.board.bottom < result.stage.bottom && result.board.height >= 40, `Fullscreen fit must reserve space for the bottom controls: ${context}`);
+    assert.ok(result.exit && result.exit.top >= 0 && result.exit.bottom <= result.hand.top + 1, `Fullscreen exit must stay above the resources: ${context}`);
+    assert.ok(result.exit.left >= result.width / 2 && result.exit.right <= result.width + 1, `Fullscreen exit must fit on the right: ${context}`);
+    if (result.toolbar) {
+      assert.equal(result.leftButtons.length, 1, `Fullscreen toolbar has only the map reset on the left: ${context}`);
+      assert.ok(result.fit && result.fit.left >= result.toolbar.left && result.fit.right <= result.toolbar.left + result.toolbar.width / 2, `Fullscreen map reset must stay at the bottom left: ${context}`);
+    }
   }
   if (result.panel) {
     assert.ok(result.panel.top >= result.hand.bottom + 11, `Menu needs resource clearance: ${context}`);
@@ -101,7 +128,7 @@ async function auditFrame(page) {
     const height = Math.min(a.rect.bottom,b.rect.bottom) - Math.max(a.rect.top,b.rect.top);
     assert.ok(width <= 1 || height <= 1, `Controls overlap: ${context}: ${a.label} / ${b.label}`);
   }
-  return { size:context, controls:result.controls.length };
+  return { size, controls:result.controls.length };
 }
 
 export async function auditLayout(page, observe) {
@@ -119,7 +146,26 @@ export async function auditLayout(page, observe) {
   throw failure;
 }
 
-async function selectRobberField(page, field, observe) {
+async function zoomMap(page, { expanded, observe }) {
+  if (expanded) {
+    const point = await page.locator(".catan-board-viewport").evaluate((viewport) => {
+      const rect = viewport.getBoundingClientRect();
+      for (const fy of [.5,.4,.6,.3,.7]) for (const fx of [.5,.4,.6,.25,.75]) {
+        const x = rect.left + rect.width * fx; const y = rect.top + rect.height * fy;
+        if (viewport.contains(document.elementFromPoint(x,y))) return {x,y};
+      }
+      return null;
+    });
+    assert.ok(point, "An exposed fullscreen map point is needed for wheel zoom");
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.wheel(0, -160);
+  } else {
+    await page.getByRole("button", { name:"Insel vergrößern", exact:true }).click();
+  }
+  await observe?.();
+}
+
+async function selectRobberField(page, field, { expanded, observe }) {
   const border = field.locator(".catan-hex-border");
   for (let attempt = 0; attempt < 5; attempt++) {
     const point = await border.evaluate((polygon) => {
@@ -135,8 +181,7 @@ async function selectRobberField(page, field, observe) {
     if (point) { await page.mouse.click(point.x,point.y); await observe?.(); return; }
     // Enlarged context text can cover the fitted target. The shared toolbar
     // leaves a map gap where real zoom and pan gestures can expose it again.
-    await page.getByRole("button", { name:"Insel vergrößern", exact:true }).click();
-    await observe?.();
+    await zoomMap(page, { expanded, observe });
     const geometry = await border.evaluate((polygon) => {
       const rect = polygon.getBoundingClientRect();
       const toolbar = polygon.closest(".catan-play").querySelector(".catan-island-toolbar").getBoundingClientRect();
@@ -159,7 +204,7 @@ export async function checkRobber(page, { expanded, largeText, failureCases = fa
   const before = await page.locator(".catan-robber-layer").getAttribute("data-catan-robber");
   const sequence = await page.locator(".catan-play").getAttribute("data-catan-sequence");
   const field = page.getByRole("button", { name:/^Räuber auf Feld 5:/ });
-  await selectRobberField(page,field,observe);
+  await selectRobberField(page, field, { expanded, observe });
   await observe?.();
   assert.equal(await field.getAttribute("aria-pressed"), "true");
   assert.equal(await commit.isEnabled(), true);
@@ -278,7 +323,11 @@ async function checkMapUnderHud(page, { expanded, largeText, observe }) {
   if (expanded) await page.getByRole("button", { name:"Insel im Vollbild öffnen", exact:true }).click();
   await observe();
   await auditLayout(page, observe);
-  for (let step = 0; step < 5; step++) await page.getByRole("button", { name:"Insel vergrößern", exact:true }).click();
+  const board = page.locator(".catan-board");
+  const initial = await board.getAttribute("viewBox");
+  const sequence = await page.locator(".catan-play").getAttribute("data-catan-sequence");
+  for (let step = 0; step < 5; step++) await zoomMap(page, { expanded, observe });
+  assert.notEqual(await board.getAttribute("viewBox"), initial, "Zooming must change the board camera");
   const points = await page.locator(".catan-play").evaluate((play) => {
     const resources = play.querySelectorAll(".catan-hand-resource");
     const first = resources[0].getBoundingClientRect(); const second = resources[1].getBoundingClientRect();
@@ -288,16 +337,18 @@ async function checkMapUnderHud(page, { expanded, largeText, observe }) {
       { label:"action gap", x:(actions.left + actions.right) / 2, y:actions.top + 2, dy:-24 },
     ];
   });
-  const sequence = await page.locator(".catan-play").getAttribute("data-catan-sequence");
   for (const point of points) {
     assert.ok(await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x,y)?.closest(".catan-board-viewport")), point), `${point.label} must pass input to the map`);
-    const before = await page.locator(".catan-board").getAttribute("viewBox");
+    const before = await board.getAttribute("viewBox");
     await page.mouse.move(point.x, point.y); await page.mouse.down();
     await page.mouse.move(point.x + 24, point.y + point.dy, { steps:6 }); await page.mouse.up();
     await observe();
-    assert.notEqual(await page.locator(".catan-board").getAttribute("viewBox"), before, `Dragging in the ${point.label} must pan the map`);
+    assert.notEqual(await board.getAttribute("viewBox"), before, `Dragging in the ${point.label} must pan the map`);
     assert.equal(await page.locator(".catan-play").getAttribute("data-catan-sequence"), sequence, "Panning must not trigger a game action");
   }
+  await page.getByRole("button", { name:"Ganze Insel anzeigen und zentrieren", exact:true }).click();
+  await observe();
+  assert.equal(await board.getAttribute("viewBox"), initial, "Reset must restore the fitted island");
   assert.ok(await page.getByRole("button", { name:"Zug beenden", exact:true }).isEnabled(), "The action remains usable over the map");
 }
 

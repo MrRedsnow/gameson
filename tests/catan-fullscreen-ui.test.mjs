@@ -131,6 +131,18 @@ test("Vollbild hält Insel und Hand einmal montiert und zeigt fünf Navigationse
   }
 });
 
+test("Vollbild zeigt die beiden gewürfelten Flächen in ihrer Reihenfolge", () => {
+  const game = foundedGame();
+  const actor = game.players[game.currentPlayer].id;
+  for (const [dice, faces] of [[[1, 5], ["⚀", "⚄"]], [[2, 4], ["⚁", "⚃"]]]) {
+    game.dice = dice;
+    const html = ui(game, actor);
+    const roll = html.slice(html.indexOf('class="catan-status-roll"'), html.indexOf('class="catan-status-points"'));
+    assert.match(roll, new RegExp(`aria-label="Würfel: ${dice[0]} und ${dice[1]}, Summe 6"`));
+    assert.deepEqual([...roll.matchAll(/<span aria-hidden="true">([^<]+)<\/span>/g)].map(([, face]) => face), faces);
+  }
+});
+
 test("eine eigene Abgabe öffnet ausschließlich Karten mit Mengenwahl und Bestätigung über der Insel", () => {
   let game = foundedGame(); const actor = game.players[game.currentPlayer].id;
   game.players[game.currentPlayer].resources = { wood: 9, brick: 0, wool: 0, grain: 0, ore: 0 };

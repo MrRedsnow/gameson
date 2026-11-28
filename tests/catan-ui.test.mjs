@@ -175,14 +175,12 @@ test("Statusleiste bleibt in jeder Phase auch lokal, beschäftigt und offline re
 test("Ganze Insel bleibt als Reset auch beim Erkunden und während einer Spielaktion erreichbar", () => {
   const game = acceptedCatanGame(seats, 12, sequence([0]));
   const view = catanView(game, game.players[0].id);
-  for (const disabled of [false, true]) {
-    const html = render(CatanBoard, { game: view, mode: null, choices: [], selected: null, onSelect() {}, disabled });
+  for (const disabled of [false, true]) for (const fullscreen of [false, true]) {
+    const html = render(CatanBoard, { game: view, mode: null, choices: [], selected: null, onSelect() {}, disabled, fullscreen });
     const reset = html.match(/<button\b[^>]*aria-label="Ganze Insel anzeigen und zentrieren"[^>]*>[\s\S]*?<\/button>/);
     assert.ok(reset, "Der Reset zur zentrierten Inselübersicht fehlt.");
     assert.match(reset[0], /<svg/);
     assert.doesNotMatch(reset[0], /\bdisabled(?:=|[ >])/);
-    assert.match(html, /<button\b[^>]*aria-label="Insel vergrößern"/);
-    assert.match(html, /<button\b[^>]*aria-label="Insel verkleinern"/);
     assert.doesNotMatch(html, /Feld antippen zum Vergrößern|Felder ansehen|Vorheriges Landschaftsfeld|Nächstes Landschaftsfeld/);
   }
 });
@@ -204,13 +202,18 @@ test("Bauplätze bleiben konkrete Tastaturziele und eine Auswahl verändert den 
   assert.match(busy, /role="button"[^>]*tabindex="-1"[^>]*aria-label="Siedlung auf Kreuzung \d+ bauen"[^>]*aria-disabled="true"/);
 });
 
-test("normale und maximierte Karte behalten Bauziele und Kamerasteuerung ohne die zusätzliche Platzliste", () => {
+test("Vollbild ersetzt sichtbare Zoombuttons durch eine fokussierbare Karte und behält Bauziele und Reset bei", () => {
   const game = acceptedCatanGame(seats, 12, sequence([0])); const viewer = game.players[0].id;
   const choices = legalSettlements(game, viewer, true);
   const props = { game: catanView(game, viewer), mode: "settlement", choices, selected: choices[0], onSelect() {}, disabled: false };
-  const normal = render(CatanBoard, props); const expanded = render(CatanBoard, { ...props, expanded: true });
+  const normal = render(CatanBoard, props); const expanded = render(CatanBoard, { ...props, fullscreen: true });
   for (const html of [normal, expanded]) assert.doesNotMatch(html, /catan-board-selection|Vorheriger Bauplatz|Nächster Bauplatz/);
-  for (const label of ["Insel verkleinern", "Ganze Insel anzeigen und zentrieren", "Insel vergrößern"]) labelledButton(expanded, label);
+  for (const label of ["Insel verkleinern", "Insel vergrößern"]) labelledButton(normal, label);
+  assert.doesNotMatch(normal, /aria-keyshortcuts=/);
+  labelledButton(expanded, "Ganze Insel anzeigen und zentrieren");
+  assert.doesNotMatch(expanded, /aria-label="Insel ver(?:kleinern|größern)"/);
+  assert.match(expanded, /class="catan-board-viewport"[^>]*tabindex="0"[^>]*aria-keyshortcuts="Plus -"/);
+  assert.match(expanded, /den Tasten Plus und Minus zoomen/);
   assert.match(expanded, new RegExp(`aria-label="Siedlung auf Kreuzung ${choices[0] + 1} bauen"[^>]*aria-pressed="true"`));
   assert.equal((expanded.match(/aria-label="Siedlung auf Kreuzung/g) ?? []).length, choices.length);
 });

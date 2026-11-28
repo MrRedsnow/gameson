@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import {
   BoardCameraFrameScheduler, BoardGestureController, cameraMetrics, fitCamera, resizeCamera, zoomCamera,
   type BoardBounds, type BoardCameraFrame, type BoardGestureResult, type ScreenPoint, type ViewportSize,
@@ -8,9 +8,9 @@ import {
 
 const WHEEL_IDLE_MS = 160;
 
-type BoardCameraOptions = { onFrame?: (frame: BoardCameraFrame) => void };
+type BoardCameraOptions = { onFrame?: (frame: BoardCameraFrame) => void; coordinateRef?: RefObject<Element | null> };
 
-export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: viewportWidth, height: viewportHeight }: ViewportSize, { onFrame }: BoardCameraOptions = {}) {
+export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: viewportWidth, height: viewportHeight }: ViewportSize, { onFrame, coordinateRef }: BoardCameraOptions = {}) {
   const bounds = useMemo(() => ({ x, y, width, height }), [x, y, width, height]);
   const size = useMemo(() => ({ width: viewportWidth, height: viewportHeight }), [viewportWidth, viewportHeight]);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -20,7 +20,7 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
   const [interactionActive, setInteractionActive] = useState(false);
   const interaction = useRef(false);
   const wheelIdle = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const viewportRect = useRef<DOMRect | null>(null);
+  const coordinateRect = useRef<DOMRect | null>(null);
   const capturedPointers = useRef(new Set<number>());
   const frameContext = useRef({ bounds, size, onFrame });
   const scheduler = useRef<BoardCameraFrameScheduler | null>(null);
@@ -52,14 +52,14 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
 
   useLayoutEffect(() => {
     controller.current!.updateViewport(bounds, size);
-    viewportRect.current = null;
+    coordinateRect.current = null;
   }, [bounds, size]);
 
   useLayoutEffect(() => {
     frameContext.current = { bounds, size, onFrame };
     // An unrelated game update can move the viewport without resizing it.
     // Re-read its position on the next input, never on every movement event.
-    viewportRect.current = null;
+    coordinateRect.current = null;
     if (scheduler.current === null) scheduler.current = new BoardCameraFrameScheduler(() => {
       const current = frameContext.current;
       const camera = controller.current!.camera;
@@ -71,10 +71,12 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
   });
 
   const pointAt = useCallback((clientX: number, clientY: number, refresh = false): ScreenPoint => {
-    const rect = !refresh && viewportRect.current || viewportRef.current!.getBoundingClientRect();
-    viewportRect.current = rect;
+    // In fullscreen, gestures start on the whole viewport but anchor to the inset SVG camera frame.
+    const coordinates = coordinateRef?.current ?? viewportRef.current!;
+    const rect = (!refresh && coordinateRect.current) || coordinates.getBoundingClientRect();
+    coordinateRect.current = rect;
     return { x: (clientX - rect.left) * size.width / (rect.width || 1), y: (clientY - rect.top) * size.height / (rect.height || 1) };
-  }, [size.width, size.height]);
+  }, [coordinateRef, size.width, size.height]);
 
   const capture = useCallback((result: BoardGestureResult) => {
     const node = viewportRef.current;
@@ -114,7 +116,7 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
     const result = controller.current!.pointerUp(event.pointerId);
     releaseCapture(event.pointerId);
     publish(result, true);
-    viewportRect.current = null;
+    coordinateRect.current = null;
   }, [pointAt, publish, releaseCapture]);
 
   const cancel = useCallback((id: number) => {
@@ -136,7 +138,7 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
       if (wheelIdle.current !== null) clearTimeout(wheelIdle.current);
       wheelIdle.current = setTimeout(() => {
         wheelIdle.current = null;
-        viewportRect.current = null;
+        coordinateRect.current = null;
         publish({ camera: controller.current!.camera, capture: [], interactionActive: controller.current!.interactionActive }, true);
       }, WHEEL_IDLE_MS);
       publish(controller.current!.setCamera(next));
@@ -158,12 +160,12 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
     const blur = () => {
       if (wheelIdle.current !== null) clearTimeout(wheelIdle.current);
       wheelIdle.current = null;
-      viewportRect.current = null;
+      coordinateRect.current = null;
       const result = controller.current!.cancelAll();
       releaseCapture();
       publish(result, true);
     };
-    const invalidateRect = () => { viewportRect.current = null; };
+    const invalidateRect = () => { coordinateRect.current = null; };
     // Pending taps intentionally have no explicit capture, so also observe a
     // pointer that leaves the viewport before reaching the pan threshold.
     window.addEventListener("pointermove", outsideMove);
