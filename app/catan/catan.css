@@ -138,14 +138,14 @@
 .catan-dice-overlay { position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center; gap:clamp(18px,5vw,32px); background:transparent; pointer-events:none; user-select:none; overflow:hidden; color:#ffe7b1; font-family:Arial,Helvetica,sans-serif; font-size:clamp(5rem,18vw,8rem); font-weight:400; line-height:1; }
 .catan-dice-slot, .catan-dice-flight { display:block; }
 .catan-dice-flight { transform-origin:center; will-change:transform; filter:drop-shadow(0 14px 16px #0009); }
-.catan-die-face { position:relative; display:block; width:1em; height:1em; border:.055em solid currentColor; border-radius:.18em; }
+.catan-die-face { position:relative; display:block; width:1em; height:1em; border:.085em solid currentColor; border-radius:.18em; }
 .catan-die-face::before {
   --catan-die-corners:-.23em -.23em 0 currentColor,.23em -.23em 0 currentColor,-.23em .23em 0 currentColor,.23em .23em 0 currentColor;
   content:"";
   position:absolute;
   inset:50% auto auto 50%;
-  width:.115em;
-  height:.115em;
+  width:.17em;
+  height:.17em;
   border-radius:50%;
   transform:translate(-50%,-50%);
 }
@@ -767,8 +767,8 @@
 .catan-status-points>svg { width:15px; height:15px; flex:none; stroke-width:1.6; }
 .catan-theme .catan-play .catan-status-points[aria-expanded=true] { border-color:#e8c98791; background:#273c3e; }
 @media(hover:hover) { .catan-theme .catan-play .catan-status-points:hover { border-color:#e8c98791; background:#273c3e; } }
-.catan-status-roll>svg { width:26px; height:26px; stroke-width:1.45; }
-.catan-status-dice { display:flex; align-items:center; gap:3px; font-size:.875rem; font-weight:750; font-variant-numeric:tabular-nums; }
+.catan-status-roll>svg { width:26px; height:26px; }
+:is(.catan-status-roll,.catan-roll-button)>svg { stroke-width:2.35; }
 .catan-status .catan-dice { font-size:clamp(1.5rem,4.25vw,2rem); }
 .catan-status .catan-status-metric-label { color:#c1d5dc; font-size:.625rem; font-weight:500; line-height:1.15; text-align:center; }
 .catan-scoreboard {

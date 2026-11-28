@@ -193,8 +193,10 @@ test("zeigt die Person am Zug, Würfel und eigene Punkte in der Statusleiste", (
   game = applyCatanAction(game, active, { type: "roll" }, sequence([1, 3]));
   // Nach dem Wurf steht das Ergebnis in derselben Zeile – auch für alle, die nicht am Zug sind.
   const result = statusRow(ui(game, other));
-  assert.match(result, /class="catan-dice"[^>]*aria-label="Würfel: 2 und 4, Summe 6"/);
-  assert.match(result, /<span aria-hidden="true">6<\/span>/);
+  const roll = result.slice(result.indexOf('class="catan-status-roll"'), result.indexOf('class="catan-status-points"'));
+  assert.match(roll, /class="catan-dice"[^>]*aria-label="Würfel: 2 und 4, Summe 6"/);
+  assert.deepEqual([...roll.matchAll(/data-catan-die-face="(\d+)"/g)].map(([, face]) => Number(face)), [2, 4]);
+  assert.doesNotMatch(roll, />\s*\d+\s*</);
 });
 
 test("Statusleiste bietet in allen Phasen ausschließlich die Punktetafel als Statusaktion an", () => {
