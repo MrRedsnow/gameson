@@ -161,26 +161,21 @@ try {
       await reset(page, expanded);
       const board = page.locator(".catan-board");
       const originalCamera = await board.getAttribute("viewBox");
-      if (expanded) {
-        await expect(page.getByRole("button", { name: /^Insel ver(?:kleinern|größern)$/ })).toHaveCount(0);
-        const map = page.getByRole("group", { name: "Catan-Kartensteuerung", exact: true });
-        await expect(map).toHaveAccessibleDescription(/den Tasten Plus und Minus zoomen/);
-        await map.press("Shift+Equal");
-        await expect(map).toBeFocused();
-        await expect(board).toHaveAttribute("data-zoom", "1.35");
-        await map.press("Minus");
-        await expect(board).toHaveAttribute("viewBox", originalCamera);
-        const preservesModifiedKey = await map.evaluate((element) => element.dispatchEvent(new KeyboardEvent("keydown", {
-          key: "+", ctrlKey: true, bubbles: true, cancelable: true,
-        })));
-        assert.equal(preservesModifiedKey, true, "The camera must leave browser zoom shortcuts alone");
-        const overview = page.getByRole("button", { name: "Ganze Insel anzeigen und zentrieren", exact: true });
-        await overview.press("Shift+Equal");
-        await expect(board).toHaveAttribute("viewBox", originalCamera);
-      } else {
-        await expect(page.getByRole("button", { name: "Insel vergrößern", exact: true })).toBeVisible();
-        await expect(page.getByRole("button", { name: "Insel verkleinern", exact: true })).toBeVisible();
-      }
+      await expect(page.getByRole("button", { name: /^Insel ver(?:kleinern|größern)$/ })).toHaveCount(0);
+      const map = page.getByRole("group", { name: "Catan-Kartensteuerung", exact: true });
+      await expect(map).toHaveAccessibleDescription(/den Tasten Plus und Minus zoomen/);
+      await map.press("Shift+Equal");
+      await expect(map).toBeFocused();
+      await expect(board).toHaveAttribute("data-zoom", "1.35");
+      await map.press("Minus");
+      await expect(board).toHaveAttribute("viewBox", originalCamera);
+      const preservesModifiedKey = await map.evaluate((element) => element.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "+", ctrlKey: true, bubbles: true, cancelable: true,
+      })));
+      assert.equal(preservesModifiedKey, true, "The camera must leave browser zoom shortcuts alone");
+      const overview = page.getByRole("button", { name: "Ganze Insel anzeigen und zentrieren", exact: true });
+      await overview.press("Shift+Equal");
+      await expect(board).toHaveAttribute("viewBox", originalCamera);
       for (const [name, kind, touch] of [["Anna", "Siedlung", false], ["BenjaminAlexanderWagner", "Siedlung", true], ["Clara", "Stadt", false]]) {
         await clickBuilding(page, owner(page, name, kind), touch);
         await layout(page);

@@ -246,8 +246,9 @@ try {
         await assertFullscreenChrome(page, width, height);
       } else {
         await visibleInViewport(page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }), width, height);
-        await expect(page.getByRole("button", { name: "Insel vergrößern", exact: true })).toBeVisible();
-        await expect(page.getByRole("button", { name: "Insel verkleinern", exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Insel vergrößern", exact: true })).toBeHidden();
+        await expect(page.getByRole("button", { name: "Insel verkleinern", exact: true })).toBeHidden();
+        await visibleInViewport(page.getByRole("button", { name: "Ganze Insel anzeigen und zentrieren", exact: true }), width, height);
         await expect(page.locator(".catan-status-roll").getByText("6", { exact: true })).toBeVisible();
       }
       await assertSlidingHighlight(page, "no-preference");
@@ -609,10 +610,12 @@ try {
   await expect(build.getByRole("button", { name: "Auswählen", exact: true })).toBeDisabled();
   await scenario(page, "rich");
   const board = page.locator(".catan-board");
-  await page.getByRole("button", { name: "Insel vergrößern", exact: true }).click();
-  const beforePan = await board.getAttribute("viewBox");
+  const beforeZoom = await board.getAttribute("data-zoom");
   const viewport = await page.locator(".catan-board-viewport").boundingBox();
   await page.mouse.move(viewport.x + viewport.width * .6, viewport.y + viewport.height * .45);
+  await page.mouse.wheel(0, -150);
+  await expect(board).not.toHaveAttribute("data-zoom", beforeZoom);
+  const beforePan = await board.getAttribute("viewBox");
   await page.mouse.down();
   await page.mouse.move(viewport.x + viewport.width * .7, viewport.y + viewport.height * .55, { steps: 8 });
   await page.mouse.up();

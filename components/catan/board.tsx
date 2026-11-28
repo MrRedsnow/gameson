@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { Anchor, LocateFixed, Minus, Plus } from "lucide-react";
+import { Anchor, LocateFixed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PLAYER_COLORS, RESOURCE_INFO, type CatanAction, type CatanView, type Hex, type Resource } from "@/lib/catan";
-import { MAX_BOARD_ZOOM, MIN_BOARD_ZOOM, type BoardCamera } from "@/lib/catan-camera";
+import type { BoardCamera } from "@/lib/catan-camera";
 import { pointInPolygon, type AmbientPoint } from "@/lib/catan-geometry";
 import { coastlinePath } from "@/lib/catan-coastline";
 import { seaParallax } from "@/lib/catan-parallax";
@@ -217,32 +217,24 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const seaSurface = <CatanSeaBackground ref={seaRef} width={seaViewport.width} height={seaViewport.height} size={sea.size} x={sea.x} y={sea.y} active={islandVisible && seaViewport.measured} interacting={interactionActive} ambientEnabled={ambientEnabled} waterEnabled={waterEnabled} />;
   // Only the controls move into the shared toolbar; the camera and map stay mounted.
   const controls = <div className="catan-board-controls">
-    {!fullscreen && <div className="catan-board-zoom" role="group" aria-label="Kartenzoom">
-      <Button type="button" variant="outline" size="icon" aria-label="Insel vergrößern" title="Vergrößern" disabled={camera.zoom >= MAX_BOARD_ZOOM} onClick={() => zoomBy(BOARD_ZOOM_STEP)}><Plus /></Button>
-      <Button type="button" variant="outline" size="icon" aria-label="Insel verkleinern" title="Verkleinern" disabled={camera.zoom <= MIN_BOARD_ZOOM} onClick={() => zoomBy(1 / BOARD_ZOOM_STEP)}><Minus /></Button>
-    </div>}
     <Button type="button" variant="outline" size="icon" className="catan-map-overview" aria-label="Ganze Insel anzeigen und zentrieren" title="Ganze Insel zentrieren" onClick={() => { reset(); setInspect(null); }}><LocateFixed /></Button>
   </div>;
   return <section className="catan-board-panel" aria-label="Catan-Spielbrett">
-    <span className="sr-only" id={navigationHintId}>
-      {fullscreen ? "Insel verschieben. Mit zwei Fingern, dem Mausrad oder den Tasten Plus und Minus zoomen." : "Insel verschieben und mit zwei Fingern zoomen."}
-    </span>
-    <div className="catan-board-map"><div
+    <span className="sr-only" id={navigationHintId}>Insel verschieben. Mit zwei Fingern, dem Mausrad oder den Tasten Plus und Minus zoomen.</span>
+    {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex -- The map viewport groups selectable targets and handles keyboard zoom. */}
+    <div className="catan-board-map"><div className="catan-board-viewport" role="group" tabIndex={0}
       ref={viewportRef}
-      className="catan-board-viewport"
-      role={fullscreen ? "group" : "presentation"}
-      tabIndex={fullscreen ? 0 : undefined}
-      aria-label={fullscreen ? "Catan-Kartensteuerung" : undefined}
-      aria-describedby={fullscreen ? navigationHintId : undefined}
-      aria-keyshortcuts={fullscreen ? "Plus -" : undefined}
-      onKeyDown={fullscreen ? handleViewportKey : undefined}
+      aria-label="Catan-Kartensteuerung"
+      aria-describedby={navigationHintId}
+      aria-keyshortcuts="Plus -"
+      onKeyDown={handleViewportKey}
       style={seaStyle}
       data-interacting={interactionActive}
       {...viewportProps}
       onClick={() => setInspect(null)}
     >
       {seaTarget ? createPortal(seaSurface, seaTarget) : seaTarget === undefined ? seaSurface : null}
-      <svg ref={svgRef} className="catan-board" viewBox={viewBox} style={{ "--catan-camera-scale": scale } as CSSProperties} role="group" aria-label="Insel mit Landschaften, Häfen, Straßen und Siedlungen" aria-describedby={fullscreen ? undefined : navigationHintId} data-zoom={camera.zoom} data-catan-ambient-active={ambientEnabled && islandVisible && !interactionActive && !effectsBusy} data-catan-atmosphere-active={ambientEnabled && islandVisible} data-catan-water-enabled={waterEnabled}>
+      <svg ref={svgRef} className="catan-board" viewBox={viewBox} style={{ "--catan-camera-scale": scale } as CSSProperties} role="group" aria-label="Insel mit Landschaften, Häfen, Straßen und Siedlungen" data-zoom={camera.zoom} data-catan-ambient-active={ambientEnabled && islandVisible && !interactionActive && !effectsBusy} data-catan-atmosphere-active={ambientEnabled && islandVisible} data-catan-water-enabled={waterEnabled}>
         <title>Catan – Spielbrett</title>
         <defs>
           <LandscapeDefinitions id={artId} cleanPasture={pastureReady} />

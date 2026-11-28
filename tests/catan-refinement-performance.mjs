@@ -77,13 +77,19 @@ async function sample(page, scenario) {
   });
   const began = Date.now();
   if (scenario === "pan-zoom") {
+    const board = page.locator(".catan-board");
     for (let round = 0; round < 5; round++) {
-      await page.getByRole("button", { name: "Insel vergrößern", exact: true }).click();
       const viewport = await page.locator(".catan-board-viewport").boundingBox();
       const x = viewport.x + viewport.width * .45, y = viewport.y + viewport.height * .4;
-      await page.mouse.move(x, y); await page.mouse.down();
+      await page.mouse.move(x, y);
+      const beforeZoomIn = await board.getAttribute("data-zoom");
+      await page.mouse.wheel(0, -150);
+      await expect(board).not.toHaveAttribute("data-zoom", beforeZoomIn);
+      await page.mouse.down();
       await page.mouse.move(x + viewport.width * .12, y + viewport.height * .08, { steps: 16 }); await page.mouse.up();
-      await page.getByRole("button", { name: "Insel verkleinern", exact: true }).click();
+      const beforeZoomOut = await board.getAttribute("data-zoom");
+      await page.mouse.wheel(0, 150);
+      await expect(board).not.toHaveAttribute("data-zoom", beforeZoomOut);
     }
   } else if (scenario === "menu") {
     for (let round = 0; round < 5; round++) {

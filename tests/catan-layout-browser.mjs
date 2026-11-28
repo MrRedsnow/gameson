@@ -120,10 +120,7 @@ async function auditFrame(page, fittedBoard) {
       assert.ok(Math.abs(result.board[edge] - result.stage[edge]) <= 1, `Fullscreen fit must use the safe stage at its ${edge} edge: ${context}`);
     }
     assert.ok(result.board.bottom < result.stage.bottom && result.board.height >= 40, `Fullscreen fit must reserve space for the bottom controls: ${context}`);
-    if (result.toolbar) {
-      assert.equal(result.leftButtons.length, 1, `Fullscreen toolbar has only the map reset on the left: ${context}`);
-      assert.ok(result.fit && result.fit.left >= result.toolbar.left && result.fit.right <= result.toolbar.left + result.toolbar.width / 2, `Fullscreen map reset must stay at the bottom left: ${context}`);
-    }
+    if (result.toolbar) assert.ok(result.fit && result.fit.left >= result.toolbar.left && result.fit.right <= result.toolbar.left + result.toolbar.width / 2, `Fullscreen map reset must stay at the bottom left: ${context}`);
   }
   if (compact && fittedBoard) {
     const stageEdges = sideRails ? ["top", "bottom"] : ["left", "top", "right"];
@@ -152,9 +149,9 @@ async function auditFrame(page, fittedBoard) {
     const baseline = result.toolbar.bottom - 8;
     assert.ok(result.toolbar.top >= result.hand.bottom, `Toolbar overlaps resources: ${context}`);
     assert.ok(result.toolbar.bottom <= result.nav.top + 1, `Toolbar overlaps navigation: ${context}`);
+    assert.ok(result.leftButtons.length === 1 && result.fit, `The map reset must be the only visible map control: ${context}`);
     if (compact) {
       const { actions, leftButtons, rightButtons, toolbar } = result;
-      assert.equal(leftButtons.length, 3, `Mobile zoom in, zoom out and reset must stay visible: ${context}`);
       assert.equal(rightButtons.length, 1, `Mobile sound control must stay visible: ${context}`);
       const row = [...leftButtons, ...rightButtons];
       for (const [index, button] of row.entries()) {
@@ -220,26 +217,23 @@ export async function auditLayout(page, observe, { fittedBoard = false } = {}) {
   throw failure;
 }
 
-async function zoomMap(page, { expanded, observe }) {
-  if (expanded) {
-    const point = await page.locator(".catan-board-viewport").evaluate((viewport) => {
-      const rect = viewport.getBoundingClientRect();
-      for (const fy of [.5,.4,.6,.3,.7]) for (const fx of [.5,.4,.6,.25,.75]) {
-        const x = rect.left + rect.width * fx; const y = rect.top + rect.height * fy;
-        if (viewport.contains(document.elementFromPoint(x,y))) return {x,y};
-      }
-      return null;
-    });
-    assert.ok(point, "An exposed fullscreen map point is needed for wheel zoom");
-    await page.mouse.move(point.x, point.y);
-    await page.mouse.wheel(0, -160);
-  } else {
-    await page.getByRole("button", { name:"Insel vergrößern", exact:true }).click();
-  }
+async function zoomMap(page, observe) {
+  const point = await page.locator(".catan-board").evaluate((board) => {
+    const viewport = board.closest(".catan-board-viewport");
+    const rect = board.getBoundingClientRect();
+    for (const fy of [.5,.4,.6,.3,.7,.2,.8]) for (const fx of [.5,.4,.6,.25,.75,.1,.9]) {
+      const x = rect.left + rect.width * fx; const y = rect.top + rect.height * fy;
+      if (viewport.contains(document.elementFromPoint(x,y))) return {x,y};
+    }
+    return null;
+  });
+  assert.ok(point, "An exposed map point is needed for wheel zoom");
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.wheel(0, -160);
   await observe?.();
 }
 
-async function selectRobberField(page, field, { expanded, observe }) {
+async function selectRobberField(page, field, observe) {
   const border = field.locator(".catan-hex-border");
   for (let attempt = 0; attempt < 5; attempt++) {
     const point = await border.evaluate((polygon) => {
@@ -255,7 +249,7 @@ async function selectRobberField(page, field, { expanded, observe }) {
     if (point) { await page.mouse.click(point.x,point.y); await observe?.(); return; }
     // Enlarged context text can cover the fitted target. The shared toolbar
     // leaves a map gap where real zoom and pan gestures can expose it again.
-    await zoomMap(page, { expanded, observe });
+    await zoomMap(page, observe);
     const geometry = await border.evaluate((polygon) => {
       const rect = polygon.getBoundingClientRect();
       const toolbar = polygon.closest(".catan-play").querySelector(".catan-island-toolbar").getBoundingClientRect();
@@ -278,7 +272,7 @@ export async function checkRobber(page, { expanded, largeText, failureCases = fa
   const before = await page.locator(".catan-robber-layer").getAttribute("data-catan-robber");
   const sequence = await page.locator(".catan-play").getAttribute("data-catan-sequence");
   const field = page.getByRole("button", { name:/^Räuber auf Feld 5:/ });
-  await selectRobberField(page, field, { expanded, observe });
+  await selectRobberField(page, field, observe);
   await observe?.();
   assert.equal(await field.getAttribute("aria-pressed"), "true");
   assert.equal(await commit.isEnabled(), true);
@@ -401,7 +395,7 @@ async function checkMapUnderHud(page, { expanded, largeText, observe }) {
   assert.equal(await board.getAttribute("data-zoom"), "1", "The overview starts at the fitted zoom level");
   const initial = await board.getAttribute("viewBox");
   const sequence = await page.locator(".catan-play").getAttribute("data-catan-sequence");
-  for (let step = 0; step < 5; step++) await zoomMap(page, { expanded, observe });
+  for (let step = 0; step < 5; step++) await zoomMap(page, observe);
   assert.notEqual(await board.getAttribute("viewBox"), initial, "Zooming must change the board camera");
   const points = await page.locator(".catan-play").evaluate((play) => {
     const resources = play.querySelectorAll(".catan-hand-resource");

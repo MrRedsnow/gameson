@@ -116,13 +116,17 @@ try {
   }
 
   const page = await preparePage(390,844);
-  await page.getByRole("button", {name:"Insel vergrößern",exact:true}).click(); await observe(page);
-  const fixedHand = await page.locator(".catan-hand-bar").boundingBox();
+  const board = page.locator(".catan-board");
+  const beforeZoom = await board.getAttribute("data-zoom");
   const viewport = await page.locator(".catan-board-viewport").boundingBox();
-  const beforePan = await page.locator(".catan-board").getAttribute("viewBox");
-  await page.mouse.move(viewport.x + viewport.width * .5, viewport.y + viewport.height * .4); await page.mouse.down();
+  await page.mouse.move(viewport.x + viewport.width * .5, viewport.y + viewport.height * .4);
+  await page.mouse.wheel(0, -150);
+  await expect(board).not.toHaveAttribute("data-zoom", beforeZoom);
+  const fixedHand = await page.locator(".catan-hand-bar").boundingBox();
+  const beforePan = await board.getAttribute("viewBox");
+  await page.mouse.down();
   await page.mouse.move(viewport.x + viewport.width * .7, viewport.y + viewport.height * .55, {steps:8}); await page.mouse.up(); await observe(page);
-  assert.notEqual(await page.locator(".catan-board").getAttribute("viewBox"), beforePan, "Map can still be panned");
+  assert.notEqual(await board.getAttribute("viewBox"), beforePan, "Map can still be panned");
   assert.deepEqual(await page.locator(".catan-hand-bar").boundingBox(), fixedHand, "Resources remain fixed during map gestures");
   await rememberWorld(page);
   const camera = {viewBox:await page.locator(".catan-board").getAttribute("viewBox"),zoom:await page.locator(".catan-board").getAttribute("data-zoom")};

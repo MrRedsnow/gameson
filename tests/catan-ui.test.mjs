@@ -240,20 +240,20 @@ test("Bauplätze bleiben konkrete Tastaturziele und eine Auswahl verändert den 
   assert.match(busy, /role="button"[^>]*tabindex="-1"[^>]*aria-label="Siedlung auf Kreuzung \d+ bauen"[^>]*aria-disabled="true"/);
 });
 
-test("Vollbild ersetzt sichtbare Zoombuttons durch eine fokussierbare Karte und behält Bauziele und Reset bei", () => {
+test("In beiden Ansichten bleibt die Karte ohne Zoombuttons per Tastatur bedienbar", () => {
   const game = acceptedCatanGame(seats, 12, sequence([0])); const viewer = game.players[0].id;
   const choices = legalSettlements(game, viewer, true);
   const props = { game: catanView(game, viewer), mode: "settlement", choices, selected: choices[0], onSelect() {}, disabled: false };
-  const normal = render(CatanBoard, props); const expanded = render(CatanBoard, { ...props, fullscreen: true });
-  for (const html of [normal, expanded]) assert.doesNotMatch(html, /catan-board-selection|Vorheriger Bauplatz|Nächster Bauplatz/);
-  for (const label of ["Insel verkleinern", "Insel vergrößern"]) labelledButton(normal, label);
-  assert.doesNotMatch(normal, /aria-keyshortcuts=/);
-  labelledButton(expanded, "Ganze Insel anzeigen und zentrieren");
-  assert.doesNotMatch(expanded, /aria-label="Insel ver(?:kleinern|größern)"/);
-  assert.match(expanded, /class="catan-board-viewport"[^>]*tabindex="0"[^>]*aria-keyshortcuts="Plus -"/);
-  assert.match(expanded, /den Tasten Plus und Minus zoomen/);
-  assert.match(expanded, new RegExp(`aria-label="Siedlung auf Kreuzung ${choices[0] + 1} bauen"[^>]*aria-pressed="true"`));
-  assert.equal((expanded.match(/aria-label="Siedlung auf Kreuzung/g) ?? []).length, choices.length);
+  for (const fullscreen of [false, true]) {
+    const html = render(CatanBoard, { ...props, fullscreen });
+    assert.doesNotMatch(html, /catan-board-selection|Vorheriger Bauplatz|Nächster Bauplatz/);
+    assert.doesNotMatch(html, /aria-label="Insel ver(?:kleinern|größern)"/);
+    labelledButton(html, "Ganze Insel anzeigen und zentrieren");
+    assert.match(html, /class="catan-board-viewport"[^>]*tabindex="0"[^>]*aria-keyshortcuts="Plus -"/);
+    assert.match(html, /den Tasten Plus und Minus zoomen/);
+    assert.match(html, new RegExp(`aria-label="Siedlung auf Kreuzung ${choices[0] + 1} bauen"[^>]*aria-pressed="true"`));
+    assert.equal((html.match(/aria-label="Siedlung auf Kreuzung/g) ?? []).length, choices.length);
+  }
 });
 
 test("der gemalte Räuber bleibt auf allen 19 Feldern über Gebäuden und Baueffekten sichtbar", () => {
