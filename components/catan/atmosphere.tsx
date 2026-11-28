@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import {
-  ATMOSPHERE_CLOUD_OPACITY, atmosphereCloudFrame, atmosphereFogFrame, atmosphereSurfOpacity,
-  type AtmosphereSpec,
+  ATMOSPHERE_CLOUD_OPACITY, atmosphereCloudFrame, atmosphereFogFrame, atmosphereSurfFrame,
+  type AtmosphereSpec, type SurfSpec,
 } from "@/lib/catan-atmosphere";
 import type { AmbientGame } from "@/lib/catan-ambient";
 
@@ -11,6 +11,21 @@ function CloudCrop({ artId, variant, shadow = false }: { artId: string; variant:
   return <svg x={-50} y={-20} width={100} height={40} viewBox={`${variant * 100} ${shadow ? 130 : 30} 100 40`} preserveAspectRatio="none" overflow="hidden">
     <use href={`#${artId}-cloud-atlas`} transform={`translate(${offset[0]} ${offset[1]})`} />
   </svg>;
+}
+
+function ShoreWave({ surf }: { surf: SurfSpec }) {
+  const { shore, tangent, outward } = surf;
+  return <g data-atmosphere-kind="surf" data-catan-surf-edge={surf.edgeId} transform={`matrix(${tangent.x} ${tangent.y} ${outward.x} ${outward.y} ${shore.x} ${shore.y})`}>
+    <g data-atmosphere-id={surf.id} className="catan-atmosphere-surf-crest" opacity={0}>
+      <path fill="#428c8a" fillOpacity=".68" d="M-19 4C-10 .8 -6 -1.8 0 -.8C7 -1.7 13 1.8 20 4C13 4.5 8 7 1 6.7C-7 7.5 -13 5.5 -19 4Z" />
+      <path className="catan-atmosphere-surf-line" d="M-19 4C-10 .8 -6 -1.8 0 -.8C7 -1.7 13 1.8 20 4" vectorEffect="non-scaling-stroke" />
+      <path className="catan-atmosphere-surf-line is-secondary" d="M-13 5.5Q-6 8 0 6.5M4 6.7Q9 6.9 15 4.5" vectorEffect="non-scaling-stroke" />
+    </g>
+    <g data-atmosphere-id={`${surf.id}-foam`} className="catan-atmosphere-surf-foam" opacity={0}>
+      <path fill="#e3ede0" d="M-19 2.8Q-15 .8 -12 1.3Q-9 -.9 -6 .7Q-3 -1.8 1 .2Q5 -1 7 1.1Q12 .1 18 2.5Q14 3.9 9 3Q6 4.8 2 3.3Q-2 5.4 -7 3.2Q-11 4.6 -15 2.9Z" />
+      <path className="catan-atmosphere-surf-line is-secondary" d="M-16 4.7l2 .5M-10 5.8q3 1 5 .5M-.8 6.8l2 .3M5 5.7q2 1 4.5 0M13 5l2 -.5" vectorEffect="non-scaling-stroke" />
+    </g>
+  </g>;
 }
 
 /** Geometry clips are static; all softness is painted into the small atlas. */
@@ -44,10 +59,7 @@ export function AtmosphereLayer({ spec, artId, cloudsReady, sky = false, waterEn
       </g>)}
     </g>}
     <g clipPath={`url(#${artId}-harbor-sea-clip)`}>
-      {waterEnabled && spec.surf.map((surf) => <g key={surf.id} data-atmosphere-kind="surf" data-atmosphere-id={surf.id} opacity={0}>
-        <line className="catan-atmosphere-surf-line" x1={surf.from.x} y1={surf.from.y} x2={surf.to.x} y2={surf.to.y} vectorEffect="non-scaling-stroke" />
-        <line className="catan-atmosphere-surf-line is-secondary" x1={surf.from.x + surf.outward.x * 3} y1={surf.from.y + surf.outward.y * 3} x2={surf.to.x + surf.outward.x * 3} y2={surf.to.y + surf.outward.y * 3} vectorEffect="non-scaling-stroke" />
-      </g>)}
+      {waterEnabled && spec.surf.map((surf) => <ShoreWave key={surf.id} surf={surf} />)}
     </g>
   </g>;
 }
@@ -79,9 +91,11 @@ export function paintAtmosphere(nodes: ReturnType<typeof atmosphereNodes>, spec:
   }
   if (!waterEnabled) return;
   for (const surf of spec.surf) {
-    const node = nodes.get(surf.id);
-    const progress = (elapsed / surf.duration + surf.phase) % 1;
-    node?.setAttribute("opacity", String(atmosphereSurfOpacity(surf, elapsed)));
-    node?.setAttribute("transform", `translate(${-surf.outward.x * progress * 2} ${-surf.outward.y * progress * 2})`);
+    const frame = atmosphereSurfFrame(surf, elapsed);
+    const crest = nodes.get(surf.id); const foam = nodes.get(`${surf.id}-foam`);
+    if (frame.crestOpacity > 0 || crest?.getAttribute("opacity") !== "0") crest?.setAttribute("opacity", String(frame.crestOpacity));
+    if (frame.crestOpacity > 0) crest?.setAttribute("transform", `translate(0 ${frame.crestOffset})`);
+    if (frame.foamOpacity > 0 || foam?.getAttribute("opacity") !== "0") foam?.setAttribute("opacity", String(frame.foamOpacity));
+    if (frame.foamOpacity > 0) foam?.setAttribute("transform", `translate(0 ${frame.foamOffset}) scale(${frame.foamScale} 1)`);
   }
 }

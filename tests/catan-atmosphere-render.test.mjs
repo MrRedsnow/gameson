@@ -15,8 +15,8 @@ const { paintAtmosphere, createAtmosphere, createBoard, CatanAmbientIsland, ambi
 const React = require("react"); const { renderToStaticMarkup } = require("react-dom/server");
 const spec = createAtmosphere(createBoard(() => 0), { x: -420, y: -370, width: 840, height: 740 }, "render");
 function nodes() {
-  return new Map([...spec.clouds.flatMap((cloud) => [cloud.id, `${cloud.id}-shadow`]), ...spec.surf.map((surf) => surf.id), spec.fog.id].map((id) => {
-    const attributes = new Map(); return [id, { attributes, setAttribute: (name, value) => attributes.set(name, value) }];
+  return new Map([...spec.clouds.flatMap((cloud) => [cloud.id, `${cloud.id}-shadow`]), ...spec.surf.flatMap((surf) => [surf.id, `${surf.id}-foam`]), spec.fog.id].map((id) => {
+    const attributes = new Map(); return [id, { attributes, getAttribute: (name) => attributes.get(name), setAttribute: (name, value) => attributes.set(name, value) }];
   }));
 }
 const point = (node) => node.attributes.get("transform").match(/-?[\d.]+/g).map(Number);
@@ -58,7 +58,7 @@ test("disabled water removes shoreline wave nodes and their paint work while ret
   assert.ok(spec.surf.length > 0);
   const layer = nodes();
   paintAtmosphere(layer, spec, 1000, 1, false, true, false, () => false, { visible: false }, false);
-  assert.ok(spec.surf.every((surf) => layer.get(surf.id).attributes.size === 0), "No shoreline wave transform or opacity writes remain.");
+  assert.ok(spec.surf.every(({ id }) => [id, `${id}-foam`].every((part) => layer.get(part).attributes.size === 0)), "No shoreline wave transform or opacity writes remain.");
   assert.ok(spec.clouds.every((cloud) => layer.get(cloud.id).attributes.has("transform")), "Cloud movement remains independently enabled.");
   t.mock.method(React, "useState", (initial) => [Array.isArray(initial) ? [] : { clouds: true, sailboat: false, pirate_ship: false }, () => {}]);
   const props = { game: { id: "static-water", board: createBoard(() => 0), robberHex: -1 }, artId: "static-water", viewBox: "-420 -370 840 740", active: true, interacting: false, enabled: true };
@@ -67,6 +67,30 @@ test("disabled water removes shoreline wave nodes and their paint work while ret
   assert.doesNotMatch(still, /data-atmosphere-kind="surf"/);
   assert.match(still, /data-atmosphere-kind="cloud"/);
   assert.match(moving, /data-atmosphere-kind="surf"/);
+});
+
+test("surf paints its traveling crest and local foam independently inside the sea clip", (t) => {
+  const surf = { ...spec.surf[0], phase: 0 };
+  const layer = nodes(); const crest = layer.get(surf.id); const foam = layer.get(`${surf.id}-foam`);
+  const paint = (time) => paintAtmosphere(layer, { ...spec, surf: [surf] }, time, 1, false, false, false, () => false, { visible: false });
+  paint(1000);
+  assert.ok(Number(crest.attributes.get("opacity")) > 0);
+  assert.ok(point(crest)[1] > 10);
+  assert.equal(foam.attributes.get("opacity"), "0");
+  paint(2900);
+  assert.ok(Number(foam.attributes.get("opacity")) > Number(crest.attributes.get("opacity")));
+  assert.equal(point(crest)[1], 0);
+  paint(5000);
+  assert.equal(crest.attributes.get("opacity"), "0");
+  assert.equal(foam.attributes.get("opacity"), "0");
+
+  t.mock.method(React, "useState", (initial) => [initial, () => {}]);
+  const html = renderToStaticMarkup(React.createElement("svg", null, React.createElement(CatanAmbientIsland, {
+    game: { id: "surf", board: createBoard(() => 0), robberHex: -1 }, artId: "surf", viewBox: "-420 -370 840 740", active: true, interacting: false, enabled: true,
+  })));
+  assert.match(html, /<g clip-path="url\(#surf-harbor-sea-clip\)"><g data-atmosphere-kind="surf"/);
+  assert.match(html, /class="catan-atmosphere-surf-crest" opacity="0"/);
+  assert.match(html, /class="catan-atmosphere-surf-foam" opacity="0"/);
 });
 
 test("rendered boat wakes begin at the painted stern in all twelve views and their full curves stay inside the validated envelope", (t) => {

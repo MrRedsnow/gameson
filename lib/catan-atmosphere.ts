@@ -1,12 +1,12 @@
 import type { Board } from "./catan";
-import { ambientHarborExclusions, ambientPathPoint, ambientRandom, ambientSeaRectangle, segmentDistance, type AmbientBounds, type AmbientPoint } from "./catan-ambient";
+import { ambientHarborExclusions, ambientPathPoint, ambientRandom, ambientSeaRectangle, type AmbientBounds, type AmbientPoint } from "./catan-ambient";
 
 export type CloudSpec = {
   id: string; variant: 0 | 1; duration: number; phase: number;
   path: readonly [AmbientPoint, AmbientPoint]; width: number;
 };
 export type SurfSpec = {
-  id: string; edgeId: number; from: AmbientPoint; to: AmbientPoint; outward: AmbientPoint;
+  id: string; edgeId: number; shore: AmbientPoint; tangent: AmbientPoint; outward: AmbientPoint;
   phase: number; duration: number;
 };
 export type FogSpec = {
@@ -15,6 +15,9 @@ export type FogSpec = {
 };
 export type AtmosphereSpec = { clouds: readonly [CloudSpec, CloudSpec]; surf: SurfSpec[]; fog: FogSpec | null };
 export const ATMOSPHERE_CLOUD_OPACITY = .46;
+const SURF_TRAVEL = 26;
+const SURF_APPROACH_MS = 2700;
+const SURF_FOAM_MS = 1500;
 
 /** A suspended decoration keeps its place; inactive time never enters its clock. */
 export class AtmosphereClock {
@@ -43,7 +46,6 @@ export function preloadAtmosphereArtwork(onReady: (asset: "clouds" | "sailboat" 
   return () => { disposed = true; images.forEach((image) => { image.onload = null; image.onerror = null; }); };
 }
 
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const cycle = (elapsed: number, duration: number, phase: number) => ((Math.max(0, elapsed) / duration + phase) % 1 + 1) % 1;
 const smooth = (value: number) => { const t = Math.max(0, Math.min(1, value)); return t * t * (3 - 2 * t); };
 const fade = (progress: number, fraction = .12) => smooth(Math.min(progress / fraction, (1 - progress) / fraction));
@@ -68,18 +70,24 @@ export function createAtmosphere(board: Board, bounds: AmbientBounds, seed: stri
     let outward = { x: (b.y - a.y) / length, y: -(b.x - a.x) / length };
     const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; const land = board.hexes[edge.hexes[0]];
     if (outward.x * (middle.x - land.x) + outward.y * (middle.y - land.y) < 0) outward = { x: -outward.x, y: -outward.y };
-    return { edge, a, b, middle, outward, tangent: { x: (b.x - a.x) / length, y: (b.y - a.y) / length } };
+    return { edge, middle, outward, tangent: { x: (b.x - a.x) / length, y: (b.y - a.y) / length } };
   });
-  const surfCandidates = coast.flatMap(({ edge, a, b, outward }) => {
-    if (board.harbors.some((harbor) => harbor.edge === edge.id)) return [];
-    // The short stroke stays seaward, including its round ends and two-unit surge.
-    const from = { x: lerp(a.x, b.x, .2) + outward.x * 5, y: lerp(a.y, b.y, .2) + outward.y * 5 };
-    const to = { x: lerp(a.x, b.x, .8) + outward.x * 5, y: lerp(a.y, b.y, .8) + outward.y * 5 };
-    if (harbors.some((harbor) => segmentDistance(harbor.point, from, to) < harbor.radius + 5)) return [];
-    return [{ id: `atmosphere-surf-${edge.id}`, edgeId: edge.id, from, to, outward, phase: random(), duration: 8000 + random() * 4000 }];
-  });
+  const surfCandidates = coast.filter(({ edge, middle, tangent, outward }) => harbors.every(({ edgeId, point, radius }) => {
+    if (edgeId === edge.id) return false;
+    const x = point.x - middle.x; const y = point.y - middle.y;
+    const along = x * tangent.x + y * tangent.y;
+    const offshore = x * outward.x + y * outward.y;
+    // Measure clearance to the full swept rectangle of crest and spreading foam.
+    return Math.hypot(Math.max(0, Math.abs(along) - 25), Math.max(0, -2 - offshore, offshore - SURF_TRAVEL - 8)) >= radius;
+  }));
   const surf: SurfSpec[] = [];
-  while (surf.length < 2 && surfCandidates.length) surf.push(surfCandidates.splice(Math.floor(random() * surfCandidates.length), 1)[0]);
+  const surfRandom = ambientRandom(`${seed}:surf`);
+  while (surf.length < 2 && surfCandidates.length) {
+    const { edge, middle, tangent, outward } = surfCandidates.splice(Math.floor(surfRandom() * surfCandidates.length), 1)[0];
+    const duration = 14_000 + surfRandom() * 5000;
+    const delay = (surf.length === 0 ? 1400 : 7500) + surfRandom() * 1500;
+    surf.push({ id: `atmosphere-surf-${edge.id}`, edgeId: edge.id, shore: middle, tangent, outward, duration, phase: 1 - delay / duration });
+  }
 
   const fogCandidates: Omit<FogSpec, "id" | "duration" | "visibleDuration" | "phase">[] = [];
   for (const { middle, outward, tangent } of coast) {
@@ -110,8 +118,18 @@ export function atmosphereCloudFrame(spec: CloudSpec, elapsed: number, scale: nu
   return { point: ambientPathPoint(spec.path, progress, "polyline"), width: screenWidth / density, opacity: ATMOSPHERE_CLOUD_OPACITY * fade(progress) };
 }
 
-export function atmosphereSurfOpacity(spec: SurfSpec, elapsed: number) {
-  return .08 + .32 * Math.sin(Math.PI * cycle(elapsed, spec.duration, spec.phase)) ** 4;
+export function atmosphereSurfFrame(spec: SurfSpec, elapsed: number) {
+  const time = cycle(elapsed, spec.duration, spec.phase) * spec.duration;
+  const approach = Math.min(1, time / SURF_APPROACH_MS);
+  const breaking = Math.max(0, (time - SURF_APPROACH_MS) / SURF_FOAM_MS);
+  const spread = smooth(breaking);
+  return {
+    crestOffset: SURF_TRAVEL * (1 - approach),
+    crestOpacity: .84 * smooth(approach / .32) * (1 - smooth(breaking / .21)),
+    foamOffset: 5 * spread,
+    foamScale: 1 + .22 * spread,
+    foamOpacity: .9 * smooth(breaking / .12) * (1 - smooth((breaking - .12) / .88)),
+  };
 }
 
 /** The same slow position remains bounded while a quiet interval hides the fog. */

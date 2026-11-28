@@ -13,7 +13,7 @@ await build({ stdin: { contents: 'export * from "./lib/catan-atmosphere"; export
 after(() => rm(output, { force: true }));
 const require = createRequire(import.meta.url);
 const {
-  AtmosphereClock, createAtmosphere, atmosphereCloudFrame, atmosphereSurfOpacity, atmosphereFogFrame, preloadAtmosphereArtwork, ATMOSPHERE_CLOUD_OPACITY,
+  AtmosphereClock, createAtmosphere, atmosphereCloudFrame, atmosphereSurfFrame, atmosphereFogFrame, preloadAtmosphereArtwork, ATMOSPHERE_CLOUD_OPACITY,
   createBoard, ambientRandom, ambientPathPoint, ambientBounds, ambientSeaRectangle, ambientHarborExclusions, segmentDistance, pointInPolygon,
   ambientSailboatPosition, ambientSailboatRectangle, validSailboatPath, ambientSailboatHeading, ambientShipWakeAnchor, createAmbientScene, ambientSceneValid,
   ambientPirateShipPosition, validPirateShipPath, AMBIENT_PIRATE_SHIP_SIZE, AMBIENT_PIRATE_SHIP_WAKE,
@@ -96,22 +96,50 @@ test("the mobile cloud passes through the fitted centre viewport and is visible 
   }
 });
 
-test("surf strokes are bounded coastal segments beyond harbor exclusion envelopes", () => {
-  const game = makeGame(); const scene = createAtmosphere(game.board, bounds, "surf");
-  assert.equal(scene.surf.length, 2);
-  for (const surf of scene.surf) {
-    assert.equal(game.board.edges[surf.edgeId].hexes.length, 1);
-    assert.equal(game.board.harbors.some((harbor) => harbor.edge === surf.edgeId), false);
-    assert.ok(surf.duration >= 8000 && surf.duration <= 12_000);
-    assert.ok(Math.abs(Math.hypot(surf.outward.x, surf.outward.y) - 1) < 1e-8);
-    assert.ok(ambientHarborExclusions(game.board).every((harbor) => segmentDistance(harbor.point, surf.from, surf.to) >= harbor.radius + 5));
-    for (let step = 0; step <= 20; step++) {
-      const point = ambientPathPoint([surf.from, surf.to], step / 20, "polyline");
-      assert.ok(game.board.hexes.every((hex) => !pointInPolygon(point, hex.vertices.map((id) => game.board.vertices[id]))));
-      const opacity = atmosphereSurfOpacity(surf, step * 1000);
-      assert.ok(opacity >= .08 && opacity <= .4);
+test("waves approach exposed shores across all map sizes with room clear of harbors", () => {
+  for (const tier of ["3-4", "5-6", "7-8"]) {
+    const board = createBoard(() => 0, tier);
+    const scene = createAtmosphere(board, fittedBoardBounds(board), "surf");
+    assert.equal(new Set(scene.surf.map((surf) => surf.edgeId)).size, 2);
+    const harbors = ambientHarborExclusions(board);
+    const land = board.hexes.map((hex) => hex.vertices.map((id) => board.vertices[id]));
+    for (const surf of scene.surf) {
+      const edge = board.edges[surf.edgeId]; const { shore, tangent, outward } = surf;
+      assert.equal(edge.hexes.length, 1);
+      assert.ok(segmentDistance(shore, board.vertices[edge.a], board.vertices[edge.b]) < 1e-8);
+      assert.ok(harbors.every((harbor) => harbor.edgeId !== edge.id));
+      for (const across of [-24, -12, 0, 12, 24]) for (const offset of [1, 8, 16, 24, 32]) {
+        const point = { x: shore.x + tangent.x * across + outward.x * offset, y: shore.y + tangent.y * across + outward.y * offset };
+        if (across === 0) assert.ok(land.every((polygon) => !pointInPolygon(point, polygon)));
+        assert.ok(harbors.every(({ point: harbor, radius }) => Math.hypot(harbor.x - point.x, harbor.y - point.y) >= radius));
+      }
     }
   }
+});
+
+test("a crest reaches the shore before spawning foam, which spreads and fades before the next wave", () => {
+  const [first, second] = createAtmosphere(makeGame().board, bounds, "surf").surf;
+  assert.equal(atmosphereSurfFrame(first, 0).crestOpacity, 0);
+  assert.ok(atmosphereSurfFrame(first, 4000).crestOpacity > 0);
+  assert.equal(atmosphereSurfFrame(second, 4000).crestOpacity, 0, "The two coasts have staggered arrivals.");
+  const wave = { ...first, phase: 0 };
+  const sample = (elapsed) => atmosphereSurfFrame(wave, elapsed);
+  const approach = sample(1000);
+  assert.ok(approach.crestOffset > 10 && approach.crestOpacity > .5);
+  for (let elapsed = 0; elapsed < 2700; elapsed += 30) assert.equal(sample(elapsed).foamOpacity, 0);
+  assert.ok(sample(2000).crestOffset < approach.crestOffset);
+  const impact = sample(2700);
+  assert.ok(impact.crestOffset < 1e-8 && impact.crestOpacity > .5);
+  const foam = sample(2900);
+  assert.ok(foam.foamOpacity > foam.crestOpacity && foam.foamOffset < 1);
+  const spread = sample(3650);
+  assert.ok(spread.foamOffset > foam.foamOffset && spread.foamScale > foam.foamScale);
+  assert.ok(spread.foamOpacity < foam.foamOpacity);
+  for (let elapsed = 4300; elapsed <= wave.duration; elapsed += 100) {
+    assert.equal(sample(elapsed).crestOpacity, 0);
+    assert.equal(sample(elapsed).foamOpacity, 0);
+  }
+  assert.ok(Math.abs(sample(wave.duration + 1000).crestOffset - approach.crestOffset) < 1e-8);
 });
 
 test("fog stays wholly in safe sea through its full motion and has a quiet interval", () => {
