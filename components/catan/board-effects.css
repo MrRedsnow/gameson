@@ -7,11 +7,13 @@
   fill-opacity:.22;
   stroke:#fff0a6;
 }
-/* Two translucent strokes make the halo visible without a filtered SVG layer. */
+/* Translucent strokes overlap to fade out from the bright outline. */
 .catan-roll-halo { fill:none; }
-.catan-roll-halo.is-outer { stroke:#ffa541; stroke-opacity:.23; }
-.catan-roll-halo.is-inner { stroke:#ffca61; stroke-opacity:.5; }
+.catan-roll-halo.is-outer { stroke:#ffa541; stroke-opacity:.10; }
+.catan-roll-halo.is-middle { stroke:#ffb652; stroke-opacity:.19; }
+.catan-roll-halo.is-inner { stroke:#ffca61; stroke-opacity:.32; }
 .catan-roll-halo.is-outer>.is-blocked { stroke:#d97662; }
+.catan-roll-halo.is-middle>.is-blocked { stroke:#e58a74; }
 .catan-roll-halo.is-inner>.is-blocked { stroke:#f29b87; }
 .catan-roll-field.is-blocked { fill:#bc7364; fill-opacity:.16; stroke:#f3b8a2; stroke-dasharray:5 4; }
 .catan-roll-blocked { fill:#fff0cb; stroke:#342b2a; stroke-width:2.5; paint-order:stroke; font:700 10px Georgia,serif; }

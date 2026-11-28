@@ -82,23 +82,23 @@ test("production outlines and halos pulse after the dice dock and mark the histo
   env.frameAt(0); env.frameAt(2400); assert.equal(env.rollLayer.children.length, 0);
   env.document.documentElement.classList.remove("catan-dice-rolling"); env.frameAt(2410);
   const [highlight] = env.rollLayer.children;
-  const [outerHalo, innerHalo, outlines, label] = highlight.children;
+  const [outerHalo, middleHalo, innerHalo, outlines, label] = highlight.children;
   const fields = outlines.children;
   assert.equal(env.layer.children.length, 0);
   assert.ok(label);
   assert.equal(label.textContent, "Blockiert");
   assert.ok(fields.length && fields.every((node) => node.getAttribute("pointer-events") === "none"));
-  for (const halo of [outerHalo, innerHalo]) {
+  for (const halo of [outerHalo, middleHalo, innerHalo]) {
     assert.deepEqual(halo.children.map((edge) => edge.getAttribute("points")), fields.map((field) => field.getAttribute("points")));
     assert.equal(halo.children.filter((edge) => edge.getAttribute("class") === "is-blocked").length, 1);
   }
   assert.equal(env.numbers[hex.id].classes.has("is-roll-hit"), true);
-  const strokeWidths = () => [outlines, innerHalo, outerHalo].map((node) => Number(node.getAttribute("stroke-width")));
+  const strokeWidths = () => [outlines, innerHalo, middleHalo, outerHalo].map((node) => Number(node.getAttribute("stroke-width")));
   const initialWidths = strokeWidths();
   env.frameAt(2560);
   const peakWidths = strokeWidths();
   assert.ok(peakWidths.every((width, index) => width > initialWidths[index]));
-  assert.ok(peakWidths[0] < peakWidths[1] && peakWidths[1] < peakWidths[2]);
+  assert.deepEqual(peakWidths, [4.5, 12.5, 21.5, 31.5]);
   assert.equal(label.getAttribute("stroke-width"), null);
   env.frameAt(3200);
   assert.ok(strokeWidths().every((width, index) => width < peakWidths[index]));
@@ -112,9 +112,9 @@ test("reduced motion shows a static outline and halo", (t) => {
   env.playback.update(rolled(before, hex.id));
   env.frameAt(0);
   const [highlight] = env.rollLayer.children;
-  const widths = () => highlight.children.slice(0, 3).map((layer) => Number(layer.getAttribute("stroke-width")));
+  const widths = () => highlight.children.slice(0, 4).map((layer) => Number(layer.getAttribute("stroke-width")));
   const staticWidths = widths();
-  assert.ok(staticWidths[0] > staticWidths[1] && staticWidths[1] > staticWidths[2] && staticWidths[2] > 4.5);
+  assert.deepEqual(staticWidths, [31.5, 21.5, 12.5, 4.5]);
   env.frameAt(225); assert.deepEqual(widths(), staticWidths);
   env.frameAt(449); assert.deepEqual(widths(), staticWidths);
   env.frameAt(450); assert.equal(env.rollLayer.children.length, 0);
