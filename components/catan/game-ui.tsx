@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRightLeft, BookOpen, Castle, Check, ChevronRight, Dices, Flag, Hammer, Map as MapIcon, Maximize2, Minimize2, Route, Shield, Users, Volume2, VolumeX, WalletCards, WifiOff, type LucideIcon } from "lucide-react";
+import { ArrowRightLeft, BookOpen, Castle, Check, Dices, Flag, Hammer, Map as MapIcon, Maximize2, Minimize2, Route, Shield, Users, Volume2, VolumeX, WalletCards, WifiOff, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CatanBoard, ResourceIcon, boardAction, type BoardMode } from "./board";
 import { CatanDice } from "./dice";
@@ -114,7 +114,7 @@ function BuildChoices({ game, busy, selected, onBuild }: { game: CatanView; busy
           <small>{BUILDING_DESCRIPTIONS[kind]}</small>
           {reason && !restriction && reason !== missing && <small className="is-unavailable">{reason}</small>}
           {kind === "development" && <small>{game.deckCount} im Stapel</small>}
-        </span>{selected === kind ? <Check aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+        </span>{selected === kind && <Check aria-hidden="true" />}
       </button>;
     })}</div>
   </>;

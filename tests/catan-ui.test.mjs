@@ -459,6 +459,7 @@ test("das Baumenü erklärt allgemeine Einschränkungen einmal und behält jede 
   const build = menu(html, "bauen");
   assert.equal((build.match(/Würfle zuerst\./g) ?? []).length, 1);
   assert.equal((build.match(/class="catan-build-choice\b/g) ?? []).length, 4);
+  assert.doesNotMatch(build, /lucide-chevron-right/);
   assert.equal((build.match(/aria-disabled="true"/g) ?? []).length, 4);
   assert.equal((build.match(/aria-pressed="false"/g) ?? []).length, 4);
   assert.match(build, /<h2>Bauen<\/h2>/);
