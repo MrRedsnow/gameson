@@ -4,8 +4,11 @@ import { useLayoutEffect, useRef } from "react";
 import { Map as MapIcon, Shield, Trophy } from "lucide-react";
 import { DEVELOPMENT_INFO, PLAYER_COLORS, type CatanView } from "@/lib/catan";
 import { CatanPresentationCursor, type CatanAwardPresentation, type CatanCardPresentation } from "@/lib/catan-presentation";
+import { DEVELOPMENT_ICONS } from "./development-icons";
 
 export const CATAN_EVENT_NOTICE_MS = 1800;
+const CARD_FOLD_MS = 340;
+const CARD_FLIGHT_MS = 520;
 type Notice = { kind: "card"; event: CatanCardPresentation } | { kind: "award"; event: CatanAwardPresentation };
 
 /** Presentation stays inside the private view, including all queued cards and timers. */
@@ -19,7 +22,7 @@ export class CatanEventNoticePlayback {
   private disposed = false;
   private motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  constructor(private node: HTMLElement, initial: CatanView, baseline = 0) {
+  constructor(private node: HTMLElement, initial: CatanView, baseline = 0, private cardsTarget?: () => Element | null) {
     this.game = initial; this.baseline = baseline;
     this.cursor = new CatanPresentationCursor(initial, baseline);
     document.addEventListener("visibilitychange", this.onVisibility);
@@ -61,6 +64,7 @@ export class CatanEventNoticePlayback {
     if (notice.kind === "card") {
       const card = DEVELOPMENT_INFO[notice.event.type];
       const playable = this.game.me?.development.find((item) => item.id === notice.event.cardId)?.boughtOnTurn !== this.game.turn;
+      this.node.setAttribute("data-development-card", notice.event.type);
       text("[data-event-eyebrow]", "Neue Entwicklungskarte");
       text("[data-event-title]", card.label);
       text("[data-event-description]", card.description);
@@ -77,16 +81,48 @@ export class CatanEventNoticePlayback {
     this.node.classList.remove("is-entering");
     void this.node.offsetWidth;
     this.node.classList.add("is-entering");
-    this.timer = window.setTimeout(() => { this.timer = 0; this.node.hidden = true; this.next(); }, CATAN_EVENT_NOTICE_MS);
+    this.timer = window.setTimeout(notice.kind === "card" ? this.foldCard : this.finish, CATAN_EVENT_NOTICE_MS);
+  };
+
+  private foldCard = () => {
+    if (this.motion.matches || !this.cardsTarget?.()) { this.finish(); return; }
+    this.node.style.setProperty("--catan-card-fold-duration", `${CARD_FOLD_MS}ms`);
+    this.node.classList.add("is-stowing");
+    this.timer = window.setTimeout(this.flyCard, CARD_FOLD_MS);
+  };
+
+  private flyCard = () => {
+    const origin = this.node.querySelector(".catan-event-icon")?.getBoundingClientRect();
+    const target = this.cardsTarget?.()?.getBoundingClientRect();
+    if (!origin || !target?.width || !target.height) { this.finish(); return; }
+    this.node.style.setProperty("--catan-card-flight-x", `${target.left + target.width / 2 - origin.left - origin.width / 2}px`);
+    this.node.style.setProperty("--catan-card-flight-y", `${target.top + target.height / 2 - origin.top - origin.height / 2}px`);
+    this.node.style.setProperty("--catan-card-flight-duration", `${CARD_FLIGHT_MS}ms`);
+    this.node.classList.add("is-flying");
+    this.timer = window.setTimeout(this.finish, CARD_FLIGHT_MS);
+  };
+
+  private finish = () => {
+    this.timer = 0;
+    this.node.hidden = true;
+    this.node.removeAttribute("data-development-card");
+    this.next();
   };
 
   private clear() {
     clearTimeout(this.timer); cancelAnimationFrame(this.frame); this.timer = 0; this.frame = 0; this.queue = [];
     this.node.hidden = true; this.node.removeAttribute("data-catan-event");
+    this.node.removeAttribute("data-development-card");
     this.node.querySelectorAll("[data-event-copy]").forEach((child) => { child.textContent = ""; });
   }
   private onVisibility = () => { if (document.hidden) this.clear(); };
-  private onMotion = () => { this.node.setAttribute("data-motion", this.motion.matches ? "still" : "full"); };
+  private onMotion = () => {
+    this.node.setAttribute("data-motion", this.motion.matches ? "still" : "full");
+    if (this.motion.matches && !this.node.hidden && this.node.classList.contains("is-stowing")) {
+      clearTimeout(this.timer);
+      this.finish();
+    }
+  };
   dispose() {
     if (this.disposed) return;
     this.disposed = true; this.clear();
@@ -100,16 +136,30 @@ export function CatanEventNotice({ game, animationBaseline = 0 }: { game: CatanV
   const playback = useRef<CatanEventNoticePlayback | null>(null);
   useLayoutEffect(() => {
     if (!node.current) return;
-    if (!playback.current) playback.current = new CatanEventNoticePlayback(node.current, game, animationBaseline);
-    else playback.current.update(game, animationBaseline);
+    if (playback.current) playback.current.update(game, animationBaseline);
+    else {
+      const play = node.current.closest(".catan-play");
+      playback.current = new CatanEventNoticePlayback(node.current, game, animationBaseline, () => play?.querySelector('[data-catan-menu-trigger="karten"] .catan-nav-icon > svg') ?? null);
+    }
   }, [game, animationBaseline]);
   useLayoutEffect(() => () => { playback.current?.dispose(); playback.current = null; }, []);
   return <div ref={node} className="catan-event-notice" hidden role="status" aria-live="polite" aria-atomic="true">
     <div className="catan-event-card-inner">
       <div className="catan-event-card-back" aria-hidden="true"><Shield /></div>
       <div className="catan-event-card-front">
-        <span className="catan-event-icon" aria-hidden="true"><Shield className="catan-event-shield" /><MapIcon className="catan-event-road" /><Trophy className="catan-event-trophy" /></span>
-        <div className="catan-event-copy"><small data-event-eyebrow data-event-copy /><strong data-event-title data-event-copy /><span data-event-description data-event-copy /><small data-event-footnote data-event-copy /></div>
+        <div className="catan-event-heading">
+          <small data-event-eyebrow data-event-copy />
+          <strong data-event-title data-event-copy />
+        </div>
+        <span className="catan-event-icon" aria-hidden="true">
+          <MapIcon className="catan-event-road" />
+          <Trophy className="catan-event-trophy" />
+          {Object.entries(DEVELOPMENT_ICONS).map(([type, Icon]) => <Icon key={type} data-development-type={type} />)}
+        </span>
+        <div className="catan-event-details">
+          <span data-event-description data-event-copy />
+          <small data-event-footnote data-event-copy />
+        </div>
       </div>
     </div>
   </div>;

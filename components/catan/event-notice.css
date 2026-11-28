@@ -1,26 +1,68 @@
 .catan-event-notice { position:fixed; bottom:calc(82px + var(--catan-nav-bottom)); left:50%; z-index:85; width:min(360px,calc(100vw - 24px)); transform:translateX(-50%); perspective:800px; pointer-events:none; user-select:none; }
 .catan-event-notice[hidden] { display:none; }
 .catan-event-card-inner { position:relative; transform-style:preserve-3d; }
-.catan-event-card-front,.catan-event-card-back { border:1px solid var(--catan-event-player,#d6c39e); border-radius:13px; background:linear-gradient(135deg,#29413ded,#142d32f5); box-shadow:0 8px 24px #0006; backface-visibility:hidden; }
-.catan-event-card-front { display:flex; align-items:center; gap:12px; padding:14px; border-left-width:4px; }
+.catan-event-card-front,.catan-event-card-back { backface-visibility:hidden; }
+.catan-event-notice.is-award .catan-event-card-front,.catan-event-card-back,.catan-event-notice.is-card .catan-event-card-front::before { border:1px solid var(--catan-event-player,#d6c39e); border-radius:13px; box-shadow:0 8px 24px #0006; }
+.catan-event-card-front { display:grid; color:#e8e8d8; font:14px/1.35 Arial,Helvetica,sans-serif; overflow-wrap:anywhere; }
 .catan-event-card-back { position:absolute; inset:0; display:grid; place-items:center; transform:rotateY(180deg); background:repeating-linear-gradient(45deg,#253d39,#253d39 8px,#2b433e 8px,#2b433e 16px); }
 .catan-event-card-back>svg { width:46px; height:46px; color:#f1d895; }
-.catan-event-icon { display:grid; place-items:center; flex:0 0 35px; width:35px; height:42px; color:var(--catan-event-player,#e8d6aa); }
-.catan-event-icon>svg { width:30px; height:30px; }
-.catan-event-road,.catan-event-trophy { display:none; }
-.catan-event-notice.is-longestRoad .catan-event-shield { display:none; }
-.catan-event-notice.is-longestRoad .catan-event-road { display:block; }
-.catan-event-notice.is-largestArmy .catan-event-shield { display:none; }
-.catan-event-notice.is-largestArmy .catan-event-trophy { display:block; }
-.catan-event-copy { display:grid; gap:5px; min-width:0; color:#e8e8d8; font:14px/1.35 Arial,Helvetica,sans-serif; overflow-wrap:anywhere; }
-.catan-event-copy>strong { color:#fae5b4; font-size:17px; }
-.catan-event-copy>small { color:#becfc5; font-size:11px; }
-.catan-event-copy>small:first-child { letter-spacing:.07em; text-transform:uppercase; }
-.catan-event-notice.is-card.is-entering .catan-event-card-inner { animation:catan-development-reveal 450ms ease-out both; }
-.catan-event-notice.is-award.is-entering .catan-event-card-inner { animation:catan-award-arrival 250ms ease-out both; }
+.catan-event-heading,.catan-event-details { display:grid; gap:5px; min-width:0; }
+.catan-event-heading>strong { color:#fae5b4; font-size:17px; }
+.catan-event-card-front small { color:#becfc5; font-size:11px; }
+.catan-event-heading>small { letter-spacing:.07em; text-transform:uppercase; }
+.catan-event-icon { display:grid; place-items:center; }
+.catan-event-icon>svg { display:none; }
+.catan-event-notice.is-longestRoad .catan-event-road,
+.catan-event-notice.is-largestArmy .catan-event-trophy,
+.catan-event-notice[data-development-card=knight] [data-development-type=knight],
+.catan-event-notice[data-development-card=road_building] [data-development-type=road_building],
+.catan-event-notice[data-development-card=plenty] [data-development-type=plenty],
+.catan-event-notice[data-development-card=monopoly] [data-development-type=monopoly],
+.catan-event-notice[data-development-card=victory] [data-development-type=victory] { display:block; }
+
+.catan-event-notice.is-award .catan-event-card-front { grid-template-columns:35px minmax(0,1fr); gap:5px 12px; padding:14px; border-left-width:4px; background:linear-gradient(135deg,#29413ded,#142d32f5); }
+.catan-event-notice.is-award :is(.catan-event-heading,.catan-event-details) { grid-column:2; }
+.catan-event-notice.is-award .catan-event-icon { grid-area:1 / 1 / 3 / 2; align-self:center; height:42px; color:var(--catan-event-player,#e8d6aa); }
+.catan-event-notice.is-award .catan-event-icon>svg { width:30px; height:30px; }
+.catan-play.is-board-expanded>.catan-event-notice.is-award { position:absolute; bottom:132px; z-index:5; }
+
+.catan-event-notice.is-card { top:50%; bottom:auto; z-index:125; width:min(290px,calc(100vw - 24px)); transform:translate(-50%,-50%); }
+.catan-event-notice.is-card .catan-event-card-front { position:relative; isolation:isolate; grid-template-rows:1fr 48px 1fr; gap:10px; padding:16px 18px; text-align:center; }
+.catan-event-notice.is-card .catan-event-card-front::before { content:""; position:absolute; inset:0; z-index:-1; border-color:#daaf66; background:radial-gradient(ellipse at center,#284e51,#0b2732 80%); }
+.catan-event-notice.is-card .catan-event-heading { align-content:end; }
+.catan-event-notice.is-card .catan-event-heading>strong { font-size:1.375rem; }
+.catan-event-notice.is-card .catan-event-details { align-content:start; }
+.catan-event-notice.is-card .catan-event-icon { color:#ffe1a0; filter:drop-shadow(0 2px 5px #000a); }
+.catan-event-notice.is-card .catan-event-icon>svg { width:42px; height:42px; }
+
+@media (max-width:420px) {
+  .catan-event-notice.is-award .catan-event-card-front { padding:11px; column-gap:8px; font-size:12px; }
+  .catan-event-notice.is-award .catan-event-heading>strong { font-size:15px; }
+}
+
+@media (prefers-reduced-motion:no-preference) {
+  .catan-event-notice.is-card.is-entering .catan-event-card-inner { animation:catan-development-reveal 400ms ease-out both; }
+  .catan-event-notice.is-award.is-entering .catan-event-card-inner { animation:catan-award-arrival 250ms ease-out both; }
+  .catan-event-notice.is-stowing .catan-event-card-front::before { animation:catan-development-fold var(--catan-card-fold-duration) cubic-bezier(.4,0,.2,1) both; }
+  .catan-event-notice.is-stowing :is(.catan-event-heading,.catan-event-details) { animation:catan-development-copy-out var(--catan-card-fold-duration) ease-out both; }
+  .catan-event-notice.is-stowing .catan-event-icon { animation:catan-development-icon-size var(--catan-card-fold-duration) ease-out both; }
+  .catan-event-notice.is-flying { animation:catan-development-flight var(--catan-card-flight-duration) cubic-bezier(.42,.05,.6,1) both; }
+}
+
 @keyframes catan-development-reveal { from { transform:rotateY(180deg); } to { transform:rotateY(0); } }
 @keyframes catan-award-arrival { from { transform:translateY(8px); opacity:0; } to { transform:translateY(0); opacity:1; } }
-.catan-event-notice[data-motion=still] .catan-event-card-inner { animation:none !important; }
-.catan-play.is-board-expanded>.catan-event-notice { position:absolute; bottom:132px; z-index:5; }
-@media(max-width:420px) { .catan-event-card-front { padding:11px; gap:8px; } .catan-event-copy { font-size:12px; } .catan-event-copy>strong { font-size:15px; } }
-@media(prefers-reduced-motion:reduce) { .catan-event-notice .catan-event-card-inner { animation:none !important; } }
+@keyframes catan-development-fold {
+  0% { transform:scale(1); opacity:1; }
+  60% { opacity:1; }
+  100% { transform:scale(.1,.05); opacity:0; }
+}
+@keyframes catan-development-copy-out {
+  0% { opacity:1; }
+  45%,100% { opacity:0; }
+}
+@keyframes catan-development-icon-size { from { transform:scale(1); } to { transform:scale(.65); } }
+@keyframes catan-development-flight {
+  0% { transform:translate(-50%,-50%); }
+  86% { opacity:1; }
+  100% { transform:translate(calc(-50% + var(--catan-card-flight-x)),calc(-50% + var(--catan-card-flight-y))); opacity:0; }
+}
