@@ -609,7 +609,7 @@
 /* The map fills the shared world behind the resource hand and action dock. */
 .catan-theme, .catan-theme *, .catan-theme *::before, .catan-theme *::after { box-sizing:border-box; }
 .catan-shell-play { min-height:0; }
-.catan-play { position:relative; display:flex; flex-direction:column; min-height:0; gap:8px; padding:0; }
+.catan-play { --catan-nav-bottom:calc(12px + env(safe-area-inset-bottom)); position:relative; display:flex; flex-direction:column; min-height:0; gap:8px; padding:0; }
 .catan-play>.catan-hand-bar, .catan-play>.catan-nav { flex:0 0 auto; }
 /* Only the shared world owns the glass material; status and navigation keep their existing palette. */
 .catan-world {
@@ -766,7 +766,18 @@
 .catan-play .catan-hand-resource>svg { width:24px; height:24px; }
 .catan-play .catan-hand-resource b { font-size:1.25rem; }
 .catan-play .catan-hand-strip small { font-size:.6875rem; }
-.catan-play>.catan-nav { position:relative; z-index:120; display:block; width:min(560px,100%); margin:0 auto; border:1px solid #3e697b66; border-radius:12px 12px 0 0; background:#0b2939; padding-bottom:env(safe-area-inset-bottom); }
+.catan-play>.catan-nav {
+  position:relative;
+  z-index:120;
+  display:block;
+  width:min(560px,calc(100% - 24px));
+  margin:0 auto var(--catan-nav-bottom);
+  padding:2px 0;
+  border:1px solid #3e697b66;
+  border-radius:16px;
+  background:#0b2939;
+  box-shadow:0 6px 20px #0005;
+}
 .catan-nav-list { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); width:100%; height:auto; padding:0 4px; }
 .catan-theme .catan-nav-tab { min-width:0; min-height:62px; gap:4px; padding:8px 2px; border:0; border-radius:8px; background:transparent; color:#c7dae3; font-size:.6875rem; font-weight:600; }
 .catan-nav-icon { width:34px; height:26px; }
@@ -983,7 +994,6 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
 .catan-play.is-board-expanded .catan-hand-resource>svg { flex:0 0 18px; width:18px; height:18px; }
 .catan-play.is-board-expanded .catan-hand-resource b { font-size:.9375rem; }
 .catan-play.is-board-expanded>.catan-nav { background:var(--catan-hud-glass); }
-.catan-play.is-board-expanded .catan-nav-list { padding-inline:0; }
 .catan-play.is-board-expanded>.catan-nav .catan-nav-tab { min-height:44px; padding-inline:1px; }
 .catan-play.is-board-expanded .catan-nav-label { hyphens:auto; }
 .catan-play.is-board-expanded .catan-island-toolbar>.catan-screen-actions { container-type:inline-size; }

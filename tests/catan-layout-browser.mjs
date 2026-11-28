@@ -31,8 +31,10 @@ async function auditFrame(page) {
       r.right = Math.min(innerWidth, r.right); r.bottom = Math.min(innerHeight, r.bottom);
       for (let p = element.parentElement; p; p = p.parentElement) {
         const style = getComputedStyle(p); const clip = box(p);
-        if (style.overflowX !== "visible") { r.left = Math.max(r.left, clip.left); r.right = Math.min(r.right, clip.right); }
-        if (style.overflowY !== "visible") { r.top = Math.max(r.top, clip.top); r.bottom = Math.min(r.bottom, clip.bottom); }
+        const left = clip.left + p.clientLeft;
+        const top = clip.top + p.clientTop;
+        if (style.overflowX !== "visible") { r.left = Math.max(r.left, left); r.right = Math.min(r.right, left + p.clientWidth); }
+        if (style.overflowY !== "visible") { r.top = Math.max(r.top, top); r.bottom = Math.min(r.bottom, top + p.clientHeight); }
       }
       return r.right > r.left && r.bottom > r.top ? r : null;
     };
@@ -60,9 +62,11 @@ async function auditFrame(page) {
     const statusBar = play.querySelector(".catan-status-bar");
     const toggle = statusBar?.querySelector(".catan-fullscreen-toggle");
     const fit = toolbar.querySelector(".catan-map-overview");
+    const nav = play.querySelector(".catan-nav");
+    const { borderBottomLeftRadius, borderBottomRightRadius } = getComputedStyle(nav);
     return {
       controls, overflow, expanded, width:innerWidth, height:innerHeight,
-      nav:box(play.querySelector(".catan-nav")), hand:box(play.querySelector(".catan-hand-bar")), stage:box(play.querySelector(".catan-menu-stage")),
+      nav:box(nav), navBottomRadii:[borderBottomLeftRadius,borderBottomRightRadius].map(parseFloat), hand:box(play.querySelector(".catan-hand-bar")), stage:box(play.querySelector(".catan-menu-stage")),
       panel:panel && box(panel), dock:dock && box(dock), canvas:box(play.querySelector(".catan-island-canvas")),
       world:box(play.querySelector(".catan-world")), sea:box(play.querySelector(".catan-world-sea")),
       viewport:box(play.querySelector(".catan-board-viewport")), board:box(play.querySelector(".catan-board")),
@@ -75,7 +79,9 @@ async function auditFrame(page) {
   const size = `${result.width}×${result.height}`;
   const context = `${size} ${result.expanded ? "fullscreen" : "normal"}`;
   assert.equal(result.overflow.length, 0, `Horizontal overflow: ${context}: ${result.overflow.join(", ")}`);
-  assert.ok(result.nav.top >= 0 && result.nav.bottom <= result.height + 1, `Navigation clipped: ${context}`);
+  assert.ok(result.nav.top >= 0 && result.height - result.nav.bottom >= 11, `Navigation needs clearance above the bottom edge: ${context}`);
+  assert.ok(result.nav.left >= 17 && result.width - result.nav.right >= 17, `Navigation needs clearance from the side edges: ${context}`);
+  assert.ok(result.navBottomRadii.every((radius) => radius > 0), `Navigation needs rounded bottom corners: ${context}`);
   assert.equal(result.toggleCount, 1, `There must be one fullscreen toggle: ${context}`);
   const { statusBar, toggle } = result;
   assert.ok(statusBar && toggle, `The fullscreen toggle must stay visible inside the status bar: ${context}`);
