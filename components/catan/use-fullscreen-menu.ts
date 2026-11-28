@@ -26,7 +26,8 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
     const next = active ? panel(active) ?? null : null;
     const previous = previousPanel.current;
     if (next && next !== previous) next.focus();
-    if (!next && previous?.contains(document.activeElement)) {
+    // A confirmed action can remove the focused button before the menu closes.
+    if (!next && previous && (previous.contains(document.activeElement) || document.activeElement === document.body)) {
       nav.current?.querySelector<HTMLButtonElement>(`[data-catan-menu-trigger="${previous.dataset.catanFullscreenPanel}"]`)?.focus();
     }
     previousPanel.current = next;

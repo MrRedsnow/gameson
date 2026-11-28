@@ -189,6 +189,13 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
       const accepted = await sendAction(action);
       if (!accepted) sounds.cue("ui_error");
       else if (action.type === "cancel_trade") sounds.cue("ui_cancel");
+      else if (action.type === "accept_trade") {
+        const offerTask = `offer:${action.offerId}`;
+        setChoice((current) => {
+          if (current.tab !== "handel" || (current.task !== null && current.task !== offerTask)) return current;
+          return { ...current, tab: "insel" };
+        });
+      }
       return accepted;
     } catch (error) { sounds.cue("ui_error"); throw error; }
     finally { pending.current = false; setInFlight(false); }

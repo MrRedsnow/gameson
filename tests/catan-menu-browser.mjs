@@ -306,6 +306,7 @@ async function assertOneSidedTrades() {
   await expect(trade.locator(".catan-exchange")).toContainText(/Du gibst\s*Keine Rohstoffe/);
   await expect(trade.locator(".catan-exchange")).toContainText(/Du erhältst\s*1 Holz/);
   await trade.getByRole("button", { name: "Geschenk annehmen", exact: true }).click();
+  await expect(trade).toBeHidden();
   await expect(hand).toHaveAccessibleName(/2 Holz, 1 Lehm, 1 Wolle, 1 Getreide, 1 Erz/);
 
   await qa(page, () => page.getByLabel("Perspektive").selectOption("qa-0"));
@@ -318,6 +319,7 @@ async function assertOneSidedTrades() {
   await expect(trade.locator(".catan-exchange")).toContainText(/Du gibst\s*1 Erz/);
   await expect(trade.locator(".catan-exchange")).toContainText(/Du erhältst\s*Keine Rohstoffe/);
   await trade.getByRole("button", { name: "Rohstoffe geben", exact: true }).click();
+  await expect(trade).toBeHidden();
   await expect(hand).toHaveAccessibleName(/2 Holz, 1 Lehm, 1 Wolle, 1 Getreide, 0 Erz/);
   await qa(page, () => page.getByLabel("Perspektive").selectOption("qa-0"));
   await expect(hand).toHaveAccessibleName(/4 Holz, 5 Lehm, 5 Wolle, 5 Getreide, 6 Erz/);
@@ -474,7 +476,8 @@ try {
     await expect(trade.locator(".catan-exchange")).toContainText(/Du gibst\s*1 Erz/);
     await expect(trade.locator(".catan-exchange")).toContainText(/Du erhältst\s*1 Holz/);
     await trade.getByRole("button", { name: "Annehmen", exact: true }).click();
-    await expect(trade.getByRole("heading", { name: "Angebot von Anna", exact: true })).toHaveCount(0);
+    await expect(trade).toBeHidden();
+    await expect(nav(page, "insel")).toHaveAttribute("aria-pressed", "true");
     await qa(page, () => page.getByLabel("Perspektive").selectOption("qa-3"));
     await nav(page, "handel").click();
     await trade.locator(".catan-trade-option").filter({ hasText: "Mitspielende" }).click();
@@ -701,7 +704,17 @@ try {
   await expect(trade.getByRole("button", { name: "Zurückziehen", exact: true })).toBeVisible();
   await scenario(page, "incoming");
   await expect(trade).toBeVisible();
-  await expect(trade.getByRole("button", { name: "Annehmen", exact: true })).toBeVisible();
+  const acceptTrade = trade.getByRole("button", { name: "Annehmen", exact: true });
+  const rejectAction = page.getByLabel("Aktion ablehnen", { exact: true });
+  await rejectAction.evaluate((input) => input.click());
+  await acceptTrade.click();
+  await expect(page.getByRole("alert")).toContainText("Die Aktion wurde abgelehnt");
+  await expect(acceptTrade).toBeEnabled();
+  await rejectAction.evaluate((input) => input.click());
+  await acceptTrade.press("Enter");
+  await expect(trade).toBeHidden();
+  await expect(nav(page, "handel")).toHaveAttribute("aria-expanded", "false");
+  await expect(nav(page, "handel")).toBeFocused();
   await scenario(page, "discard");
   await expect(nav(page, "karten")).toHaveAccessibleName("Rohstoffe abgeben, 0 Entwicklungskarten");
   await expect(nav(page, "karten").locator(".catan-nav-badge")).toHaveText("0");
