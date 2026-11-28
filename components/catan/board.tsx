@@ -99,14 +99,13 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   }, [svgRef, left, top, width, height, seaViewport]);
   const { camera, viewBox, scale, reset, zoomBy, viewportProps, viewportRef, interactionActive } = useBoardCamera(boardBounds, size, {
     onFrame: paintCamera,
-    coordinateRef: fullscreen ? svgRef : undefined,
+    coordinateRef: svgRef,
   });
   const sea = seaParallax(boardBounds, seaViewport, camera);
   const seaStyle = size.measured ? { "--catan-sea-size": `${sea.size}px`, "--catan-sea-x": `${sea.x}px`, "--catan-sea-y": `${sea.y}px` } as CSSProperties : undefined;
   useLayoutEffect(() => {
-    const viewport = viewportRef.current;
-    const cameraFrame = fullscreen ? svgRef.current : viewport;
-    if (!viewport || !cameraFrame) return;
+    const cameraFrame = svgRef.current;
+    if (!cameraFrame) return;
     const measure = () => {
       const { width, height } = cameraFrame.getBoundingClientRect();
       if (width && height) setSize((previous) => previous.measured && previous.width === width && previous.height === height ? previous : { width, height, measured: true });
@@ -115,11 +114,10 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         if (worldWidth && worldHeight) setWorldSize((previous) => previous.measured && previous.width === worldWidth && previous.height === worldHeight ? previous : { width: worldWidth, height: worldHeight, measured: true });
       }
     };
-    measure(); const observer = new ResizeObserver(measure); observer.observe(viewport);
-    if (cameraFrame !== viewport) observer.observe(cameraFrame);
+    measure(); const observer = new ResizeObserver(measure); observer.observe(cameraFrame);
     if (seaTarget) observer.observe(seaTarget);
     return () => observer.disconnect();
-  }, [fullscreen, svgRef, viewportRef, seaTarget]);
+  }, [svgRef, seaTarget]);
   useLayoutEffect(() => {
     const node = viewportRef.current;
     const info = infoRef.current;

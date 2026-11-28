@@ -71,7 +71,7 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
   });
 
   const pointAt = useCallback((clientX: number, clientY: number, refresh = false): ScreenPoint => {
-    // In fullscreen, gestures start on the whole viewport but anchor to the inset SVG camera frame.
+    // Gestures start on the whole viewport but anchor to the SVG camera frame.
     const coordinates = coordinateRef?.current ?? viewportRef.current!;
     const rect = (!refresh && coordinateRect.current) || coordinates.getBoundingClientRect();
     coordinateRect.current = rect;

@@ -18,7 +18,7 @@ async function flag(page, name, checked) {
   await page.locator(".qa-controls summary").click();
 }
 
-async function auditFrame(page) {
+async function auditFrame(page, fittedBoard) {
   const result = await page.locator(".catan-play").evaluate((play) => {
     const expanded = play.classList.contains("is-board-expanded");
     const box = (element) => {
@@ -57,7 +57,9 @@ async function auditFrame(page) {
     const toolbarVisible = toolbar && getComputedStyle(toolbar).visibility !== "hidden";
     const leftButtons = [...toolbar.querySelectorAll(".catan-board-controls button")].filter(isVisible).map(box);
     const rightButtons = [...toolbar.querySelectorAll(".catan-island-tools button")].filter(isVisible).map(box);
-    const actions = toolbar?.querySelector(".catan-screen-actions");
+    const actions = toolbar.querySelector(".catan-screen-actions");
+    const actionOverflow = [...actions.querySelectorAll("button")].filter(isVisible)
+      .filter((button) => button.scrollWidth > button.clientWidth + 1).map((button) => button.textContent);
     const islandContext = play.querySelector(".catan-island-context:not(:empty)");
     const statusBar = play.querySelector(".catan-status-bar");
     const toggle = statusBar?.querySelector(".catan-fullscreen-toggle");
@@ -70,12 +72,15 @@ async function auditFrame(page) {
       panel:panel && box(panel), dock:dock && box(dock), canvas:box(play.querySelector(".catan-island-canvas")),
       world:box(play.querySelector(".catan-world")), sea:box(play.querySelector(".catan-world-sea")),
       viewport:box(play.querySelector(".catan-board-viewport")), board:box(play.querySelector(".catan-board")),
-      toolbar:toolbarVisible && box(toolbar), leftButtons, rightButtons, actions:actions && actions.children.length && box(actions),
+      toolbar:toolbarVisible && box(toolbar), leftButtons, rightButtons, actions:actions && actions.children.length && box(actions), actionOverflow,
       islandContext:islandContext && box(islandContext), fit:fit && isVisible(fit) && box(fit),
       statusBar:statusBar && box(statusBar), toggle:toggle && isVisible(toggle) && box(toggle),
       toggleCount:play.querySelectorAll(".catan-fullscreen-toggle").length,
     };
   });
+  const compact = !result.expanded && (result.width <= 600 || (result.width <= 1000 && result.height <= 500));
+  const actionsBelow = compact && result.width <= 600 && result.height >= result.width;
+  const sideRails = compact && result.width >= 480 && result.height <= 500 && result.width > result.height;
   const size = `${result.width}×${result.height}`;
   const context = `${size} ${result.expanded ? "fullscreen" : "normal"}`;
   assert.equal(result.overflow.length, 0, `Horizontal overflow: ${context}: ${result.overflow.join(", ")}`);
@@ -102,6 +107,18 @@ async function auditFrame(page) {
       assert.ok(result.fit && result.fit.left >= result.toolbar.left && result.fit.right <= result.toolbar.left + result.toolbar.width / 2, `Fullscreen map reset must stay at the bottom left: ${context}`);
     }
   }
+  if (compact && fittedBoard) {
+    const stageEdges = sideRails ? ["top", "bottom"] : ["left", "top", "right"];
+    for (const edge of stageEdges) {
+      assert.ok(Math.abs(result.board[edge] - result.stage[edge]) <= 1, `Mobile fit must use the safe stage at its ${edge} edge: ${context}`);
+    }
+    assert.ok(result.board.height >= 63, `Mobile fit must keep a playable map: ${context}`);
+    if (sideRails) {
+      assert.ok(result.board.left >= result.rightButtons[0].right + 7 && result.board.right <= result.actions.left - 7, `Landscape fit must use the space between the control rails: ${context}`);
+    } else if (result.toolbar.top - result.stage.top >= 64) {
+      assert.ok(result.board.bottom <= result.toolbar.top + 1, `Mobile fit must reserve room for the controls: ${context}`);
+    }
+  }
   if (result.panel) {
     assert.ok(result.panel.top >= result.hand.bottom + 11, `Menu needs resource clearance: ${context}`);
     assert.ok(result.panel.bottom <= result.nav.top - 11, `Menu needs navigation clearance: ${context}`);
@@ -117,16 +134,43 @@ async function auditFrame(page) {
     const baseline = result.toolbar.bottom - 8;
     assert.ok(result.toolbar.top >= result.hand.bottom, `Toolbar overlaps resources: ${context}`);
     assert.ok(result.toolbar.bottom <= result.nav.top + 1, `Toolbar overlaps navigation: ${context}`);
-    for (const buttons of [result.leftButtons, result.rightButtons]) {
-      assert.ok(Math.abs(buttons.at(-1).bottom - baseline) <= 1, `Toolbar button columns need a shared bottom edge: ${context}`);
-      for (let i = 1; i < buttons.length; i++) {
-        assert.ok(buttons[i].top >= buttons[i - 1].bottom, `Toolbar buttons must stack vertically: ${context}`);
-        assert.ok(Math.abs(buttons[i].left - buttons[i - 1].left) <= 1, `Toolbar button columns need a shared horizontal position: ${context}`);
+    if (compact) {
+      const { actions, leftButtons, rightButtons, toolbar } = result;
+      assert.equal(leftButtons.length, 3, `Mobile zoom in, zoom out and reset must stay visible: ${context}`);
+      assert.equal(rightButtons.length, 1, `Mobile sound control must stay visible: ${context}`);
+      const row = [...leftButtons, ...rightButtons];
+      for (const [index, button] of row.entries()) {
+        assert.ok(button.width >= 43 && button.height >= 43, `Mobile map and sound controls need 44px targets: ${context}`);
+        assert.ok(Math.abs(button.bottom - row[0].bottom) <= 1, `Mobile map and sound controls need a shared row: ${context}`);
+        if (index > 0) assert.ok(button.left >= row[index - 1].right, `Mobile map and sound controls must spread horizontally: ${context}`);
       }
-    }
-    if (result.actions) {
-      assert.ok(Math.abs(result.actions.bottom - baseline) <= 1, `Turn actions need the shared toolbar bottom edge: ${context}`);
-      assert.ok(result.actions.left >= result.leftButtons[0].right + 7 && result.actions.right <= result.rightButtons[0].left - 7, `Turn actions must stay between button columns: ${context}`);
+      if (actions) {
+        assert.ok(Math.abs(actions.bottom - baseline) <= 1, `Turn actions need the shared toolbar bottom edge: ${context}`);
+        if (actionsBelow) {
+          assert.ok(actions.top >= row[0].bottom, `Portrait turn actions need their own row below the map controls: ${context}`);
+          assert.ok(Math.abs(actions.left + actions.right - toolbar.left - toolbar.right) <= 2, `Portrait turn actions must stay centered: ${context}`);
+        } else {
+          assert.ok(Math.abs(row[0].bottom - baseline) <= 1, `Landscape map controls and actions need a shared bottom edge: ${context}`);
+          if (sideRails) {
+            assert.ok(actions.left >= rightButtons[0].right + 7, `Short landscape turn actions must stay to the right of the map and sound controls: ${context}`);
+            assert.deepEqual(result.actionOverflow, [], `Short landscape action labels must fit their buttons: ${context}`);
+          } else {
+            assert.ok(actions.left >= leftButtons.at(-1).right + 7 && actions.right <= rightButtons[0].left - 7, `Landscape turn actions must stay between map and sound controls: ${context}`);
+          }
+        }
+      }
+    } else {
+      for (const buttons of [result.leftButtons, result.rightButtons]) {
+        assert.ok(Math.abs(buttons.at(-1).bottom - baseline) <= 1, `Toolbar button columns need a shared bottom edge: ${context}`);
+        for (let i = 1; i < buttons.length; i++) {
+          assert.ok(buttons[i].top >= buttons[i - 1].bottom, `Toolbar buttons must stack vertically: ${context}`);
+          assert.ok(Math.abs(buttons[i].left - buttons[i - 1].left) <= 1, `Toolbar button columns need a shared horizontal position: ${context}`);
+        }
+      }
+      if (result.actions) {
+        assert.ok(Math.abs(result.actions.bottom - baseline) <= 1, `Turn actions need the shared toolbar bottom edge: ${context}`);
+        assert.ok(result.actions.left >= result.leftButtons[0].right + 7 && result.actions.right <= result.rightButtons[0].left - 7, `Turn actions must stay between button columns: ${context}`);
+      }
     }
     if (result.islandContext) assert.ok(result.islandContext.bottom <= result.toolbar.top + 1, `Island context must stay above toolbar: ${context}`);
   }
@@ -143,12 +187,12 @@ async function auditFrame(page) {
   return { size, controls:result.controls.length };
 }
 
-export async function auditLayout(page, observe) {
+export async function auditLayout(page, observe, { fittedBoard = false } = {}) {
   let failure;
   // Resizing a panel updates its ResizeObserver budget on the next frame.
   // Re-observe that frame before treating a transient geometry mismatch as a defect.
   for (let attempt = 0; attempt < 3; attempt++) {
-    try { return await auditFrame(page); }
+    try { return await auditFrame(page, fittedBoard); }
     catch (error) {
       if (!observe) throw error;
       failure = error;
@@ -334,8 +378,9 @@ async function checkMapUnderHud(page, { expanded, largeText, observe }) {
   await fixture(page, "rich", largeText);
   if (expanded) await page.getByRole("button", { name:"Insel im Vollbild öffnen", exact:true }).click();
   await observe();
-  await auditLayout(page, observe);
+  await auditLayout(page, observe, { fittedBoard:true });
   const board = page.locator(".catan-board");
+  assert.equal(await board.getAttribute("data-zoom"), "1", "The overview starts at the fitted zoom level");
   const initial = await board.getAttribute("viewBox");
   const sequence = await page.locator(".catan-play").getAttribute("data-catan-sequence");
   for (let step = 0; step < 5; step++) await zoomMap(page, { expanded, observe });
@@ -343,10 +388,12 @@ async function checkMapUnderHud(page, { expanded, largeText, observe }) {
   const points = await page.locator(".catan-play").evaluate((play) => {
     const resources = play.querySelectorAll(".catan-hand-resource");
     const first = resources[0].getBoundingClientRect(); const second = resources[1].getBoundingClientRect();
-    const actions = play.querySelector(".catan-island-toolbar>.catan-screen-actions").getBoundingClientRect();
+    const footer = play.querySelector(".catan-island-toolbar>.catan-screen-actions");
+    const actions = footer.getBoundingClientRect();
+    const action = footer.querySelector("button").getBoundingClientRect();
     return [
       { label:"resource gap", x:(first.right + second.left) / 2, y:(first.top + first.bottom) / 2, dy:24 },
-      { label:"action gap", x:(actions.left + actions.right) / 2, y:actions.top + 2, dy:-24 },
+      { label:"action gap", x:(actions.left + actions.right) / 2, y:action.top > actions.top ? (actions.top + action.top) / 2 : action.top - 2, dy:-24 },
     ];
   });
   for (const point of points) {
@@ -377,9 +424,21 @@ if (typeof process !== "undefined" && process.argv[1] && import.meta.url === pat
       await checkRobber(page, options); await checkVictims(page, options); await checkMenus(page, options);
       await page.close();
     }
+    for (const largeText of [false,true]) {
+      const page = await browser.newPage({viewport:{width:568,height:320}, reducedMotion:"reduce"});
+      await page.goto(process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002");
+      const observe = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+      await checkMapUnderHud(page, { expanded:false, largeText, observe });
+      if (largeText) {
+        await fixture(page, "incoming", largeText);
+        await observe();
+        await auditLayout(page, observe);
+      }
+      await page.close();
+    }
     const page = await browser.newPage({viewport:{width:390,height:844}, reducedMotion:"reduce"});
     await page.goto(process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002");
     await checkTransitions(page, { observe:() => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve()))) });
-    console.log("Catan layout checks passed: four sizes, normal/fullscreen, 200% text, map panning behind the HUD, menu controls, map selection and confirmed theft.");
+    console.log("Catan layout checks passed: five sizes, normal/fullscreen, 200% text, map panning behind the HUD, menu controls, map selection and confirmed theft.");
   } finally { await browser.close(); }
 }

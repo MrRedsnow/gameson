@@ -219,8 +219,8 @@ try {
       await expect(page.locator(".catan-board-panel")).toHaveCSS("border-radius", expanded ? "0px" : "18px");
       await expect(page.locator(".catan-status .catan-end-turn")).toHaveCount(0);
       const endTurnBox = await endTurn.boundingBox();
-      const dockBox = await page.locator(".catan-island-dock").boundingBox();
-      assert.ok(Math.abs(endTurnBox.x + endTurnBox.width / 2 - dockBox.x - dockBox.width / 2) < 1, "End turn must be centered in its action dock");
+      const actionsBox = await page.locator(".catan-island-toolbar > .catan-screen-actions").boundingBox();
+      assert.ok(Math.abs(endTurnBox.x + endTurnBox.width / 2 - actionsBox.x - actionsBox.width / 2) < 1, "End turn must be centered in the space reserved for turn actions");
       for (const id of ["bauen", "handel", "karten", "uebersicht"]) {
         await nav(page, id).click();
         await assertDisplayOnlyStatus(page);

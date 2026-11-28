@@ -49,7 +49,7 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
     const hand = play.querySelector<HTMLElement>(".catan-hand-bar");
     const world = island.closest<HTMLElement>(".catan-world");
     const canvas = island.querySelector<HTMLElement>(".catan-island-canvas");
-    const toolbar = expanded ? island.querySelector<HTMLElement>(".catan-island-toolbar") : null;
+    const toolbar = island.querySelector<HTMLElement>(".catan-island-toolbar");
     const screen = active ? panel(active)?.querySelector<HTMLElement>(":scope > .catan-screen") : null;
     const heading = screen?.querySelector<HTMLElement>(":scope > .catan-screen-heading");
     const footer = screen?.querySelector<HTMLElement>(":scope > .catan-screen-actions");
@@ -57,6 +57,7 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
       const bounds = island.getBoundingClientRect();
       const container = play.getBoundingClientRect();
       const handHeight = hand?.getBoundingClientRect().height ?? 0;
+      const toolbarHeight = toolbar?.getBoundingClientRect().height ?? 0;
       const floatingHand = expanded && hand && getComputedStyle(hand).position === "absolute";
       const menuHeight = Math.max(0, bounds.height - 24 - (floatingHand ? handHeight + 20 : 0));
       play.style.setProperty("--catan-stage-height", `${bounds.height}px`);
@@ -66,7 +67,7 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
       if (expanded) {
         // Fit the island in the space between the HUD and the turn controls.
         // The outer viewport keeps drawing and receiving gestures to the edges.
-        const toolbarSpace = Math.min(toolbar?.getBoundingClientRect().height ?? 0, bounds.height / 3);
+        const toolbarSpace = Math.min(toolbarHeight, bounds.height / 3);
         play.style.setProperty("--catan-camera-inset-top", `${Math.max(0, bounds.top - container.top)}px`);
         play.style.setProperty("--catan-camera-inset-right", `${Math.max(0, container.right - bounds.right)}px`);
         play.style.setProperty("--catan-camera-inset-bottom", `${Math.max(0, container.bottom - bounds.bottom) + toolbarSpace}px`);
@@ -76,6 +77,7 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
         const canvasBounds = canvas.getBoundingClientRect();
         play.style.setProperty("--catan-map-top", `${Math.min(0, worldBounds.top - canvasBounds.top)}px`);
         play.style.setProperty("--catan-map-bottom", `${Math.min(0, canvasBounds.bottom - worldBounds.bottom)}px`);
+        play.style.setProperty("--catan-toolbar-height", `${toolbarHeight}px`);
       }
       island.dataset.catanShortStage = String(menuHeight < 340);
       // Enlarged headings can consume a menu even when the stage itself is tall.
