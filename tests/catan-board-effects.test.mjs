@@ -49,10 +49,11 @@ function environment(t, game, { reducedMotion = false } = {}) {
   setRobberPosition(game.robberHex); svg.queries.set("[data-catan-robber-traveller]", traveller);
   const numbers = game.board.hexes.map((hex) => { const node = new Node("text"); svg.queries.set(`[data-catan-number="${hex.id}"]`, node); return node; });
   const harbors = game.board.harbors.map((harbor) => { const node = new Node(); svg.queries.set(`[data-catan-harbor="${harbor.edge}"]`, node); return node; });
+  const addRoad = (edge) => { const node = new Node(); svg.queries.set(`[data-catan-road="${edge.id}"]`, node); return node; };
   const busy = [];
   const playback = new BoardEffectsPlayback(svg, layer, rollLayer, game, true, 0, (value) => busy.push(value));
   t.after(() => { playback.dispose(); Object.entries(original).forEach(([key, descriptor]) => { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; }); });
-  return { svg, layer, rollLayer, traveller, numbers, harbors, document, motion, frames, busy, playback, setRobberPosition, frameAt(time) { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach((callback) => callback(time)); } };
+  return { svg, layer, rollLayer, traveller, numbers, harbors, document, motion, frames, busy, playback, setRobberPosition, addRoad, frameAt(time) { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach((callback) => callback(time)); } };
 }
 function rolled(game, sumHex) {
   const next = structuredClone(game); next.sequence++; next.phase = "main";
@@ -72,14 +73,26 @@ test("harbor access derives only owners with a building at either coast endpoint
   assert.deepEqual(harborOwners(game.board, harbor.edge), ["a"]);
 });
 
-test("production outlines and halos pulse after the dice dock and mark the historical robber field", (t) => {
+test("production outlines and halos crossfade with bordering roads after the dice dock and paint below buildings", (t) => {
   const before = initial(); const hex = before.board.hexes.find((hex) => hex.number && hex.number !== 7);
+  const borderingEdge = before.board.edges.find((edge) => edge.hexes.includes(hex.id));
+  const unrelatedEdge = before.board.edges.find((edge) => edge.hexes.every((id) => before.board.hexes[id].number !== hex.number));
+  borderingEdge.owner = "a";
+  unrelatedEdge.owner = "b";
+  Object.assign(before.board.vertices[borderingEdge.a], { owner: "a", building: "settlement" });
+  Object.assign(before.board.vertices[borderingEdge.b], { owner: "b", building: "city" });
   before.robberHex = hex.id; const next = rolled(before, hex.id);
   const markup = renderToStaticMarkup(createElement(CatanBoard, { game: before, mode: null, choices: [], selected: null, onSelect() {}, disabled: false }));
+  const rollLayerIndex = markup.indexOf('class="catan-roll-effects"');
+  assert.ok(markup.lastIndexOf("data-catan-road=") < rollLayerIndex);
+  assert.ok(rollLayerIndex < markup.indexOf("data-catan-building="));
   assert.match(markup, /class="catan-roll-effects"[^>]*>\s*<\/g>[\s\S]*?data-catan-number=/, "The roll halo draws below the number badges.");
   const env = environment(t, before);
+  const road = env.addRoad(borderingEdge);
+  const otherRoad = env.addRoad(unrelatedEdge);
   env.document.documentElement.classList.add("catan-dice-rolling"); env.playback.update(next);
   env.frameAt(0); env.frameAt(2400); assert.equal(env.rollLayer.children.length, 0);
+  assert.equal(road.getAttribute("opacity"), null);
   env.document.documentElement.classList.remove("catan-dice-rolling"); env.frameAt(2410);
   const [highlight] = env.rollLayer.children;
   const [outerHalo, middleHalo, innerHalo, outlines, label] = highlight.children;
@@ -93,31 +106,57 @@ test("production outlines and halos pulse after the dice dock and mark the histo
     assert.equal(halo.children.filter((edge) => edge.getAttribute("class") === "is-blocked").length, 1);
   }
   assert.equal(env.numbers[hex.id].classes.has("is-roll-hit"), true);
+  const opacities = () => [highlight, road].map((node) => node.getAttribute("opacity"));
+  assert.deepEqual(opacities(), ["0", "1"]);
   const strokeWidths = () => [outlines, innerHalo, middleHalo, outerHalo].map((node) => Number(node.getAttribute("stroke-width")));
   const initialWidths = strokeWidths();
+  env.frameAt(2485);
+  assert.deepEqual(opacities(), ["0.5", "0.5"]);
   env.frameAt(2560);
+  assert.deepEqual(opacities(), ["1", "0"]);
+  assert.equal(otherRoad.getAttribute("opacity"), null);
   const peakWidths = strokeWidths();
   assert.ok(peakWidths.every((width, index) => width > initialWidths[index]));
   assert.deepEqual(peakWidths, [4.5, 12.5, 21.5, 31.5]);
   assert.equal(label.getAttribute("stroke-width"), null);
   env.frameAt(3200);
   assert.ok(strokeWidths().every((width, index) => width < peakWidths[index]));
+  assert.ok(opacities().every((opacity) => Number(opacity) > 0 && Number(opacity) < 1));
   env.frameAt(3309); assert.ok(env.rollLayer.children.length);
   env.frameAt(3310); assert.equal(env.rollLayer.children.length, 0); assert.equal(env.numbers[hex.id].classes.size, 0); assert.deepEqual(env.busy, [true, false]);
+  assert.equal(road.getAttribute("opacity"), null);
+});
+
+test("a road built during a roll joins the fade and is restored if the board becomes hidden", (t) => {
+  const before = initial(); const hex = before.board.hexes.find((hex) => hex.number);
+  const edge = before.board.edges.find((edge) => edge.hexes.includes(hex.id));
+  const env = environment(t, before);
+  const next = rolled(before, hex.id);
+  env.playback.update(next); env.frameAt(0);
+  const built = structuredClone(next); built.sequence++; built.board.edges[edge.id].owner = "a";
+  const road = env.addRoad(edge);
+  env.playback.update(built); env.frameAt(150);
+  assert.equal(road.getAttribute("opacity"), "0");
+  env.playback.update(built, false);
+  assert.equal(road.getAttribute("opacity"), null);
 });
 
 test("reduced motion shows a static outline and halo", (t) => {
   const before = initial(); const hex = before.board.hexes.find((hex) => hex.number);
+  const edge = before.board.edges.find((edge) => edge.hexes.includes(hex.id)); edge.owner = "a";
   const env = environment(t, before, { reducedMotion: true });
+  const road = env.addRoad(edge);
   env.playback.update(rolled(before, hex.id));
   env.frameAt(0);
   const [highlight] = env.rollLayer.children;
   const widths = () => highlight.children.slice(0, 4).map((layer) => Number(layer.getAttribute("stroke-width")));
   const staticWidths = widths();
   assert.deepEqual(staticWidths, [31.5, 21.5, 12.5, 4.5]);
+  assert.equal(road.getAttribute("opacity"), "0");
   env.frameAt(225); assert.deepEqual(widths(), staticWidths);
   env.frameAt(449); assert.deepEqual(widths(), staticWidths);
   env.frameAt(450); assert.equal(env.rollLayer.children.length, 0);
+  assert.equal(road.getAttribute("opacity"), null);
 });
 
 test("seven never highlights production and a subsequent same-result turn is fresh", (t) => {

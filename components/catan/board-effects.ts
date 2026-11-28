@@ -76,6 +76,8 @@ export class BoardEffectsPlayback {
     if (sum === 7) { this.begin("roll", { duration: 1, started: null, waitForDice: true, paint: () => {}, dispose: () => {} }); return; }
     const hits = game.board.hexes.filter((hex) => hex.number === sum);
     if (!hits.length) return;
+    const hitIds = new Set(hits.map((hex) => hex.id));
+    const roadIds = game.board.edges.filter((edge) => edge.hexes.some((id) => hitIds.has(id))).map((edge) => edge.id);
     const highlight = svgNode("g", { class: "catan-roll-highlight", "pointer-events": "none" });
     const outerHalo = svgNode("g", { class: "catan-roll-halo is-outer" });
     const middleHalo = svgNode("g", { class: "catan-roll-halo is-middle" });
@@ -84,6 +86,8 @@ export class BoardEffectsPlayback {
     const labels: SVGTextElement[] = [];
     const numbers: SVGElement[] = [];
     let appended = false;
+    let roadEdges: Board["edges"] | undefined;
+    let roads: SVGGElement[] = [];
     for (const hex of hits) {
       const blocked = hex.id === roll.robberHex;
       const points = hex.vertices.map((id) => `${game.board.vertices[id].x},${game.board.vertices[id].y}`).join(" ");
@@ -106,16 +110,26 @@ export class BoardEffectsPlayback {
       duration: reducedMotion ? 450 : BOARD_ROLL_HIGHLIGHT_MS, started: null, waitForDice: true,
       paint: (progress) => {
         if (!appended) { this.rollLayer.append(highlight); numbers.forEach((node) => node.classList.add("is-roll-hit")); appended = true; }
-        const opacity = String(reducedMotion ? .95 : Math.min(1, .65 + progress * 3, (1 - progress) * 3));
-        const borderPulse = reducedMotion ? 1 : Math.min(1, progress * 6, (1 - progress) * 3);
-        const strokeWidth = 3 + 1.5 * borderPulse;
-        highlight.setAttribute("opacity", opacity);
+        // A road can be built while a roll is still on screen.
+        if (roadEdges !== this.seen.board.edges) {
+          roadEdges = this.seen.board.edges;
+          roads = roadIds.flatMap((id) => this.svg.querySelector<SVGGElement>(`[data-catan-road="${id}"]`) ?? []);
+        }
+        const intensity = reducedMotion ? 1 : Math.min(1, progress * 6, (1 - progress) * 3);
+        const strokeWidth = 3 + 1.5 * intensity;
+        highlight.setAttribute("opacity", String(reducedMotion ? .95 : intensity));
+        const roadOpacity = String(1 - intensity);
+        roads.forEach((road) => road.setAttribute("opacity", roadOpacity));
         outlines.setAttribute("stroke-width", String(strokeWidth));
         innerHalo.setAttribute("stroke-width", String(strokeWidth + 8));
         middleHalo.setAttribute("stroke-width", String(strokeWidth + 17));
         outerHalo.setAttribute("stroke-width", String(strokeWidth + 27));
       },
-      dispose: () => { highlight.remove(); numbers.forEach((node) => node.classList.remove("is-roll-hit")); },
+      dispose: () => {
+        highlight.remove();
+        numbers.forEach((node) => node.classList.remove("is-roll-hit"));
+        roads.forEach((road) => road.removeAttribute("opacity"));
+      },
     });
   }
 
