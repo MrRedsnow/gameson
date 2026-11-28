@@ -72,6 +72,12 @@ function fixture(name: string) {
     if (name === "incoming") viewer = game.players[1].id;
   }
   if (name === "waiting") viewer = game.players[1].id;
+  if (name === "scoreboard") {
+    game.longestRoad = game.players[1].id;
+    game.largestArmy = game.players[2].id;
+    game.players[0].development.push({ id: "own-victory", type: "victory", boughtOnTurn: 1 });
+    game.players[1].development.push({ id: "opponent-victory", type: "victory", boughtOnTurn: 1 });
+  }
   if (name === "finished") { game.phase = "finished"; game.winner = viewer; game.players[0].development.push(...Array.from({ length: 10 }, (_, i) => ({ id: `point-${i}`, type: "victory" as const, boughtOnTurn: 1 }))); }
   if (name === "history") game.log.push(...Array.from({ length: 60 }, (_, i) => ({ id: ++game.sequence, text: `${i + 1}. Benjamin Alexander und Dominik Maximilian handeln miteinander. Anschließend wird eine neue Straße gebaut.` })));
   return { game, viewer };
@@ -100,7 +106,7 @@ function Preview() {
     catch (e) { setError((e as Error).message); return false; }
   }
   return <><style>{`html { font-size:${largeText ? 32 : 16}px; } .qa-controls { max-height:calc(100dvh - 8px); overflow-y:auto; }`}</style><details className="qa-controls"><summary>QA</summary>
-    <label>Prüfsituation<select value={scenario} onChange={(e) => { setScenario(e.target.value); setState(fixture(e.target.value)); setError(""); }}>{["map-vote", "map-waiting", "map-tie", "map-tie-guest", "rich", "overview-stats", "poor", "build-settlement", "setup", "setup-road", "roll", "discard", "robber", "robber-after-seven", "robber-after-knight", "steal", "steal-single", "free-roads", "cards", "empty-bank", "incoming", "outgoing", "waiting", "finished", "history"].map((name) => <option key={name}>{name}</option>)}</select></label>
+    <label>Prüfsituation<select value={scenario} onChange={(e) => { setScenario(e.target.value); setState(fixture(e.target.value)); setError(""); }}>{["map-vote", "map-waiting", "map-tie", "map-tie-guest", "rich", "overview-stats", "scoreboard", "poor", "build-settlement", "setup", "setup-road", "roll", "discard", "robber", "robber-after-seven", "robber-after-knight", "steal", "steal-single", "free-roads", "cards", "empty-bank", "incoming", "outgoing", "waiting", "finished", "history"].map((name) => <option key={name}>{name}</option>)}</select></label>
     <label>Perspektive<select value={state.viewer} onChange={(e) => { setState({ ...state, viewer: e.target.value }); setError(""); }}>{state.game.players.map((player) => <option key={player.id} value={player.id}>{player.name}</option>)}</select></label>
     <label><input type="checkbox" checked={largeText} onChange={(e) => setLargeText(e.target.checked)} />Text 200%</label>
     <label><input type="checkbox" checked={rejectAction} onChange={(e) => setRejectAction(e.target.checked)} />Aktion ablehnen</label>

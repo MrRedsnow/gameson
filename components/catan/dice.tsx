@@ -3,14 +3,13 @@
 import { useLayoutEffect, useRef } from "react";
 import type { CatanGame } from "@/lib/catan";
 
-const FACES = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
 const ROLL_MS = 960;
 const HOLD_MS = 650;
 const DOCK_MS = 620;
 
 export function CatanDice({ dice }: { dice: [number, number] | null }) {
   return dice && <div className="catan-dice" data-catan-dice role="img" aria-label={`Würfel: ${dice[0]} und ${dice[1]}, Summe ${dice[0] + dice[1]}`}>
-    {dice.map((value, index) => <span key={index} aria-hidden="true">{FACES[value]}</span>)}
+    {dice.map((value, index) => <span key={index} className="catan-die-face" data-catan-die-face={value} aria-hidden="true" />)}
   </div>;
 }
 
@@ -24,14 +23,11 @@ function showRoll(values: [number, number]) {
     const slot = document.createElement("span");
     const die = document.createElement("span");
     slot.className = "catan-dice-slot";
-    die.className = "catan-dice-flight";
-    die.textContent = FACES[value];
+    die.className = "catan-dice-flight catan-die-face";
+    die.dataset.catanDieFace = String(value);
     slot.append(die); overlay.append(slot);
     return { slot, die };
   });
-  // Use the same font as the small dice so the final frame joins them seamlessly.
-  const target = document.querySelector<HTMLElement>("[data-catan-dice]");
-  if (target) overlay.style.fontFamily = getComputedStyle(target).fontFamily;
   document.body.append(overlay);
   document.documentElement.classList.add("catan-dice-rolling");
 
@@ -105,12 +101,12 @@ function showRoll(values: [number, number]) {
     let tick = 0;
     ticker = window.setInterval(() => {
       tick++;
-      slots.forEach(({ die }, index) => { die.textContent = FACES[(values[index] + tick * (index ? 5 : 1)) % 6 + 1]; });
+      slots.forEach(({ die }, index) => { die.dataset.catanDieFace = String((values[index] + tick * (index ? 5 : 1)) % 6 + 1); });
     }, 75);
     timers.push(window.setTimeout(() => {
       window.clearInterval(ticker);
       animations.forEach((animation) => animation.cancel());
-      slots.forEach(({ die }, index) => { die.textContent = FACES[values[index]]; });
+      slots.forEach(({ die }, index) => { die.dataset.catanDieFace = String(values[index]); });
     }, ROLL_MS));
     timers.push(window.setTimeout(dock, ROLL_MS + HOLD_MS));
   }

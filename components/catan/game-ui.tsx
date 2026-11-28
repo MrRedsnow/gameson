@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRightLeft, BookOpen, Castle, Check, Dices, Flag, Hammer, Map as MapIcon, Maximize2, Minimize2, Route, Shield, Users, Volume2, VolumeX, WalletCards, WifiOff, type LucideIcon } from "lucide-react";
+import { ArrowRightLeft, BookOpen, Castle, Check, Dices, Flag, Hammer, Map as MapIcon, Maximize2, Minimize2, Route, Shield, Trophy, Users, Volume2, VolumeX, WalletCards, WifiOff, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CatanBoard, ResourceIcon, boardAction, type BoardMode } from "./board";
 import { CatanDice } from "./dice";
@@ -11,6 +11,7 @@ import { useCatanSounds } from "./sound";
 import { useAmbientPreference } from "./use-ambient-preference";
 import { useWaterPreference } from "./use-water-preference";
 import { CatanEventNotice } from "./event-notice";
+import { CatanScoreboard, CatanStatusPlayerStats } from "./scoreboard";
 import { CardsPanel } from "./cards-panel";
 import { OverviewPanel, type OverviewPage } from "./overview-panel";
 import { Screen, type Send } from "./play-primitives";
@@ -93,7 +94,7 @@ function phaseHint(phase: CatanView["phase"], own: boolean, placement: BoardMode
     case "setup_settlement": return own ? "Setze eine Siedlung." : "Setzt eine Siedlung.";
     case "setup_road": return own ? "Setze eine Straße." : "Setzt eine Straße.";
     case "roll": return own ? "Jetzt würfeln." : "Würfelt als Nächstes.";
-    case "main": return !own ? "Kann bauen und handeln." : placement ? "Bauplatz wählen." : "Bauen oder handeln.";
+    case "main": return own ? placement ? "Bauplatz wählen." : "Bauen oder handeln." : null;
     case "discard": return "Rohstoffe werden abgegeben.";
     case "robber": return own ? "Räuberfeld wählen." : "Versetzt den Räuber.";
     case "steal": return own ? "Person wählen." : "Stiehlt eine Karte.";
@@ -127,6 +128,10 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
 }) {
   const playRef = useRef<HTMLDivElement>(null);
   const fullscreenToggleRef = useRef<HTMLButtonElement>(null);
+  const scoreboardToggleRef = useRef<HTMLButtonElement>(null);
+  const scoreboardRef = useRef<HTMLElement>(null);
+  const scoreboardId = useId();
+  const [scoreboardOpen, setScoreboardOpen] = useState(false);
   const focusPlacement = useRef(false);
   const pending = useRef(false);
   const [inFlight, setInFlight] = useState(false);
@@ -158,6 +163,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const { expanded } = fullscreen;
   const selectTab = useCallback((next: CatanTab) => setChoice({ task: navigation.task, tab: next }), [navigation.task]);
   const activeMenu = tab !== "insel" ? tab : null;
+  if (scoreboardOpen && (activeMenu || voting)) setScoreboardOpen(false);
   const selectMenu = useCallback((next: FullscreenMenu | null) => selectTab(next ?? "insel"), [selectTab]);
   const { bindNav: menuNavRef, bindBoard: menuBoardRef, close: closeMenu, click: clickMenu } = useFullscreenMenu(activeMenu, selectMenu, expanded, navigation.task);
   const wasExpanded = useRef(expanded);
@@ -276,10 +282,27 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     uebersicht: activity.unread.length ? { text: String(activity.unread.length), tone: "", description: "Neue Meldungen" } : undefined,
   };
   useEffect(() => {
-    if (!expanded && !activeMenu) return;
+    if (!scoreboardOpen) return;
+    const outside = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && !scoreboardToggleRef.current?.contains(target) && !scoreboardRef.current?.contains(target)) setScoreboardOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [scoreboardOpen]);
+  useEffect(() => {
+    if (!scoreboardOpen && !expanded && !activeMenu) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Node) || !playRef.current?.contains(event.target)) return;
+      if (event.key !== "Escape" || event.defaultPrevented) return;
       if (event.target instanceof Element && event.target.closest("[data-radix-popper-content-wrapper]")) return;
+      if (scoreboardOpen) {
+        event.preventDefault();
+        setScoreboardOpen(false);
+        scoreboardToggleRef.current?.focus({ preventScroll: true });
+        sounds.cue("ui_cancel");
+        return;
+      }
+      if (!(event.target instanceof Node) || !playRef.current?.contains(event.target)) return;
       event.preventDefault();
       if (activeMenu) { event.stopPropagation(); closeMenu(true); }
       else fullscreen.close();
@@ -287,13 +310,14 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     };
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
-  }, [expanded, activeMenu, closeMenu, fullscreen, sounds]);
+  }, [scoreboardOpen, expanded, activeMenu, closeMenu, fullscreen, sounds]);
   return <div ref={playRef} role="region" aria-label="Catan-Spiel" data-catan-sequence={game.sequence} className={`catan-play${voting ? " is-map-vote" : ""}${expanded ? " is-board-expanded" : ""}${activeMenu ? " is-menu-open" : ""}`} onClickCapture={(event) => {
     const control = event.target instanceof Element ? event.target.closest("button, [role='button']") : null;
     if (control?.getAttribute("data-catan-sound") === "cancel" && !control.hasAttribute("disabled") && control.getAttribute("aria-disabled") !== "true") sounds.cue("ui_cancel");
   }}>
     <div className={`catan-status-bar${own ? " is-yours" : ""}`}>
       <Button ref={fullscreenToggleRef} type="button" variant="ghost" size="icon" className="catan-fullscreen-toggle" aria-label={expanded ? "Vollbild der Insel schließen" : "Insel im Vollbild öffnen"} title={expanded ? "Zurück zur Spielansicht (Esc)" : "Insel maximieren"} onClick={() => {
+        setScoreboardOpen(false);
         if (activeMenu) closeMenu(false);
         fullscreen.toggle();
       }}>
@@ -307,7 +331,10 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
             {showsPlayerName && <span className="sr-only">{own ? "Du bist am Zug." : "Ist am Zug."}</span>}
             {offline
               ? <span className="catan-status-offline"><WifiOff aria-hidden="true" />Verbindung unterbrochen</span>
-              : statusHint && <span className="catan-status-hint">{statusHint}</span>}
+              : <>
+                {showsPlayerName && !own && <CatanStatusPlayerStats game={game} player={active} />}
+                {statusHint && <span className="catan-status-hint">{statusHint}</span>}
+              </>}
           </span>
         </div>
         {!voting && <div className="catan-status-metrics">
@@ -315,7 +342,13 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
             {game.dice ? <div className="catan-status-dice"><CatanDice dice={game.dice} />{!expanded && <span aria-hidden="true">{game.dice[0] + game.dice[1]}</span>}</div> : <Dices aria-hidden="true" />}
             {(!expanded || !game.dice) && <span className="catan-status-metric-label">Wurf{game.dice ? "" : " offen"}</span>}
           </div>
-          <div className="catan-status-points" role="status" aria-label={`Punktestand: Du hast ${points} von ${game.targetPoints} Siegpunkten`}><span>{points}<small> / {game.targetPoints}</small></span><span className="catan-status-metric-label">Punkte</span></div>
+          <button ref={scoreboardToggleRef} type="button" className="catan-status-points" aria-label={`Punktetafel: Du hast ${points} von ${game.targetPoints} Siegpunkten`} aria-expanded={scoreboardOpen} aria-controls={scoreboardOpen ? scoreboardId : undefined} onClick={() => {
+            if (activeMenu) closeMenu(false);
+            setScoreboardOpen(!scoreboardOpen);
+          }}>
+            <Trophy aria-hidden="true" /><span>{points}<small> / {game.targetPoints}</small></span>
+          </button>
+          {scoreboardOpen && <CatanScoreboard ref={scoreboardRef} id={scoreboardId} game={game} ownPoints={points} />}
         </div>}
       </div>
       {voting && !local && <ul className="catan-map-player-colors" aria-label="Spielerfarben">

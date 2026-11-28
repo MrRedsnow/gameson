@@ -95,7 +95,9 @@ function foundedGame() {
 }
 const ui = (game, viewerId, extra = {}) => {
   const html = render(CatanGameUI, { game: catanView(game, viewerId), send, busy: false, local: false, ...extra });
-  assert.doesNotMatch(statusRow(html), /<button\b|role="button"/, "Die Statusanzeige enthält keine Buttons.");
+  const status = statusRow(html);
+  const otherControls = status.replace(/<button\b[^>]*class="[^"]*\bcatan-status-points\b[^"]*"[^>]*>[\s\S]*?<\/button>/g, "");
+  assert.doesNotMatch(otherControls, /<button\b|role="button"/, "Nur der Punktestand darf in der Statusanzeige interaktiv sein.");
   return html;
 };
 function statusRow(html) {
@@ -104,6 +106,7 @@ function statusRow(html) {
   assert.ok(start >= 0 && end > start, "Die Statusleiste vor der Insel fehlt.");
   return html.slice(start, end);
 }
+const pointsButton = (status) => status.match(/<button\b[^>]*class="[^"]*\bcatan-status-points\b[^"]*"[^>]*>/)?.[0];
 const overview = (game, viewerId, extra = {}) => render(OverviewPanel, { game: catanView(game, viewerId), page: "menu", setPage() {}, activity: [], unreadActivity: [], unread: 0, onRead() {}, local: false, busy: false, ...extra });
 function labelledButton(html, label) {
   const button = (html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []).find((element) => element.includes(`aria-label="${label}"`));
@@ -155,14 +158,17 @@ test("zeigt fünf angeheftete Menübereiche mit sprechenden Gruppen", () => {
   assert.doesNotMatch(html, /catan-hand-meta|>Deine Rohstoffe<|aria-label="Spielübersicht öffnen"/);
   assert.match(labelledButton(html, "Karten öffnen, 0 Rohstoffkarten"), /catan-hand-total[^>]*>[\s\S]*?<b class="catan-hand-count">0<\/b>/);
   assert.doesNotMatch(html, /Deine Karten öffnen/);
-  assert.match(html, /class="catan-status-points" role="status" aria-label="Punktestand: Du hast 0 von 12 Siegpunkten"/);
+  const points = pointsButton(statusRow(html));
+  assert.ok(points, "Die Punkteanzeige öffnet die Punktetafel.");
+  assert.match(points, /aria-label="[^"]*Punktetafel[^"]*"/);
+  assert.equal(attribute(points, "aria-expanded"), "false");
   // Das Brett trägt keine eigene Kopfzeile und keine Legende mehr; beides kostete dauerhaft Platz.
   assert.doesNotMatch(html, /catan-board-toolbar|catan-board-legend/);
   assert.match(html, /class="catan-board-controls"/);
   assert.doesNotMatch(html, /catan-board-selection|Vorheriger Bauplatz|Nächster Bauplatz/);
 });
 
-test("zeigt die Person am Zug, einen Phasenhinweis, Würfel und Punkte in der Statusleiste", () => {
+test("zeigt die Person am Zug, Würfel und eigene Punkte in der Statusleiste", () => {
   let game = foundedGame();
   const active = game.players[game.currentPlayer].id; const other = game.players.find((p) => p.id !== active).id;
   const name = game.players[game.currentPlayer].name;
@@ -173,10 +179,9 @@ test("zeigt die Person am Zug, einen Phasenhinweis, Würfel und Punkte in der St
   assert.ok(status, "Die Statuszeile fehlt.");
   assert.ok(status.includes(playerName));
   assert.match(status, /<span class="sr-only">Ist am Zug\.<\/span>/);
-  assert.match(status, /Würfelt als Nächstes/);
-  assert.match(status, /Punktestand: Du hast 2 von 10 Siegpunkten/);
+  assert.match(pointsButton(status), /aria-label="[^"]*Punktetafel[^"]*"/);
   assert.match(status, /<div class="catan-status-main" aria-live="polite" aria-atomic="true">/);
-  assert.doesNotMatch(status, /<button[^>]*class="catan-status-main"|Zug erklären|aria-expanded|lucide-chevron-down|catan-phase-help|Warten auf den Würfelwurf/);
+  assert.doesNotMatch(status, /<button[^>]*class="catan-status-main"|Zug erklären|catan-phase-help|Warten auf den Würfelwurf/);
   const own = ui(game, active);
   const ownStatus = statusRow(own);
   assert.ok(ownStatus.includes(playerName));
@@ -192,7 +197,7 @@ test("zeigt die Person am Zug, einen Phasenhinweis, Würfel und Punkte in der St
   assert.match(result, /<span aria-hidden="true">6<\/span>/);
 });
 
-test("Statusleiste bleibt in jeder Phase auch lokal, beschäftigt und offline reine Anzeige", () => {
+test("Statusleiste bietet in allen Phasen ausschließlich die Punktetafel als Statusaktion an", () => {
   const founded = foundedGame();
   for (const phase of ["map_vote", "setup_settlement", "setup_road", "roll", "main", "discard", "robber", "steal", "free_roads", "finished"]) {
     const game = phase === "map_vote" ? createCatanGame(seats, 10, sequence([0])) : structuredClone(founded);
@@ -204,11 +209,30 @@ test("Statusleiste bleibt in jeder Phase auch lokal, beschäftigt und offline re
     if (phase === "finished") game.winner = actor;
     for (const viewer of [actor, game.players.find((player) => player.id !== actor).id]) for (const local of [false, true]) for (const busy of [false, true]) for (const offline of [false, true]) {
       const status = statusRow(ui(game, viewer, { local, busy, offline, onHide() {} }));
-      assert.doesNotMatch(status, /catan-status-actions|tabindex=|Punktestand öffnen|Handkarten verdecken|Gerät weitergeben/);
+      assert.doesNotMatch(status, /catan-status-actions|tabindex=|Handkarten verdecken|Gerät weitergeben/);
       assert.equal(status.includes("Verbindung unterbrochen"), offline);
-      assert.equal(status.includes('class="catan-status-points" role="status"'), phase !== "map_vote");
+      assert.equal(Boolean(pointsButton(status)), phase !== "map_vote");
     }
   }
+});
+
+test("die aktive Gegenspielerin zeigt öffentliche Punkte, Rohstoffkarten und gehaltene Sonderkarten", () => {
+  const game = foundedGame();
+  game.phase = "main";
+  const actor = game.players[game.currentPlayer];
+  const viewer = game.players.find((player) => player !== actor);
+  actor.resources = { ...emptyResources(), wood: 9 };
+  actor.development = [{ id: "geheimer-punkt", type: "victory", boughtOnTurn: 1 }];
+  game.longestRoad = actor.id;
+  game.largestArmy = actor.id;
+  const status = statusRow(ui(game, viewer.id));
+  assert.match(status, /data-catan-status-player-stats/);
+  assert.match(status, /data-catan-status-player-points[^>]*aria-label="6 Siegpunkte"/);
+  assert.match(status, /data-catan-status-player-hand[^>]*aria-label="9 Rohstoffkarten"/);
+  assert.match(status, /Längste (Handelsstraße|Straße)/);
+  assert.match(status, /Größte Rittermacht/);
+  assert.doesNotMatch(status, /Kann bauen und handeln/);
+  assert.doesNotMatch(statusRow(ui(game, actor.id)), /data-catan-status-player-stats/);
 });
 
 test("Ganze Insel bleibt als Reset auch beim Erkunden und während einer Spielaktion erreichbar", () => {

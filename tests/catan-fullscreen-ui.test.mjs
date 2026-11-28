@@ -61,7 +61,10 @@ const ui = (game, viewerId, extra = {}) => {
   const start = html.indexOf('class="catan-status"');
   const end = html.indexOf('<div class="catan-world">', start);
   assert.ok(start >= 0 && end > start, "Die Statusleiste vor der Insel fehlt.");
-  assert.doesNotMatch(html.slice(start, end), /<button\b|role="button"/, "Die Vollbild-Statusanzeige enthält keine Buttons.");
+  const status = html.slice(start, end);
+  const scoreboard = /<button\b[^>]*class="[^"]*\bcatan-status-points\b[^"]*"[^>]*>[\s\S]*?<\/button>/;
+  if (game.phase !== "map_vote") assert.match(status, scoreboard);
+  assert.doesNotMatch(status.replace(scoreboard, ""), /<button\b|role="button"/, "Nur die Punktetafel darf im Vollbildstatus interaktiv sein.");
   assert.match(html, /<div class="catan-status-bar(?: is-yours)?"><button[^>]*catan-fullscreen-toggle[^>]*aria-label="Vollbild der Insel schließen"/);
   return html;
 };
@@ -135,12 +138,12 @@ test("Vollbild hält Insel und Hand einmal montiert und zeigt fünf Navigationse
 test("Vollbild zeigt die beiden gewürfelten Flächen in ihrer Reihenfolge", () => {
   const game = foundedGame();
   const actor = game.players[game.currentPlayer].id;
-  for (const [dice, faces] of [[[1, 5], ["⚀", "⚄"]], [[2, 4], ["⚁", "⚃"]]]) {
+  for (const dice of [[1, 5], [2, 4]]) {
     game.dice = dice;
     const html = ui(game, actor);
     const roll = html.slice(html.indexOf('class="catan-status-roll"'), html.indexOf('class="catan-status-points"'));
     assert.match(roll, new RegExp(`aria-label="Würfel: ${dice[0]} und ${dice[1]}, Summe 6"`));
-    assert.deepEqual([...roll.matchAll(/<span aria-hidden="true">([^<]+)<\/span>/g)].map(([, face]) => face), faces);
+    assert.deepEqual([...roll.matchAll(/data-catan-die-face="(\d+)"/g)].map(([, face]) => Number(face)), dice);
   }
 });
 

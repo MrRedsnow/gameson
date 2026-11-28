@@ -138,6 +138,21 @@
 .catan-dice-overlay { position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center; gap:clamp(18px,5vw,32px); background:transparent; pointer-events:none; user-select:none; overflow:hidden; color:#ffe7b1; font-family:Arial,Helvetica,sans-serif; font-size:clamp(5rem,18vw,8rem); font-weight:400; line-height:1; }
 .catan-dice-slot, .catan-dice-flight { display:block; }
 .catan-dice-flight { transform-origin:center; will-change:transform; filter:drop-shadow(0 14px 16px #0009); }
+.catan-die-face { position:relative; display:block; width:1em; height:1em; border:.055em solid currentColor; border-radius:.18em; }
+.catan-die-face::before {
+  --catan-die-corners:-.23em -.23em 0 currentColor,.23em -.23em 0 currentColor,-.23em .23em 0 currentColor,.23em .23em 0 currentColor;
+  content:"";
+  position:absolute;
+  inset:50% auto auto 50%;
+  width:.115em;
+  height:.115em;
+  border-radius:50%;
+  transform:translate(-50%,-50%);
+}
+.catan-die-face:is([data-catan-die-face="1"],[data-catan-die-face="3"],[data-catan-die-face="5"])::before { background:currentColor; }
+.catan-die-face:is([data-catan-die-face="2"],[data-catan-die-face="3"])::before { box-shadow:-.23em -.23em 0 currentColor,.23em .23em 0 currentColor; }
+.catan-die-face:is([data-catan-die-face="4"],[data-catan-die-face="5"])::before { box-shadow:var(--catan-die-corners); }
+.catan-die-face[data-catan-die-face="6"]::before { box-shadow:var(--catan-die-corners),-.23em 0 0 currentColor,.23em 0 0 currentColor; }
 .catan-players { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:16px; }
 .catan-players>div { border:1px solid #394e58; border-top:3px solid var(--player-color); background:#172a34; border-radius:10px; padding:12px; min-width:0; }
 .catan-players>div.is-active { background:#29424c; }
@@ -729,7 +744,8 @@
 .catan-theme .catan-world .is-game-menu .catan-screen-actions [data-slot=button] { min-width:0; min-height:44px; margin:0; padding:8px 12px; border-radius:var(--catan-glass-button-radius); }
 
 .catan-play>.catan-status-bar { min-height:60px; padding:6px 4px 6px clamp(8px,2vw,16px); border-radius:16px; }
-.catan-play .catan-status { flex-wrap:wrap; gap:clamp(6px,1.2vw,14px); }
+.catan-play .catan-status { position:relative; flex-wrap:wrap; gap:clamp(6px,1.2vw,14px); }
+.catan-play>.catan-status-bar:has(.catan-scoreboard) { position:relative; z-index:3; }
 .catan-play>.catan-status-bar.is-yours { border-color:#c69e527d; background:linear-gradient(105deg,#193c47,#0b2533 75%); }
 .catan-theme .catan-status-main { flex:1 1 min(100%,9rem); gap:9px; }
 .catan-status-main .catan-player-dot { flex:0 0 9px; width:9px; height:9px; }
@@ -740,13 +756,55 @@
 .catan-status-hint { color:#c1d5dc; }
 .catan-status-copy .catan-status-offline { display:flex; align-items:center; gap:5px; color:#ffd29a; }
 .catan-status-offline svg { flex:0 0 14px; width:14px; height:14px; }
-.catan-status-metrics { display:flex; gap:4px; max-width:100%; margin-inline-start:auto; }
-.catan-play .catan-status-roll, .catan-theme .catan-play .catan-status-points { display:grid; align-content:center; justify-items:center; gap:2px; min-width:46px; min-height:40px; width:auto; height:auto; padding:3px clamp(4px,1.1vw,12px); border:1px solid #6b9dae36; border-radius:10px; background:#061c2a75; line-height:1; }
-.catan-theme .catan-play .catan-status-points { font-size:1rem; }
-.catan-status-roll>svg { width:21px; height:21px; }
+.catan-status-player-stats { display:flex; flex-wrap:wrap; align-items:center; gap:3px 7px; color:#d5e4e8; font-size:.75rem; font-variant-numeric:tabular-nums; line-height:1; }
+.catan-status-player-stat { display:inline-flex; align-items:center; gap:2px; }
+.catan-status-player-stat>svg { width:14px; height:14px; flex:none; stroke-width:1.6; }
+.catan-player-award { display:inline-flex; align-items:center; color:var(--primary); }
+.catan-status-metrics { display:flex; flex:0 0 auto; align-items:center; gap:4px; max-width:100%; margin-inline-start:auto; }
+.catan-play .catan-status-roll, .catan-theme .catan-play .catan-status-points { display:grid; align-content:center; justify-items:center; gap:2px; min-width:46px; min-height:44px; width:auto; height:auto; padding:3px clamp(4px,1.1vw,12px); border:1px solid #6b9dae36; border-radius:10px; background:#061c2a75; line-height:1; }
+.catan-theme .catan-play .catan-status-points { display:flex; align-items:center; gap:4px; font-size:1rem; white-space:nowrap; }
+.catan-status-points>svg { width:15px; height:15px; flex:none; stroke-width:1.6; }
+.catan-theme .catan-play .catan-status-points[aria-expanded=true] { border-color:#e8c98791; background:#273c3e; }
+@media(hover:hover) { .catan-theme .catan-play .catan-status-points:hover { border-color:#e8c98791; background:#273c3e; } }
+.catan-status-roll>svg { width:26px; height:26px; stroke-width:1.45; }
 .catan-status-dice { display:flex; align-items:center; gap:3px; font-size:.875rem; font-weight:750; font-variant-numeric:tabular-nums; }
-.catan-status .catan-dice { font-size:clamp(1.25rem,4vw,1.875rem); }
+.catan-status .catan-dice { font-size:clamp(1.5rem,4.25vw,2rem); }
 .catan-status .catan-status-metric-label { color:#c1d5dc; font-size:.625rem; font-weight:500; line-height:1.15; text-align:center; }
+.catan-scoreboard {
+  position:absolute;
+  inset-block-start:calc(100% + 8px);
+  inset-inline-end:0;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  inline-size:min(19rem,100%);
+  max-block-size:min(24rem,calc(100dvh - 5.5rem));
+  padding:10px;
+  border:1px solid #4b7181;
+  border-radius:12px;
+  background:var(--popover);
+  color:var(--popover-foreground);
+  box-shadow:0 10px 24px #061a28a6;
+  font-size:.8125rem;
+  line-height:1.25;
+}
+.catan-theme .catan-scoreboard-heading { font-size:.9375rem; font-weight:750; }
+.catan-scoreboard-list { min-block-size:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.catan-scoreboard-table { inline-size:100%; border-collapse:collapse; table-layout:fixed; font-variant-numeric:tabular-nums; }
+.catan-scoreboard-table :is(th,td) { padding-block:6px; text-align:start; }
+.catan-scoreboard-columns { color:var(--muted-foreground); font-size:.6875rem; }
+.catan-scoreboard-columns th { font-weight:600; overflow-wrap:anywhere; }
+.catan-scoreboard-columns th:nth-child(2) { inline-size:29%; }
+.catan-scoreboard-columns th:nth-child(3) { inline-size:27%; }
+.catan-scoreboard-table [data-catan-scoreboard-player] { border-block-start:1px solid #7392a145; }
+.catan-scoreboard-table :is(.catan-scoreboard-columns th:not(:first-child),.catan-scoreboard-hand,.catan-scoreboard-points) { padding-inline-start:4px; text-align:end; }
+.catan-scoreboard-player { font-weight:600; }
+.catan-scoreboard-identity { display:flex; align-items:baseline; gap:6px; }
+.catan-scoreboard-identity .catan-player-dot { width:8px; height:8px; flex:0 0 8px; }
+.catan-scoreboard-player-name { min-inline-size:0; overflow-wrap:anywhere; }
+.catan-scoreboard-turn { display:block; padding-inline-start:14px; color:var(--primary); font-size:.6875rem; font-weight:500; }
+.catan-scoreboard-score { display:flex; align-items:center; justify-content:flex-end; gap:4px; color:var(--primary); font-size:1rem; font-weight:750; }
+.catan-scoreboard-score .catan-player-award>svg { width:14px; height:14px; flex:none; stroke-width:1.6; }
 .catan-play .catan-hand-strip { grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; }
 .catan-world .catan-hand-strip>.catan-hand-resource {
   display:flex;
@@ -896,6 +954,8 @@
 .catan-world .is-game-menu .catan-resource-choices button { border-color:var(--catan-glass-inner-edge); border-radius:var(--catan-glass-inner-radius); background:var(--catan-glass-inner); color:var(--catan-glass-text); }
 .catan-world .is-game-menu .catan-resource-choices button>span { max-width:100%; overflow-wrap:anywhere; }
 .catan-world .is-game-menu .catan-resource-choices button[aria-pressed=true] { border-color:#efcb7d; background:var(--catan-glass-selected); color:#fff1ce; box-shadow:inset 0 0 0 1px #efcb7d55; }
+.catan-world .catan-bank-selection .catan-resource-choices button:disabled { filter:grayscale(1); border-color:var(--catan-glass-inner-edge); background:var(--catan-glass-inner); color:var(--catan-glass-muted); box-shadow:none; }
+.catan-bank-selection .catan-resource-choices button:disabled::after { display:none; }
 .catan-world .is-game-menu .catan-trade-result>div>span { border-radius:12px; border:1px solid rgba(219,247,245,.14); }
 .catan-world .is-game-menu .catan-trade-result .is-gain { background:rgba(58,113,80,var(--catan-glass-alpha)); }
 .catan-world .is-game-menu .catan-trade-result .is-loss { background:rgba(137,86,53,var(--catan-glass-alpha)); }
@@ -1002,13 +1062,12 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
   background:var(--catan-hud-glass);
 }
 .catan-play.is-board-expanded>.catan-status-bar.is-yours { background:linear-gradient(105deg,#193c47c9,var(--catan-hud-glass) 75%); }
-.catan-theme .catan-play.is-board-expanded .catan-status-main { min-height:0; flex-basis:min(100%,7rem); gap:6px; }
+.catan-theme .catan-play.is-board-expanded .catan-status-main { min-height:0; flex-basis:min(100%,6rem); gap:6px; }
 .catan-play.is-board-expanded .catan-status-copy { gap:2px 8px; }
-.catan-play.is-board-expanded .catan-status-metrics { flex-wrap:wrap; justify-content:flex-end; gap:4px 10px; }
-.catan-play.is-board-expanded .catan-status :is(.catan-status-roll,.catan-status-points) {
+.catan-play.is-board-expanded .catan-status-metrics { gap:4px 8px; }
+.catan-play.is-board-expanded .catan-status-roll {
   display:flex;
   align-items:center;
-  flex-wrap:wrap;
   gap:4px;
   min-width:0;
   min-height:0;
@@ -1016,7 +1075,8 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
   border:0;
   background:transparent;
 }
-.catan-play.is-board-expanded .catan-status .catan-dice { font-size:clamp(22px,4vw,30px); }
+.catan-theme .catan-play.is-board-expanded .catan-status-points { padding-inline:5px; }
+.catan-play.is-board-expanded .catan-status .catan-dice { font-size:clamp(24px,4.25vw,32px); }
 .catan-play.is-board-expanded .catan-world { gap:4px; }
 .catan-play.is-board-expanded .catan-hand-bar { width:min(22.5rem,100%); }
 .catan-play.is-board-expanded>.catan-nav .catan-nav-tab { min-height:44px; padding-inline:1px; }
@@ -1052,7 +1112,7 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
   .catan-play .catan-status { gap:4px; }
   .catan-play>.catan-status-bar { padding-inline-start:8px; container-type:inline-size; }
   @container(min-width:14rem) {
-    .catan-play:not(.is-board-expanded) .catan-status :is(.catan-status-roll,.catan-status-points) {
+    .catan-play:not(.is-board-expanded) .catan-status-roll {
       display:grid;
       gap:1px;
       min-width:0;
@@ -1060,16 +1120,18 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
       padding:2px 4px;
     }
   }
-  .catan-theme .catan-status-main { flex-basis:min(100%,7rem); }
+  .catan-theme .catan-status-main { flex-basis:min(100%,6rem); gap:5px; }
   .catan-status-main strong { font-size:.8125rem; }
-  .catan-status .catan-dice { font-size:24px; }
+  .catan-status-player-stats { gap:3px 4px; }
+  .catan-status-player-stat>svg { width:12px; height:12px; }
+  .catan-status .catan-dice { font-size:25px; }
   .catan-theme .catan-nav-tab { font-size:.625rem; }
   .catan-world .is-game-menu>.catan-screen { padding:12px; }
 }
 @media(max-height:600px) {
   .catan-play,.catan-play.is-board-expanded { gap:4px; }
   .catan-play>.catan-status-bar { min-height:48px; padding-block:2px; }
-  .catan-play .catan-status-roll, .catan-theme .catan-play .catan-status-points { display:flex; align-items:center; gap:5px; }
+  .catan-play .catan-status-roll { display:flex; align-items:center; gap:5px; }
   .catan-theme .catan-nav-tab { min-height:48px; padding-block:4px; }
   .catan-world .is-game-menu>.catan-screen { gap:8px; padding:12px; }
   .catan-card-illustration { width:110px; height:110px; margin:0 auto; }
@@ -1091,7 +1153,7 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
   }
   .catan-play:not(.is-board-expanded), .catan-play:not(.is-board-expanded) .catan-world { gap:4px; }
   .catan-play:not(.is-board-expanded)>.catan-status-bar { min-height:50px; padding-block:2px; }
-  .catan-play:not(.is-board-expanded) .catan-status-main { flex-basis:min(100%,7rem); }
+  .catan-play:not(.is-board-expanded) .catan-status-main { flex-basis:min(100%,6rem); }
   .catan-theme .catan-play:not(.is-board-expanded) .catan-nav-tab { min-height:46px; gap:3px; padding-block:4px; }
   .catan-play:not(.is-board-expanded) .catan-nav-icon { height:22px; }
   .catan-play:not(.is-board-expanded) .catan-nav-icon>svg { width:21px; height:21px; }
@@ -1119,8 +1181,8 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
     --catan-side-action-width:clamp(134px,max(22vw,6rem),192px);
   }
   .catan-play:not(.is-board-expanded) .catan-status { display:grid; grid-template-columns:minmax(0,1fr) auto; }
-  .catan-play:not(.is-board-expanded) .catan-status :is(.catan-status-roll,.catan-status-points) { display:grid; gap:2px; padding:2px 6px; }
-  .catan-play:not(.is-board-expanded) .catan-status .catan-dice { font-size:clamp(20px,3vw,28px); }
+  .catan-play:not(.is-board-expanded) .catan-status-roll { display:grid; gap:2px; padding:2px 6px; }
+  .catan-play:not(.is-board-expanded) .catan-status .catan-dice { font-size:clamp(24px,3.3vw,30px); }
   .catan-theme .catan-play:not(.is-board-expanded) .catan-nav-tab { flex-direction:row; gap:4px; }
   .catan-play:not(.is-board-expanded) .catan-nav-icon { flex:0 0 22px; }
   .catan-play:not(.is-board-expanded) .catan-nav-label { hyphens:auto; }

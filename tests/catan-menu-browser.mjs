@@ -31,18 +31,70 @@ async function loadPreview(page) {
   await expect(page.locator(".catan-board")).toBeVisible();
   await expect(page.locator(".catan-nav .sr-only").first()).toHaveCSS("position","absolute");
 }
-async function assertDisplayOnlyStatus(page) {
+async function assertStatusControls(page) {
   const bar = page.locator(".catan-status-bar");
   const status = bar.locator(".catan-status");
+  const points = status.locator("button.catan-status-points");
+  const expectedPoints = await page.locator(".catan-play.is-map-vote").count() ? 0 : 1;
   await expect(status).toBeVisible();
-  await expect(status.locator('button, [role="button"], a, input, select, textarea, [tabindex]')).toHaveCount(0);
-  await expect(bar.getByRole("button")).toHaveCount(1);
+  await expect(status.locator('button:not(.catan-status-points), [role="button"], a, input, select, textarea, [tabindex]')).toHaveCount(0);
+  await expect(points).toHaveCount(expectedPoints);
+  await expect(bar.getByRole("button")).toHaveCount(1 + expectedPoints);
   await expect(bar.locator(".catan-fullscreen-toggle")).toBeVisible();
 }
 async function visibleInViewport(locator, width, height) {
   await expect(locator).toBeVisible();
   const box = await locator.boundingBox();
   assert.ok(box.x >= -1 && box.y >= -1 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1, `Control clipped: ${JSON.stringify(box)} at ${width}×${height}`);
+}
+async function assertScoreboard(page, expanded) {
+  await scenario(page, "rich");
+  await scenario(page, "scoreboard");
+  if (expanded) await page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
+  const play = page.locator(".catan-play");
+  const points = play.getByRole("button", { name: /Punktetafel/ });
+  const scoreboard = play.getByRole("region", { name: "Punktetafel", exact: true });
+  const rows = scoreboard.locator("[data-catan-scoreboard-player]");
+  const player = (id) => scoreboard.locator(`[data-catan-scoreboard-player="${id}"]`);
+  const board = play.locator(".catan-board");
+  const initialViewBox = await board.getAttribute("viewBox");
+
+  await expect(points).toHaveAttribute("aria-expanded", "false");
+  await expect(points.getByText("Punkte", { exact: true })).toBeHidden();
+  await points.tap();
+  await expect(points).toHaveAttribute("aria-expanded", "true");
+  await expect(points).toHaveAttribute("aria-controls", await scoreboard.getAttribute("id"));
+  await visibleInViewport(scoreboard, 320, 568);
+  await expect(rows).toHaveCount(4);
+  for (const row of await rows.all()) await visibleInViewport(row, 320, 568);
+  await expect(player("qa-0").locator("[data-catan-scoreboard-points]")).toHaveText(/^3\b/);
+  await expect(player("qa-1").locator("[data-catan-scoreboard-points]")).toHaveText(/^4\b/);
+  await expect(player("qa-0").locator("[data-catan-scoreboard-hand]")).toHaveText(/^25\b/);
+  await expect(player("qa-1").locator("[data-catan-scoreboard-hand]")).toHaveText(/^5\b/);
+  await expect(player("qa-1").locator('[data-catan-scoreboard-award="longestRoad"]')).toBeVisible();
+  await expect(player("qa-2").locator('[data-catan-scoreboard-award="largestArmy"]')).toBeVisible();
+  await expect(scoreboard.locator("[data-catan-scoreboard-award]")).toHaveCount(2);
+  // Simulate an incoming update without a pointer press on the open score view.
+  await page.locator(".qa-controls button").filter({ hasText: "Bestand leeren" }).evaluate((button) => button.click());
+  await expect(player("qa-0").locator("[data-catan-scoreboard-hand]")).toHaveText(/^0\b/);
+  await expect(board).toHaveAttribute("viewBox", initialViewBox);
+  await page.keyboard.press("Escape");
+  await expect(scoreboard).toBeHidden();
+  await expect(points).toHaveAttribute("aria-expanded", "false");
+  await expect(points).toBeFocused();
+  if (expanded) await expect(play).toHaveClass(/is-board-expanded/);
+  await points.press("Enter");
+  await expect(scoreboard).toBeVisible();
+  await play.locator(".catan-status-roll").tap();
+  await expect(scoreboard).toBeHidden();
+
+  await play.getByRole("button", { name: "Zug beenden", exact: true }).click();
+  const opponent = play.locator("[data-catan-status-player-stats]");
+  await expect(play.locator(".catan-status-copy > strong")).toHaveText("Benjamin Alexander");
+  await expect(opponent.locator("[data-catan-status-player-points]")).toHaveText(/^4\b/);
+  await expect(opponent.locator("[data-catan-status-player-hand]")).toHaveText(/^5\b/);
+  await expect(opponent.getByRole("img", { name: "Längste Straße", exact: true })).toBeVisible();
+  await expect(opponent.getByRole("img", { name: "Größte Rittermacht", exact: true })).toHaveCount(0);
 }
 async function assertSlidingHighlight(page, reducedMotion) {
   await page.emulateMedia({ reducedMotion });
@@ -283,7 +335,7 @@ try {
       assert.ok(Math.abs(endTurnBox.x + endTurnBox.width / 2 - actionsBox.x - actionsBox.width / 2) < 1, "End turn must be centered in the space reserved for turn actions");
       for (const id of ["bauen", "handel", "karten", "uebersicht"]) {
         await nav(page, id).click();
-        await assertDisplayOnlyStatus(page);
+        await assertStatusControls(page);
         const panel = menu(page, id);
         await expect(panel).toBeVisible();
         await expect(endTurn).toBeHidden();
@@ -428,6 +480,12 @@ try {
   await assertResourceHand(widePhone, { expanded: true, mobile: true });
   await widePhone.close();
 
+  const scoreboardPhone = await browser.newPage({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+  scoreboardPhone.on("pageerror", (error) => errors.push(error.message));
+  await loadPreview(scoreboardPhone);
+  for (const expanded of [false, true]) await assertScoreboard(scoreboardPhone, expanded);
+  await scoreboardPhone.close();
+
   console.log("Catan menu layouts passed at four viewport sizes, with fullscreen resources also checked on a wide landscape phone.");
   const statusPage = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
   statusPage.on("pageerror", (error) => errors.push(error.message));
@@ -439,19 +497,19 @@ try {
     if (name === "waiting") await expect(statusPage.locator(".catan-status-copy > strong")).toHaveText("Anna");
     for (const local of [false, true]) {
       await qa(statusPage, () => statusPage.getByLabel("Lokales Spiel", { exact: true }).setChecked(local));
-      await assertDisplayOnlyStatus(statusPage);
+      await assertStatusControls(statusPage);
       for (const id of ["karten", "bauen", "handel", "uebersicht"]) {
         if (await nav(statusPage, id).isDisabled()) continue;
         await nav(statusPage, id).click();
         await expect(menu(statusPage, id)).toBeVisible();
-        await assertDisplayOnlyStatus(statusPage);
+        await assertStatusControls(statusPage);
       }
       await qa(statusPage, async () => {
         await statusPage.getByLabel("Aktion blockieren", { exact: true }).check();
         await statusPage.getByRole("checkbox", { name: "Verbindung unterbrochen", exact: true }).check();
       });
       await nav(statusPage, "uebersicht").click();
-      await assertDisplayOnlyStatus(statusPage);
+      await assertStatusControls(statusPage);
       await expect(statusPage.locator(".catan-status-offline")).toBeVisible();
       await qa(statusPage, async () => {
         await statusPage.getByLabel("Aktion blockieren", { exact: true }).uncheck();
@@ -460,7 +518,7 @@ try {
     }
   }
 
-  console.log("Catan display-only status passed for all phases with open menus, local/online play and normal/expanded layouts.");
+  console.log("Catan status controls passed for all phases with open menus, local/online play and normal/expanded layouts.");
   // Opening a menu during an active placement used to insert a header button.
   for (const expanded of [false, true]) for (const [name, building] of [["rich", "Straße"], ["build-settlement", "Siedlung"], ["rich", "Stadt"]]) {
     await scenario(statusPage, name);
@@ -474,14 +532,14 @@ try {
     await expect(firstPlacement).toBeFocused();
     for (const id of ["karten", "bauen", "handel", "uebersicht"]) {
       await nav(statusPage, id).click();
-      await assertDisplayOnlyStatus(statusPage);
+      await assertStatusControls(statusPage);
     }
     await nav(statusPage, "insel").click();
     await statusPage.getByRole("button", { name: "Abbrechen", exact: true }).click();
     await expect(menu(statusPage, "bauen")).toBeVisible();
   }
 
-  console.log("Catan display-only status passed during road, settlement and city placement.");
+  console.log("Catan status controls passed during road, settlement and city placement.");
   // Privacy controls live in Overview and still close fullscreen before handoff.
   for (const [width, height] of sizes) for (const expanded of [false, true]) for (const name of ["rich", "map-vote"]) {
     await statusPage.setViewportSize({ width, height });
@@ -499,7 +557,7 @@ try {
     await hide.click();
     await expect(statusPage.locator('output[aria-label="Verdeckte Handkarten"]')).toHaveText(String(count + 1));
     await expect(statusPage.locator(".catan-play")).not.toHaveClass(/is-board-expanded/);
-    await assertDisplayOnlyStatus(statusPage);
+    await assertStatusControls(statusPage);
     await qa(statusPage, () => statusPage.getByLabel("Lokales Spiel", { exact: true }).uncheck());
     await nav(statusPage, "uebersicht").click();
     await expect(menu(statusPage, "uebersicht").locator(".catan-hide-button")).toHaveCount(0);
@@ -584,10 +642,10 @@ try {
   await scenario(page, "discard");
   await expect(menu(page, "karten").getByRole("heading", { name: "Rohstoffe abgeben", exact: true })).toBeVisible();
 
-  // Close the menu to reach the island action; the header stays display-only.
+  // Close the menu to reach the island action; the header keeps the scoreboard shortcut.
   await scenario(page, "roll");
   await nav(page, "bauen").click();
-  await assertDisplayOnlyStatus(page);
+  await assertStatusControls(page);
   await nav(page, "insel").click();
   await page.locator(".catan-island-dock").getByRole("button", { name: "Würfeln", exact: true }).click();
   await expect(build.getByText("Würfle zuerst.", { exact: true })).toHaveCount(0);
@@ -665,7 +723,7 @@ try {
   await page.screenshot({ path: `${output}844x390-expanded-large-text.png` });
   await page.close();
   assert.deepEqual(errors, [], "Browser errors");
-  console.log("Catan menu browser checks passed: four sizes, display-only status in every phase, normal/expanded layouts, local handoff, selection, trade, mandatory tasks, keyboard and 200% text.");
+  console.log("Catan menu browser checks passed: four sizes, status controls in every phase, scoreboard, normal/expanded layouts, local handoff, selection, trade, mandatory tasks, keyboard and 200% text.");
 } finally {
   await browser.close();
 }
