@@ -1,20 +1,19 @@
 "use client";
 
-import { Component, createRef, useEffect, useId, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowRightLeft, ChevronRight, FileBadge, Hourglass, Landmark, Minus, Plus, Tag, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PLAYER_COLORS, RESOURCES, RESOURCE_INFO, catanResourceCardsPerType, emptyResources, isTradeRecipient, resourceCount, tradeRatio, type CatanView, type Resource, type Resources } from "@/lib/catan";
 import { missingResources } from "@/lib/catan-ux";
 import { ResourceIcon } from "./board";
 import { BagText, ResourceChoices, Screen, type Send } from "./play-primitives";
-import { visibleTradeIconCenter, type TradeFlightSnapshot } from "./resource-hand";
 
-export function TradeInventoryPreview({ resources, give, receive, unavailable, showReason = true, ref }: { resources: Resources; give: Partial<Resources>; receive: Partial<Resources>; unavailable?: string; showReason?: boolean; ref?: Ref<HTMLElement> }) {
+export function TradeInventoryPreview({ resources, give, receive, unavailable, showReason = true }: { resources: Resources; give: Partial<Resources>; receive: Partial<Resources>; unavailable?: string; showReason?: boolean }) {
   const reason = unavailable || missingResources(resources, give);
   const changes = RESOURCES.map((resource) => ({ resource, amount: (receive[resource] ?? 0) - (give[resource] ?? 0) }))
     .filter(({ amount }) => amount !== 0)
     .sort((a, b) => Math.sign(a.amount) - Math.sign(b.amount));
-  return <section ref={ref} className="catan-trade-result" aria-label="Rohstoffvorschau">
+  return <section className="catan-trade-result" aria-label="Rohstoffvorschau">
     <h3>Dein Bestand danach</h3>
     <div>{changes.map(({ resource, amount }) => <span key={resource} className={amount > 0 ? "is-gain" : "is-loss"}><ResourceIcon resource={resource} /><strong>{RESOURCE_INFO[resource].label}</strong><b>{`${amount > 0 ? "+" : "-"}${Math.abs(amount)}`}</b><small>{reason ? "Danach —" : `Danach ${resources[resource] + amount}`}</small></span>)}</div>
     {reason && showReason && <p className="catan-inline-hint" role="status">{reason}</p>}
@@ -36,42 +35,8 @@ function summarizeQuantities(quantities: Resources, sign: -1 | 1) {
 }
 
 type TradePanelProps = { game: CatanView; send: Send; busy: boolean; turnActions?: ReactNode; onClose?: () => void };
-type TradeFlightProps = TradePanelProps & { tradeFlightSnapshot?: RefObject<TradeFlightSnapshot | null> };
 
-export class TradePanel extends Component<TradeFlightProps> {
-  private preview = createRef<HTMLElement>();
-
-  getSnapshotBeforeUpdate(previous: TradeFlightProps): TradeFlightSnapshot | null {
-    const { game, tradeFlightSnapshot } = this.props;
-    const offerId = previous.game.trade?.id;
-    const preview = this.preview.current;
-    if (!tradeFlightSnapshot || !preview || offerId === undefined || offerId === game.trade?.id) return null;
-
-    // Confirming an offer can replace the title and move its icons before the preview disappears.
-    const fallback = visibleTradeIconCenter(preview.closest(".catan-screen")?.querySelector<SVGSVGElement>(".catan-screen-heading > svg"));
-    const origins: TradeFlightSnapshot["origins"] = {};
-    for (const icon of preview.querySelectorAll<SVGSVGElement>(".is-gain > svg[data-resource]")) {
-      const resource = icon.getAttribute("data-resource") as Resource;
-      const origin = visibleTradeIconCenter(icon) ?? fallback;
-      if (origin) origins[resource] = origin;
-    }
-    const snapshot = { offerId, origins };
-    tradeFlightSnapshot.current = snapshot;
-    return snapshot;
-  }
-
-  componentDidUpdate(_previous: TradeFlightProps, _state: unknown, snapshot: TradeFlightSnapshot | null) {
-    const target = this.props.tradeFlightSnapshot;
-    if (!target || !snapshot) return;
-    queueMicrotask(() => { if (target.current === snapshot) target.current = null; });
-  }
-
-  render() {
-    return <TradePanelContent {...this.props} previewRef={this.preview} />;
-  }
-}
-
-function TradePanelContent({ game, send, busy, turnActions, onClose, previewRef }: TradePanelProps & { previewRef: Ref<HTMLElement> }) {
+export function TradePanel({ game, send, busy, turnActions, onClose }: TradePanelProps) {
   const me = game.me!; const active = game.players[game.currentPlayer]; const isTurn = active.id === me.id; const open = game.phase === "main";
   const recipients = game.players.filter((p) => p.id !== me.id && (isTurn || p.id === active.id));
   const [view, setView] = useState<View>("choice"); const [toId, setToId] = useState<string | null>("");
@@ -140,7 +105,7 @@ function TradePanelContent({ game, send, busy, turnActions, onClose, previewRef 
       {incoming && <Button className="catan-primary" aria-describedby={reason ? hintId : undefined} disabled={busy || Boolean(reason)} onClick={async () => { if (await send({ type: "accept_trade", offerId: offer.id })) reset(); }}>{acceptLabel}</Button>}
     </> : undefined}>
       <div className="catan-exchange"><p><span>{involved ? "Du gibst" : `${from.name} gibt`}</span><strong><BagText bag={payment} /></strong></p><p><span>{involved ? "Du erhältst" : `${from.name} erhält`}</span><strong><BagText bag={receipt} /></strong></p></div>
-      {involved && <TradeInventoryPreview ref={previewRef} resources={me.resources} give={payment} receive={receipt} showReason={!incoming} />}
+      {involved && <TradeInventoryPreview resources={me.resources} give={payment} receive={receipt} showReason={!incoming} />}
       {offer.toId === null ? <p className="catan-inline-hint">{ownOffer ? `${waitingNames} können dein Angebot annehmen. ${firstAcceptanceHint}` : incoming ? `${firstAcceptanceHint} Wenn du ablehnst, bleibt das Angebot für die anderen offen.` : "Du hast dieses Angebot abgelehnt. Die anderen können weiterhin antworten."}</p> : !incoming && <p className="catan-inline-hint">{ownOffer ? `${toName} entscheidet über dein Angebot.` : "Dieser Handel muss zuerst abgeschlossen werden."}</p>}
     </Screen>;
   }

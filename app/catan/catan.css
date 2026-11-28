@@ -590,10 +590,6 @@
 .catan-hand-bar .catan-hand-count.is-gaining { color:#baf7cb; }
 .catan-hand-bar.is-fading .catan-hand-gain { opacity:0; }
 .catan-hand-bar.is-fading .catan-hand-count.is-gaining { color:inherit; }
-.catan-resource-flights { position:fixed; inset:0; z-index:80; pointer-events:none; user-select:none; overflow:hidden; }
-.catan-resource-flights[data-catan-trade-flights] { z-index:120; }
-.catan-resource-flight { position:fixed; display:grid; place-items:center; width:34px; height:34px; border:1px solid #b8d7bf; border-radius:50%; background:#17372bf2; box-shadow:0 3px 12px #0008,0 0 10px #86d5a52e; pointer-events:none; transform-origin:center; will-change:transform,opacity; }
-.catan-resource-flight>svg { display:block; width:24px; height:24px; }
 @media(prefers-reduced-motion:reduce) {
   .catan-hand-bar .catan-hand-count,
   .catan-hand-bar .catan-hand-gain,

@@ -157,6 +157,7 @@ async function assertResourceHand(page, { expanded, mobile }) {
   }
   await expect(total).toHaveAccessibleName(/^25 Rohstoffkarten\./);
   await expect(total.locator("svg")).toHaveClass(/\blucide-wallet-cards\b/);
+  await expect(total.locator(".catan-hand-feedback")).toHaveCount(0);
   const labels = hand.locator(".catan-hand-resource > small");
   await expect(labels).toHaveText(["Holz", "Lehm", "Wolle", "Getreide", "Erz", "Karten"]);
   for (const label of await labels.all()) {
@@ -410,14 +411,6 @@ try {
           assert.ok(fitting.bodyHeight <= fitting.contentHeight + 1, "Short desktop menu does not inflate its content area");
           if (id === "bauen" || id === "handel") assert.ok(fitting.height < fitting.cap - 20, "Short desktop menu fits its content instead of filling the height cap");
         }
-        if (id === "bauen") assert.ok(await panel.evaluate((element, isExpanded) => {
-          const box = element.getBoundingClientRect(); const x = box.left + 25; const y = box.top + 35;
-          const overlay = document.createElement("div"); overlay.className = "catan-resource-flights";
-          const token = document.createElement("span"); token.className = "catan-resource-flight";
-          Object.assign(token.style, { left: `${x - 17}px`, top: `${y - 17}px`, pointerEvents: "auto" });
-          overlay.append(token); (isExpanded ? element.closest(".catan-play") : document.body).append(overlay);
-          const menuIsAbove = element.contains(document.elementFromPoint(x, y)); overlay.remove(); return menuIsAbove;
-        }, expanded), "Resource flights must stay below the menu");
         if (expanded) {
           const hand = await page.locator(".catan-hand-bar").boundingBox();
           const sheet = await panel.boundingBox();

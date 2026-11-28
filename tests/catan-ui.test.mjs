@@ -432,7 +432,7 @@ test("heftet die eigenen Rohstoffe über alle Menübereiche an", () => {
   assert.ok(barStart < firstPanel);
   assert.equal((html.match(/catan-hand-strip/g) ?? []).length, 1);
   assert.doesNotMatch(bar, /catan-hand-meta|>Deine Rohstoffe</);
-  assert.match(bar, /data-catan-resource="ore"[\s\S]*catan-hand-total[^>]*>[\s\S]*lucide-wallet-cards[\s\S]*<b class="catan-hand-count">9<\/b><small>Karten<\/small>/);
+  assert.match(bar, /data-catan-resource="ore"[\s\S]*catan-hand-total[^>]*>[\s\S]*lucide-wallet-cards[\s\S]*<b class="catan-hand-count">9<\/b><small>Karten<\/small><\/span>/);
   assert.match(bar, /<div\b[^>]*class="catan-hand-strip"[^>]*role="group"[^>]*aria-label="Deine Rohstoffe: 3 Holz, 2 Lehm, 2 Wolle, 1 Getreide, 1 Erz"/);
   assert.doesNotMatch(bar, /<button[^>]*class="catan-hand-strip"/);
   assert.match(html, /<div class="catan-hand-bar is-warn">/);

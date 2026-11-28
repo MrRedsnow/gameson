@@ -278,14 +278,27 @@ try {
   await trigger(fallback,"handel").click();
   const activeTrade = panel(fallback,"handel");
   await activeTrade.locator(".catan-trade-option").filter({hasText:"Hafen & Bank"}).click();
+  await fallback.evaluate(() => {
+    const selector = ".catan-resource-flights, .catan-resource-flight";
+    let flightMounted = false;
+    const observer = new MutationObserver((records) => {
+      flightMounted ||= records.some(({ addedNodes }) => Array.from(addedNodes).some((node) => (
+        node instanceof Element && (node.matches(selector) || node.querySelector(selector))
+      )));
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    window.finishTradeObservation = () => {
+      observer.disconnect();
+      return flightMounted;
+    };
+  });
   await activeTrade.getByRole("button",{name:"Tausch bestätigen",exact:true}).click();
-  const tradeFlights = fallback.locator("[data-catan-trade-flights]");
-  await expect(tradeFlights.locator('svg[data-resource="brick"]')).toBeVisible();
-  await expect(tradeFlights).toHaveCSS("pointer-events","none");
-  assert.ok(Number(await tradeFlights.evaluate((element) => getComputedStyle(element).zIndex)) > Number(await activeTrade.evaluate((element) => getComputedStyle(element).zIndex)), "Trade flights render above the active menu");
   await expect(fallback.locator('.catan-hand-resource[data-catan-resource="wood"] .catan-hand-loss')).toBeVisible();
   await expect(fallback.locator('.catan-hand-resource[data-catan-resource="brick"] .catan-hand-gain')).toBeVisible();
-  await expect(tradeFlights).toHaveCount(0);
+  const total = fallback.locator(".catan-hand-total");
+  await expect(total.locator(".catan-hand-count")).toHaveText("22");
+  await expect(total.locator(".catan-hand-feedback")).toHaveCount(0);
+  assert.equal(await fallback.evaluate(() => window.finishTradeObservation()), false, "A trade updates the hand without launching resource icons");
   await expect(activeTrade).toBeVisible();
   assert.equal(await fallback.locator(".catan-world-sea").getAttribute("data-catan-sea-ready"),"true","Confirmed loss/gain feedback retains the active sea");
   await auditWorld(fallback,"handel"); await capture(fallback,"390x844-glass-active-gain-loss");

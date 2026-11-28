@@ -5,7 +5,7 @@ import { ArrowRightLeft, BookOpen, Castle, Check, Dices, FileBadge, Flag, Hammer
 import { Button } from "@/components/ui/button";
 import { CatanBoard, ResourceIcon, boardAction, type BoardMode } from "./board";
 import { CatanDice } from "./dice";
-import { CatanResourceHand, type TradeFlightSnapshot } from "./resource-hand";
+import { CatanResourceHand } from "./resource-hand";
 import { useCatanActivity } from "./activity";
 import { useCatanSounds } from "./sound";
 import { useAmbientPreference } from "./use-ambient-preference";
@@ -120,7 +120,6 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const scoreboardId = useId();
   const [scoreboardOpen, setScoreboardOpen] = useState(false);
   const focusPlacement = useRef(false);
-  const tradeFlightSnapshot = useRef<TradeFlightSnapshot | null>(null);
   const pending = useRef(false);
   const [inFlight, setInFlight] = useState(false);
   const busy = externalBusy || inFlight;
@@ -332,7 +331,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     </div>
     <div className="catan-world">
     <div ref={setSeaTarget} className="catan-world-sea" aria-hidden="true" />
-    {(!voting || expanded) && <CatanResourceHand game={game} islandVisible animationBaseline={animationBaseline} tradeFlightSnapshot={tradeFlightSnapshot} />}
+    {(!voting || expanded) && <CatanResourceHand game={game} animationBaseline={animationBaseline} />}
     {!voting && <CatanEventNotice game={game} animationBaseline={animationBaseline} />}
 
     <div ref={menuBoardRef} className="catan-menu-stage">
@@ -378,7 +377,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     <div className="catan-tab-panel is-game-menu" {...panelProps("bauen")}><Screen onClose={() => closeMenu(true)} title="Bauen" subtitle={chosenBuild === "development" ? "Du zahlst die angezeigten Rohstoffe." : chosenBuild ? "Danach auf der Insel platzieren." : "Baukosten und verfügbare Optionen"} headingIcon={<Hammer />} actions={<Button className="catan-primary" disabled={busy || chosenBuild === null} onClick={(event) => { if (chosenBuild) void startBuild(chosenBuild, event.detail === 0); }}><Hammer />Auswählen</Button>}>
       <BuildChoices game={game} busy={busy} selected={chosenBuild} onBuild={(kind) => setBuildChoice({ context: buildContext, kind })} />
     </Screen></div>
-    <div className="catan-tab-panel is-game-menu" {...panelProps("handel")}><TradePanel onClose={() => closeMenu(true)} game={game} send={send} busy={busy} tradeFlightSnapshot={tradeFlightSnapshot} /></div>
+    <div className="catan-tab-panel is-game-menu" {...panelProps("handel")}><TradePanel onClose={() => closeMenu(true)} game={game} send={send} busy={busy} /></div>
     <div className="catan-tab-panel is-game-menu" {...panelProps("uebersicht")}><OverviewPanel onClose={() => closeMenu(true)} game={game} page={overviewPage} setPage={setOverviewPage} activity={activity.all} unreadActivity={activity.unread} unread={activity.unread.length} onRead={activity.read} local={local} onHide={onHide ? hideHand : undefined} onRematch={onRematch} busy={busy} ambientEnabled={ambient.enabled} onAmbientChange={ambient.setEnabled} waterEnabled={water.enabled} onWaterChange={water.setEnabled} /></div>
     </div>
     </div>

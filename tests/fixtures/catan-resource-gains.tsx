@@ -82,7 +82,7 @@ export function resourceGainFixture(scenario: Scenario): Fixture {
   if (scenario === "blocked") {
     game.robberHex = 1;
     expected = { ...emptyResources(), wool: 1 };
-    description = "Räuber auf Holz/6: nur Wolle +1; keine Holz-Flüge.";
+    description = "Räuber auf Holz/6: nur Wolle +1.";
   }
   if (scenario === "scarce-bank") {
     const removed = game.bank.wood - 1;
