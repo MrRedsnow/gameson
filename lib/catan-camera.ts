@@ -5,6 +5,7 @@ export type ScreenPoint = { x: number; y: number };
 export type BoardPointer = ScreenPoint & { id: number };
 
 const FIT_BOARD_ZOOM = 1;
+const BOARD_PAN_MARGIN = .25;
 export const MIN_BOARD_ZOOM = .55;
 export const MAX_BOARD_ZOOM = 6;
 export const BOARD_PAN_THRESHOLD = 8;
@@ -60,9 +61,12 @@ export function constrainCamera(camera: BoardCamera, bounds: BoardBounds, size: 
   const center = fitCamera(bounds);
   const zoom = clamp(positive(camera.zoom), MIN_BOARD_ZOOM, MAX_BOARD_ZOOM);
   const { width, height } = cameraMetrics(bounds, size, { ...camera, zoom });
+  // Allow some movement past the fitted view or the board edge on either axis.
+  const xRange = Math.max(0, (bounds.width - width) / 2) + Math.min(bounds.width, width) * BOARD_PAN_MARGIN;
+  const yRange = Math.max(0, (bounds.height - height) / 2) + Math.min(bounds.height, height) * BOARD_PAN_MARGIN;
   return {
-    x: width >= bounds.width ? center.x : clamp(Number.isFinite(camera.x) ? camera.x : center.x, bounds.x + width / 2, bounds.x + bounds.width - width / 2),
-    y: height >= bounds.height ? center.y : clamp(Number.isFinite(camera.y) ? camera.y : center.y, bounds.y + height / 2, bounds.y + bounds.height - height / 2),
+    x: clamp(Number.isFinite(camera.x) ? camera.x : center.x, center.x - xRange, center.x + xRange),
+    y: clamp(Number.isFinite(camera.y) ? camera.y : center.y, center.y - yRange, center.y + yRange),
     zoom,
   };
 }

@@ -36,7 +36,6 @@ test("Reset bewahrt das zentrierte Cover-Bild in jedem Bildschirmformat", () => 
   for (const viewport of [size, { width: 360, height: 640 }, { width: 1280, height: 720 }, { width: 1, height: 1 }]) {
     const expected = { size: Math.max(viewport.width, viewport.height), x: 0, y: 0 };
     assert.deepEqual(seaParallax(board, viewport, fitCamera(board)), expected);
-    assert.deepEqual(seaParallax(board, viewport, { x: 1e6, y: -1e6, zoom: 1 }), expected, "Auch ein versetzter Reset bleibt zentriert.");
   }
 });
 
@@ -143,8 +142,11 @@ test("Resize und Vollbild verwenden die sichtbare Kamera und die Rückkehr stell
 
   const oversized = { width: 2400, height: 1800 };
   gesture.updateViewport(bounds, oversized);
-  assert.deepEqual(gesture.camera, { ...fitCamera(bounds), zoom: MIN_BOARD_ZOOM });
-  assert.deepEqual(seaParallax(bounds, oversized, gesture.camera), { size: 2400, x: 0, y: 0 });
+  assert.deepEqual(gesture.camera, { x: 60, y: -40, zoom: MIN_BOARD_ZOOM });
+  const oversizedSea = seaParallax(bounds, oversized, gesture.camera);
+  assert.equal(oversizedSea.size, oversized.width);
+  assert.ok(oversizedSea.y > 0, "Meer folgt der verschobenen Kamera auch beim minimalen Zoom.");
+  coversViewport(oversizedSea, oversized);
 
   gesture.updateViewport(bounds, size);
   assert.deepEqual(gesture.camera, originalCamera);
