@@ -252,7 +252,7 @@ test("expanded flights share the menu stacking context and finish while a fullsc
 test("hiding flights on a menu change removes every object while counters finish", (t) => {
   const env = environment(t); const { playback } = start(env, { gains: { wood: 2 }, origins: { wood: [0, 0] }, island: true });
   env.frameAt(0); env.frameAt(140); assert.equal(env.flights().length, 2);
-  playback.hideFlights(); assert.deepEqual(env.flights(), []); assert.equal(env.count("wood"), 5);
+  playback.hideBoardFlights(); assert.deepEqual(env.flights(), []); assert.equal(env.count("wood"), 5);
   env.frameAt(700); assert.equal(env.count("wood"), 6); assert.deepEqual(env.flights(), []);
   env.frameAt(840); assert.equal(env.count("wood"), 7); assert.equal(env.gain("wood"), "+2"); assert.equal(env.gain("total"), "+2");
 });

@@ -49,12 +49,14 @@ export type CatanMapVote = { id: string; hostPlayerId: string; votes: Record<str
 // A null recipient offers the same trade to everyone; old direct offers stay valid.
 export type TradeOffer = { id: number; fromId: string; toId: string | null; give: Resources; receive: Resources; declinedBy?: string[] };
 export type CatanResourceOrigin = { hexId: number; resource: Resource; amount: number };
+export type CatanTradeReceipt = { type: "bank" } | { type: "offer"; offerId: number };
 export type CatanNotification = {
   id: number; actionId?: number; playerId: string | null; kind: "resources" | "card" | "award" | "robber" | "roll";
   tone: "gain" | "loss" | "info"; title: string; message: string; resources?: Resources;
   // Historical field contributions stay exact even when later actions change the board.
   resourceOrigins?: CatanResourceOrigin[];
   // Optional presentation receipts keep old saves compatible and card identities private.
+  trade?: CatanTradeReceipt;
   roll?: { turn: number; dice: [number, number]; robberHex: number };
   card?: { id: string; type: Development };
   robber?: { fromHex: number; toHex: number };
@@ -484,6 +486,7 @@ function recordNotifications(before: CatanGame, game: CatanGame, actorId: string
   };
   let source = "Rohstoffe";
   let message = "Dein Rohstoffbestand hat sich geändert.";
+  let trade: CatanTradeReceipt | undefined;
   switch (action.type) {
     case "build":
       source = before.phase === "setup_settlement" ? "Startrohstoffe" : "Baukosten";
@@ -495,9 +498,12 @@ function recordNotifications(before: CatanGame, game: CatanGame, actorId: string
       break;
     case "discard": source = "Räuber · Abgabe"; message = "Eine 7 wurde gewürfelt. Du gibst die Hälfte deiner Rohstoffkarten ab."; break;
     case "steal": source = "Räuber · Diebstahl"; message = `${actor.name} stiehlt ${game.players.find((p) => p.id === action.victimId)!.name} eine Rohstoffkarte.`; break;
-    case "bank_trade": source = tradeRatio(before, actorId, action.give) < 4 ? "Hafenhandel" : "Bankhandel"; message = "Dein Tausch ist abgeschlossen."; break;
+    case "bank_trade":
+      trade = { type: "bank" };
+      source = tradeRatio(before, actorId, action.give) < 4 ? "Hafenhandel" : "Bankhandel"; message = "Dein Tausch ist abgeschlossen."; break;
     case "accept_trade": {
       const offer = before.trade!;
+      trade = { type: "offer", offerId: offer.id };
       const from = before.players.find((p) => p.id === offer.fromId)!;
       const gift = tradeGiftMessage(offer, from.name, actor.name);
       source = gift ? "Geschenk" : "Handel";
@@ -532,7 +538,7 @@ function recordNotifications(before: CatanGame, game: CatanGame, actorId: string
     for (const [tone, resources] of [["loss", losses], ["gain", gains]] as const) {
       if (resourceCount(resources)) {
         const resourceOrigins = tone === "gain" ? resourceOriginsForGain(before, game, player.id, action, gains) : undefined;
-        add({ playerId: player.id, kind: "resources", tone, title: source, message, resources, ...(resourceOrigins ? { resourceOrigins } : {}) });
+        add({ playerId: player.id, kind: "resources", tone, title: source, message, resources, ...(resourceOrigins ? { resourceOrigins } : {}), ...(tone === "gain" && trade ? { trade } : {}) });
       }
     }
   }

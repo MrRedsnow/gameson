@@ -1,21 +1,22 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Component, createRef, useEffect, useId, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { ArrowRightLeft, ChevronRight, Hourglass, Landmark, Minus, Plus, Tag, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PLAYER_COLORS, RESOURCES, RESOURCE_INFO, catanResourceCardsPerType, emptyResources, isTradeRecipient, resourceCount, tradeRatio, type CatanView, type Resource, type Resources } from "@/lib/catan";
 import { missingResources } from "@/lib/catan-ux";
 import { ResourceIcon } from "./board";
 import { BagText, ResourceChoices, Screen, type Send } from "./play-primitives";
+import { visibleTradeIconCenter, type TradeFlightSnapshot } from "./resource-hand";
 
-export function TradeInventoryPreview({ resources, give, receive, unavailable, showReason = true }: { resources: Resources; give: Partial<Resources>; receive: Partial<Resources>; unavailable?: string; showReason?: boolean }) {
+export function TradeInventoryPreview({ resources, give, receive, unavailable, showReason = true, ref }: { resources: Resources; give: Partial<Resources>; receive: Partial<Resources>; unavailable?: string; showReason?: boolean; ref?: Ref<HTMLElement> }) {
   const reason = unavailable || missingResources(resources, give);
-  return <section className="catan-trade-result" aria-label="Rohstoffvorschau">
+  const changes = RESOURCES.map((resource) => ({ resource, amount: (receive[resource] ?? 0) - (give[resource] ?? 0) }))
+    .filter(({ amount }) => amount !== 0)
+    .sort((a, b) => Math.sign(a.amount) - Math.sign(b.amount));
+  return <section ref={ref} className="catan-trade-result" aria-label="Rohstoffvorschau">
     <h3>Dein Bestand danach</h3>
-    <div>{RESOURCES.filter((r) => (receive[r] ?? 0) !== (give[r] ?? 0)).map((r) => {
-      const change = (receive[r] ?? 0) - (give[r] ?? 0);
-      return <span key={r} className={change > 0 ? "is-gain" : "is-loss"}><ResourceIcon resource={r} /><strong>{RESOURCE_INFO[r].label}</strong><b>{`${change > 0 ? "+" : "-"}${Math.abs(change)}`}</b><small>{reason ? "Danach —" : `Danach ${resources[r] + change}`}</small></span>;
-    })}</div>
+    <div>{changes.map(({ resource, amount }) => <span key={resource} className={amount > 0 ? "is-gain" : "is-loss"}><ResourceIcon resource={resource} /><strong>{RESOURCE_INFO[resource].label}</strong><b>{`${amount > 0 ? "+" : "-"}${Math.abs(amount)}`}</b><small>{reason ? "Danach —" : `Danach ${resources[resource] + amount}`}</small></span>)}</div>
     {reason && showReason && <p className="catan-inline-hint" role="status">{reason}</p>}
   </section>;
 }
@@ -34,7 +35,43 @@ function summarizeQuantities(quantities: Resources, sign: -1 | 1) {
     .join(", ") || "Keine Rohstoffe";
 }
 
-export function TradePanel({ game, send, busy, turnActions, onClose }: { game: CatanView; send: Send; busy: boolean; turnActions?: ReactNode; onClose?: () => void }) {
+type TradePanelProps = { game: CatanView; send: Send; busy: boolean; turnActions?: ReactNode; onClose?: () => void };
+type TradeFlightProps = TradePanelProps & { tradeFlightSnapshot?: RefObject<TradeFlightSnapshot | null> };
+
+export class TradePanel extends Component<TradeFlightProps> {
+  private preview = createRef<HTMLElement>();
+
+  getSnapshotBeforeUpdate(previous: TradeFlightProps): TradeFlightSnapshot | null {
+    const { game, tradeFlightSnapshot } = this.props;
+    const offerId = previous.game.trade?.id;
+    const preview = this.preview.current;
+    if (!tradeFlightSnapshot || !preview || offerId === undefined || offerId === game.trade?.id) return null;
+
+    // Confirming an offer can replace the title and move its icons before the preview disappears.
+    const fallback = visibleTradeIconCenter(preview.closest(".catan-screen")?.querySelector<SVGSVGElement>(".catan-screen-heading > svg"));
+    const origins: TradeFlightSnapshot["origins"] = {};
+    for (const icon of preview.querySelectorAll<SVGSVGElement>(".is-gain > svg[data-resource]")) {
+      const resource = icon.getAttribute("data-resource") as Resource;
+      const origin = visibleTradeIconCenter(icon) ?? fallback;
+      if (origin) origins[resource] = origin;
+    }
+    const snapshot = { offerId, origins };
+    tradeFlightSnapshot.current = snapshot;
+    return snapshot;
+  }
+
+  componentDidUpdate(_previous: TradeFlightProps, _state: unknown, snapshot: TradeFlightSnapshot | null) {
+    const target = this.props.tradeFlightSnapshot;
+    if (!target || !snapshot) return;
+    queueMicrotask(() => { if (target.current === snapshot) target.current = null; });
+  }
+
+  render() {
+    return <TradePanelContent {...this.props} previewRef={this.preview} />;
+  }
+}
+
+function TradePanelContent({ game, send, busy, turnActions, onClose, previewRef }: TradePanelProps & { previewRef: Ref<HTMLElement> }) {
   const me = game.me!; const active = game.players[game.currentPlayer]; const isTurn = active.id === me.id; const open = game.phase === "main";
   const recipients = game.players.filter((p) => p.id !== me.id && (isTurn || p.id === active.id));
   const [view, setView] = useState<View>("choice"); const [toId, setToId] = useState<string | null>("");
@@ -68,7 +105,8 @@ export function TradePanel({ game, send, busy, turnActions, onClose }: { game: C
     focusNextHeading.current = true;
     setView(next);
   };
-  const ratio = tradeRatio(game, me.id, give); const bestRatio = Math.min(...RESOURCES.map((r) => tradeRatio(game, me.id, r)));
+  const ratioFor = (resource: Resource) => tradeRatio(game, me.id, resource);
+  const ratio = ratioFor(give); const bestRatio = Math.min(...RESOURCES.map(ratioFor));
   const reset = () => { navigate("choice"); setToId(""); setQuantities(emptyResources()); };
   const selectPartner = (id: string | null) => { setToId(id); navigate("compose"); };
   const tradeHint = (reason?: string) => <p id={hintId} className="catan-trade-action-hint" role="status">{reason}</p>;
@@ -102,7 +140,7 @@ export function TradePanel({ game, send, busy, turnActions, onClose }: { game: C
       {incoming && <Button className="catan-primary" aria-describedby={reason ? hintId : undefined} disabled={busy || Boolean(reason)} onClick={async () => { if (await send({ type: "accept_trade", offerId: offer.id })) reset(); }}>{acceptLabel}</Button>}
     </> : undefined}>
       <div className="catan-exchange"><p><span>{involved ? "Du gibst" : `${from.name} gibt`}</span><strong><BagText bag={payment} /></strong></p><p><span>{involved ? "Du erhältst" : `${from.name} erhält`}</span><strong><BagText bag={receipt} /></strong></p></div>
-      {involved && <TradeInventoryPreview resources={me.resources} give={payment} receive={receipt} showReason={!incoming} />}
+      {involved && <TradeInventoryPreview ref={previewRef} resources={me.resources} give={payment} receive={receipt} showReason={!incoming} />}
       {offer.toId === null ? <p className="catan-inline-hint">{ownOffer ? `${waitingNames} können dein Angebot annehmen. ${firstAcceptanceHint}` : incoming ? `${firstAcceptanceHint} Wenn du ablehnst, bleibt das Angebot für die anderen offen.` : "Du hast dieses Angebot abgelehnt. Die anderen können weiterhin antworten."}</p> : !incoming && <p className="catan-inline-hint">{ownOffer ? `${toName} entscheidet über dein Angebot.` : "Dieser Handel muss zuerst abgeschlossen werden."}</p>}
     </Screen>;
   }
@@ -120,11 +158,11 @@ export function TradePanel({ game, send, busy, turnActions, onClose }: { game: C
     else reason = missingResources(me.resources, { [give]: ratio });
     return <Screen {...screenProps} title="Hafen & Bank" subtitle={`${ratio}:1 · ${ratio < 4 ? "Hafenkurs" : "Bankkurs"}`} headingIcon={<Landmark />} back={() => navigate("choice")} actions={<>
       {tradeHint(reason)}
-      <Button className="catan-primary" aria-describedby={reason ? hintId : undefined} disabled={busy || Boolean(reason)} onClick={() => void send({ type: "bank_trade", give, receive })}><ArrowRightLeft />Tausch bestätigen</Button>
+      <Button className="catan-primary" aria-describedby={reason ? hintId : undefined} disabled={busy || Boolean(reason)} onClick={() => void send({ type: "bank_trade", give, receive })}><ResourceIcon resource={receive} />Tausch bestätigen</Button>
     </>}>
       <div className="catan-bank-selection">
-        <ResourceChoices label={`Du gibst ${ratio}`} value={give} counts={me.resources} countsLabel="in deiner Hand" onChange={setGive} disabled={busy} />
-        <ResourceChoices label="Du erhältst 1 · Bankvorrat" value={receive} counts={game.bank} countsLabel="in der Bank" onChange={setReceive} disabled={busy} />
+        <ResourceChoices label={`Du gibst ${ratio}`} value={give} counts={me.resources} countsLabel="in deiner Hand" onChange={setGive} unavailable={(resource) => me.resources[resource] < ratioFor(resource)} disabled={busy} />
+        <ResourceChoices label="Du erhältst 1 · Bankvorrat" value={receive} counts={game.bank} countsLabel="in der Bank" onChange={setReceive} unavailable={(resource) => game.bank[resource] === 0} disabled={busy} />
       </div>
       <TradeInventoryPreview resources={me.resources} give={{ [give]: ratio }} receive={{ [receive]: 1 }} unavailable={reason} showReason={false} />
     </Screen>;

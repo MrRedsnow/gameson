@@ -160,8 +160,22 @@ try {
   await build.locator(".catan-build-choice").filter({has:page.locator("strong",{hasText:/^Straße$/})}).click();
   await capture(page,"390x844-build-selected");
 
-  await fixture(page,"rich"); await trigger(page,"handel").click(); const trade = panel(page,"handel");
-  await trade.locator(".catan-trade-option").filter({hasText:"Hafen & Bank"}).click();
+  const trade = panel(page,"handel");
+  const openBank = async (scenario) => {
+    await fixture(page,scenario); await trigger(page,"handel").click();
+    await trade.getByRole("button",{name:/^Hafen & Bank/}).click();
+  };
+  await openBank("poor");
+  await expect(trade.locator(".catan-resource-choices button:disabled")).toHaveCount(5);
+  await expect(trade.getByRole("button",{name:/^Du gibst \d: Holz$/})).toHaveCSS("filter","grayscale(1)");
+  await expect(trade.getByRole("button",{name:"Tausch bestätigen"})).toBeDisabled();
+  await openBank("empty-bank");
+  await expect(trade.locator(".catan-resource-choices:last-child button:disabled")).toHaveCount(5);
+  await expect(trade.getByRole("button",{name:/^Du gibst \d: Holz$/})).toBeEnabled();
+  await openBank("rich");
+  await trade.getByRole("button",{name:/^Du gibst \d: Erz$/}).click();
+  await trade.getByRole("button",{name:/^Du erhältst 1.*: Holz$/}).click();
+  await expect(trade.locator(".catan-trade-result > div > span > strong")).toHaveText(["Erz","Holz"]);
   await auditWorld(page,"handel"); await capture(page,"390x844-trade-bank");
   await trade.getByRole("button",{name:"Einen Schritt zurück",exact:true}).click();
   await trade.locator(".catan-trade-option").filter({hasText:"Mitspielende"}).click();
@@ -244,8 +258,13 @@ try {
   const activeTrade = panel(fallback,"handel");
   await activeTrade.locator(".catan-trade-option").filter({hasText:"Hafen & Bank"}).click();
   await activeTrade.getByRole("button",{name:"Tausch bestätigen",exact:true}).click();
+  const tradeFlights = fallback.locator("[data-catan-trade-flights]");
+  await expect(tradeFlights.locator('svg[data-resource="brick"]')).toBeVisible();
+  await expect(tradeFlights).toHaveCSS("pointer-events","none");
+  assert.ok(Number(await tradeFlights.evaluate((element) => getComputedStyle(element).zIndex)) > Number(await activeTrade.evaluate((element) => getComputedStyle(element).zIndex)), "Trade flights render above the active menu");
   await expect(fallback.locator('.catan-hand-resource[data-catan-resource="wood"] .catan-hand-loss')).toBeVisible();
   await expect(fallback.locator('.catan-hand-resource[data-catan-resource="brick"] .catan-hand-gain')).toBeVisible();
+  await expect(tradeFlights).toHaveCount(0);
   await expect(activeTrade).toBeVisible();
   assert.equal(await fallback.locator(".catan-world-sea").getAttribute("data-catan-sea-ready"),"true","Confirmed loss/gain feedback retains the active sea");
   await auditWorld(fallback,"handel"); await capture(fallback,"390x844-glass-active-gain-loss");

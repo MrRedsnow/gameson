@@ -26,11 +26,11 @@ export function Pager({ index, total, onChange, label = "Seite" }: { index: numb
   </nav>;
 }
 
-export function ResourceChoices({ label, value, onChange, counts, countsLabel, disabled = false }: {
-  label: string; value: Resource; onChange: (value: Resource) => void; counts?: Partial<Resources>; countsLabel?: string; disabled?: boolean;
+export function ResourceChoices({ label, value, onChange, counts, countsLabel, unavailable, disabled = false }: {
+  label: string; value: Resource; onChange: (value: Resource) => void; counts?: Partial<Resources>; countsLabel?: string; unavailable?: (resource: Resource) => boolean; disabled?: boolean;
 }) {
   const countId = useId();
-  return <fieldset className="catan-resource-choices"><legend>{label}</legend><div>{RESOURCES.map((r) => <button type="button" key={r} aria-label={`${label}: ${RESOURCE_INFO[r].label}`} aria-describedby={counts && countsLabel ? `${countId}-${r}` : undefined} aria-pressed={value === r} disabled={disabled} onClick={() => onChange(r)}>
+  return <fieldset className="catan-resource-choices"><legend>{label}</legend><div>{RESOURCES.map((r) => <button type="button" key={r} aria-label={`${label}: ${RESOURCE_INFO[r].label}`} aria-describedby={counts && countsLabel ? `${countId}-${r}` : undefined} aria-pressed={value === r} disabled={disabled || unavailable?.(r)} onClick={() => onChange(r)}>
     <ResourceIcon resource={r} /><span>{RESOURCE_INFO[r].label}</span>{counts && <strong id={countsLabel ? `${countId}-${r}` : undefined}>{counts[r] ?? 0}{countsLabel && <span className="sr-only"> {countsLabel}</span>}</strong>}
   </button>)}</div></fieldset>;
 }

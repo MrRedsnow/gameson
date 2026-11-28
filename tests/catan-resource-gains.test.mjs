@@ -176,6 +176,24 @@ test("mehrere Bestätigungen summieren Erträge ohne alte Belege erneut einzubez
   assert.equal(resourceGainBatch(view(second), view(second)), null);
 });
 
+test("Tauscherträge markieren den Bankhandel oder das bestätigte Angebot für beide Beteiligten", () => {
+  const before = game(); fund(before, "a", { wood: 6 }); fund(before, "b", { ore: 2 });
+  const traded = act(before, { type: "bank_trade", give: "wood", receive: "brick" });
+  assert.deepEqual(resourceGainBatch(view(before), view(traded)).steps[0].trade, { type: "bank" });
+  const offered = act(traded, { type: "offer_trade", toId: "b", give: { wood: 1 }, receive: { ore: 2 } });
+  const completed = act(offered, { type: "accept_trade", offerId: offered.trade.id }, "b");
+  for (const [player, resource, quantity] of [["a", "ore", 2], ["b", "wood", 1]]) {
+    const steps = resourceGainBatch(view(offered, player), view(completed, player)).steps;
+    assert.equal(steps.length, quantity);
+    for (const step of steps) {
+      assert.equal(step.resource, resource);
+      assert.equal(step.hexId, null);
+      assert.deepEqual(step.trade, { type: "offer", offerId: offered.trade.id });
+    }
+  }
+  assert.equal(resourceGainBatch(view(offered, "c"), view(completed, "c")), null);
+});
+
 test("Initialisierung, Spielerwechsel, neue Partie und wiederholte Sequenz spielen nichts ab", () => {
   const { game: before } = harvestGame(); const next = act(before, { type: "roll" }); const current = view(next);
   assert.equal(resourceGainBatch(null, current), null);

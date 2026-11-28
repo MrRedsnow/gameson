@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 import { RESOURCES, RESOURCE_INFO, emptyResources, resourceCount, type CatanView, type Resource } from "@/lib/catan";
 import { resourceGainBatch, resourceLossBatch, type ResourceGainBatch, type ResourceLossBatch } from "@/lib/catan-resource-gains";
 import { ResourceIcon } from "./resource-icon";
@@ -12,7 +12,9 @@ const COUNTER_STEP_MS = 120;
 const HOLD_MS = 4000;
 const FADE_MS = 200;
 type Point = { x: number; y: number };
-type Playback = { dispose: () => void; hideFlights: () => void };
+export type TradeFlightSnapshot = { offerId: number; origins: Partial<Record<Resource, Point>> };
+type FlightLayer = "board" | "trade";
+type Playback = { dispose: () => void; hideBoardFlights: () => void };
 
 function resourceCell(hand: HTMLElement, resource: Resource) {
   return hand.querySelector<HTMLElement>(`[data-catan-resource="${resource}"]`)!;
@@ -25,6 +27,17 @@ function cardCountCell(hand: HTMLElement) {
 function iconCenter(cell: HTMLElement): Point | null {
   const rect = cell.querySelector("svg")?.getBoundingClientRect();
   return rect?.width && rect.height ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
+}
+
+export function visibleTradeIconCenter(icon: SVGSVGElement | null | undefined): Point | null {
+  const menu = icon?.closest('[data-catan-menu-panel="handel"][data-state="active"]');
+  if (!icon || !menu) return null;
+  const rect = icon.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const x = rect.left + rect.width / 2; const y = rect.top + rect.height / 2;
+  const bounds = [menu.getBoundingClientRect(), icon.closest(".catan-screen-body")?.getBoundingClientRect()];
+  if (x < 0 || x >= window.innerWidth || y < 0 || y >= window.innerHeight) return null;
+  return bounds.every((bound) => !bound || (x >= bound.left && x <= bound.right && y >= bound.top && y <= bound.bottom)) ? { x, y } : null;
 }
 
 /** SVG coordinates include the current map camera; clipped fields never launch a flight. */
@@ -49,7 +62,7 @@ function clearGain(cell: HTMLElement) {
 }
 
 /** The game stays authoritative; only the presentation of its confirmed inventory is delayed. */
-export function playResourceGain(hand: HTMLElement, previous: CatanView, game: CatanView, batch: ResourceGainBatch, islandVisible: boolean): Playback {
+export function playResourceGain(hand: HTMLElement, previous: CatanView, game: CatanView, batch: ResourceGainBatch, islandVisible: boolean, tradeSnapshot?: TradeFlightSnapshot | null): Playback {
   const final = game.me!.resources;
   const cells = Object.fromEntries(RESOURCES.map((resource) => [resource, resourceCell(hand, resource)])) as Record<Resource, HTMLElement>;
   const totalCell = cardCountCell(hand);
@@ -60,11 +73,12 @@ export function playResourceGain(hand: HTMLElement, previous: CatanView, game: C
   const display = emptyResources(); const arrived = emptyResources();
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const pops = new Map<HTMLElement, Animation>();
-  let canFly = islandVisible && !motion.matches;
+  let canFlyFromBoard = islandVisible && !motion.matches;
+  const play = hand.closest<HTMLElement>(".catan-play");
   let frame = 0; let holdTimer = 0; let fadeTimer = 0;
   let started: number | null = null;
   let disposed = false; let complete = false;
-  let overlay: HTMLDivElement | null = null;
+  const overlays = new Map<FlightLayer, HTMLDivElement>();
 
   const setCount = (cell: HTMLElement, value: number, pop = false) => {
     const count = cell.querySelector<HTMLElement>("b")!;
@@ -85,8 +99,11 @@ export function playResourceGain(hand: HTMLElement, previous: CatanView, game: C
     for (const resource of RESOURCES) setCount(cells[resource], final[resource]);
     setCount(totalCell, resourceCount(final));
   };
-  const removeFlights = () => { overlay?.remove(); overlay = null; };
-  const hideFlights = () => { canFly = false; removeFlights(); };
+  const removeFlights = () => { overlays.forEach((overlay) => overlay.remove()); overlays.clear(); };
+  const hideBoardFlights = () => {
+    canFlyFromBoard = false;
+    overlays.get("board")?.remove(); overlays.delete("board");
+  };
   const dispose = () => {
     if (disposed) return;
     disposed = true;
@@ -111,7 +128,7 @@ export function playResourceGain(hand: HTMLElement, previous: CatanView, game: C
   };
   const onVisibility = () => { if (document.hidden) dispose(); };
   const onMotion = () => {
-    if (motion.matches) { hideFlights(); pops.forEach((animation) => animation.cancel()); finish(); }
+    if (motion.matches) { pops.forEach((animation) => animation.cancel()); finish(); }
   };
   document.addEventListener("visibilitychange", onVisibility);
   motion.addEventListener("change", onMotion);
@@ -125,17 +142,32 @@ export function playResourceGain(hand: HTMLElement, previous: CatanView, game: C
   }
   setCount(totalCell, resourceCount(display));
 
-  const fields = new Map<number, number>(); const units = new Map<number, number>();
+  const tradeMenu = batch.steps.some((step) => step.trade) && !motion.matches
+    ? play?.querySelector<HTMLElement>('[data-catan-menu-panel="handel"][data-state="active"]') : null;
+  const menuIcon = (selector: string) => visibleTradeIconCenter(tradeMenu?.querySelector<SVGSVGElement>(selector));
+  const sources = new Map<Resource | number, number>(); const units = new Map<Resource | number, number>();
   let headerIndex = 0;
   const steps = batch.steps.map((step) => {
-    const origin = canFly && step.hexId !== null ? fieldCenter(hand, game, step.hexId) : null;
+    let tradeOrigin: Point | null = null;
+    if (step.trade && !motion.matches) {
+      if (step.trade.type === "bank") {
+        tradeOrigin = menuIcon(`.catan-trade-result .is-gain > svg[data-resource="${step.resource}"]`)
+          ?? menuIcon(`.catan-bank-selection .catan-resource-choices:last-child svg[data-resource="${step.resource}"]`)
+          ?? menuIcon(`.catan-screen-actions .catan-primary > svg[data-resource="${step.resource}"]`);
+      } else {
+        tradeOrigin = tradeSnapshot?.offerId === step.trade.offerId ? tradeSnapshot.origins[step.resource] ?? null : null;
+      }
+      tradeOrigin ??= menuIcon(".catan-screen-heading > svg");
+    }
+    const origin = tradeOrigin ?? (canFlyFromBoard && step.hexId !== null ? fieldCenter(hand, game, step.hexId) : null);
+    const source = tradeOrigin ? step.resource : step.hexId;
     let delay = 0;
-    if (origin && step.hexId !== null) {
-      if (!fields.has(step.hexId)) fields.set(step.hexId, fields.size);
-      const unit = units.get(step.hexId) ?? 0; units.set(step.hexId, unit + 1);
-      delay = fields.get(step.hexId)! * FIELD_STAGGER_MS + unit * UNIT_STAGGER_MS;
+    if (origin && source !== null) {
+      if (!sources.has(source)) sources.set(source, sources.size);
+      const unit = units.get(source) ?? 0; units.set(source, unit + 1);
+      delay = sources.get(source)! * FIELD_STAGGER_MS + unit * UNIT_STAGGER_MS;
     } else delay = headerIndex++ * COUNTER_STEP_MS;
-    return { ...step, delay, flightPlanned: Boolean(origin), arrival: delay + (origin ? FLIGHT_MS : COUNTER_STEP_MS), started: false, done: false, from: null as Point | null, node: null as HTMLElement | null, flightStarted: 0 };
+    return { ...step, tradeOrigin, delay, flightPlanned: Boolean(origin), arrival: delay + (origin ? FLIGHT_MS : COUNTER_STEP_MS), started: false, done: false, from: null as Point | null, node: null as HTMLElement | null, flightStarted: 0 };
   });
 
   const arrive = (step: typeof steps[number]) => {
@@ -161,14 +193,16 @@ export function playResourceGain(hand: HTMLElement, previous: CatanView, game: C
       if (step.done) continue;
       if (!step.started && elapsed >= step.delay) {
         step.started = true;
-        step.from = canFly && step.hexId !== null ? fieldCenter(hand, game, step.hexId) : null;
+        step.from = step.tradeOrigin ?? (canFlyFromBoard && step.hexId !== null ? fieldCenter(hand, game, step.hexId) : null);
         // A hidden field stays a header-only increment, even if the camera later reveals it.
         if (step.flightPlanned && step.from && iconCenter(cells[step.resource])) {
+          const layer = step.tradeOrigin ? "trade" : "board";
+          let overlay = overlays.get(layer);
           if (!overlay) {
             overlay = document.createElement("div"); overlay.className = "catan-resource-flights"; overlay.setAttribute("aria-hidden", "true");
-            // Expanded menu panels share this stacking context and stay above flights.
-            const play = hand.closest<HTMLElement>(".catan-play");
+            if (layer === "trade") overlay.setAttribute("data-catan-trade-flights", "true");
             (play?.classList.contains("is-board-expanded") ? play : document.body).append(overlay);
+            overlays.set(layer, overlay);
           }
           const node = document.createElement("span"); node.className = "catan-resource-flight";
           node.append(cells[step.resource].querySelector("svg")!.cloneNode(true));
@@ -177,7 +211,7 @@ export function playResourceGain(hand: HTMLElement, previous: CatanView, game: C
           step.arrival = elapsed + FLIGHT_MS;
         } else if (step.flightPlanned) step.arrival = elapsed + COUNTER_STEP_MS;
       }
-      if (step.node && canFly) {
+      if (step.node && (step.tradeOrigin || canFlyFromBoard)) {
         const target = iconCenter(cells[step.resource]);
         if (target && step.from) {
           const progress = Math.min(1, (elapsed - step.flightStarted) / FLIGHT_MS);
@@ -196,7 +230,7 @@ export function playResourceGain(hand: HTMLElement, previous: CatanView, game: C
   };
   if (motion.matches) finish();
   else frame = requestAnimationFrame(tick);
-  return { dispose, hideFlights };
+  return { dispose, hideBoardFlights };
 }
 
 export function playResourceLoss(hand: HTMLElement, previous: CatanView, game: CatanView, batch: ResourceLossBatch) {
@@ -227,7 +261,7 @@ export function playResourceLoss(hand: HTMLElement, previous: CatanView, game: C
   return { dispose };
 }
 
-export function CatanResourceHand({ game, islandVisible, animationBaseline = 0 }: { game: CatanView; islandVisible: boolean; animationBaseline?: number }) {
+export function CatanResourceHand({ game, islandVisible, animationBaseline = 0, tradeFlightSnapshot }: { game: CatanView; islandVisible: boolean; animationBaseline?: number; tradeFlightSnapshot?: RefObject<TradeFlightSnapshot | null> }) {
   const hand = useRef<HTMLDivElement>(null);
   const seen = useRef(game);
   const playback = useRef<Playback | null>(null);
@@ -237,7 +271,7 @@ export function CatanResourceHand({ game, islandVisible, animationBaseline = 0 }
   const needsDiscard = game.phase === "discard" && game.discards[game.me!.id] > 0;
 
   useLayoutEffect(() => {
-    if (!islandVisible) playback.current?.hideFlights();
+    if (!islandVisible) playback.current?.hideBoardFlights();
     const previous = seen.current;
     const reset = previous.id !== game.id || previous.me?.id !== game.me?.id || baseline.current !== animationBaseline;
     if (!reset && game.sequence < previous.sequence) return;
@@ -254,9 +288,9 @@ export function CatanResourceHand({ game, islandVisible, animationBaseline = 0 }
       for (const resource of RESOURCES) resourceCell(hand.current, resource).querySelector("b")!.textContent = String(game.me!.resources[resource]);
       cardCountCell(hand.current).querySelector("b")!.textContent = String(resourceCount(game.me!.resources));
     }
-    if (batch && !document.hidden && hand.current) playback.current = playResourceGain(hand.current, previous, game, batch, islandVisible);
+    if (batch && !document.hidden && hand.current) playback.current = playResourceGain(hand.current, previous, game, batch, islandVisible, tradeFlightSnapshot?.current);
     if (lossBatch && !document.hidden && hand.current) lossPlayback.current = playResourceLoss(hand.current, previous, game, lossBatch);
-  }, [game, islandVisible, animationBaseline]);
+  }, [game, islandVisible, animationBaseline, tradeFlightSnapshot]);
   useLayoutEffect(() => () => { playback.current?.dispose(); lossPlayback.current?.dispose(); }, []);
 
   return <div ref={hand} className={`catan-hand-bar ${needsDiscard ? "is-alert" : count > 7 ? "is-warn" : ""}`}>

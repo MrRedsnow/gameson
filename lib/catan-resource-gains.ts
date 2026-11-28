@@ -1,6 +1,6 @@
-import { RESOURCES, emptyResources, type CatanView, type Resource, type Resources } from "./catan";
+import { RESOURCES, emptyResources, type CatanTradeReceipt, type CatanView, type Resource, type Resources } from "./catan";
 
-export type ResourceGainStep = { id: string; resource: Resource; hexId: number | null };
+export type ResourceGainStep = { id: string; resource: Resource; hexId: number | null; trade?: CatanTradeReceipt };
 export type ResourceGainBatch = { id: string; gains: Resources; steps: ResourceGainStep[] };
 export type ResourceLossBatch = { id: string; losses: Resources };
 
@@ -40,7 +40,7 @@ export function resourceGainBatch(previous: CatanView | null, current: CatanView
         const contribution = Math.min(origin.amount, amount - origins.length);
         for (let index = 0; index < contribution; index++) origins.push(origin.hexId);
       }
-      for (let index = 0; index < amount; index++) steps.push({ id: `${id}:notice:${notice.id}:${resource}:${index}`, resource, hexId: origins[index] ?? null });
+      for (let index = 0; index < amount; index++) steps.push({ id: `${id}:notice:${notice.id}:${resource}:${index}`, resource, hexId: origins[index] ?? null, ...(notice.trade ? { trade: notice.trade } : {}) });
     }
   }
   // Older snapshots may have no receipts. Their confirmed positive difference still counts.
