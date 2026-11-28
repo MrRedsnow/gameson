@@ -340,8 +340,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
         </div>
         {!voting && <div className="catan-status-metrics">
           <div className="catan-status-roll">
-            {game.dice ? <CatanDice dice={game.dice} /> : <Dices aria-hidden="true" />}
-            {(!expanded || !game.dice) && <span className="catan-status-metric-label">Wurf{game.dice ? "" : " offen"}</span>}
+            {game.dice ? <CatanDice dice={game.dice} /> : <span className="catan-status-roll-label">Würfeln</span>}
           </div>
           <button ref={scoreboardToggleRef} type="button" className="catan-status-points" aria-label={`Punktetafel: Du hast ${points} von ${game.targetPoints} Siegpunkten`} aria-expanded={scoreboardOpen} aria-controls={scoreboardOpen ? scoreboardId : undefined} onClick={() => {
             if (activeMenu) closeMenu(false);

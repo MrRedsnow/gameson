@@ -188,7 +188,7 @@ test("zeigt die Person am Zug, Würfel und eigene Punkte in der Statusleiste", (
   assert.match(ownStatus, /<span class="sr-only">Du bist am Zug\.<\/span>/);
   assert.match(own, /<div class="catan-status-bar is-yours"><button[^>]*catan-fullscreen-toggle[^>]*aria-label="Insel im Vollbild öffnen"/);
   assert.match(ownStatus, /Jetzt würfeln/);
-  assert.match(ownStatus, /Wurf offen/);
+  assert.match(ownStatus, /class="catan-status-roll"><span class="catan-status-roll-label">Würfeln<\/span><\/div>/);
   assert.match(ui(acceptedCatanGame(seats, 12, sequence([0])), seats[0].id), /Erste Siedlung setzen/);
   game = applyCatanAction(game, active, { type: "roll" }, sequence([1, 3]));
   // Nach dem Wurf steht das Ergebnis in derselben Zeile – auch für alle, die nicht am Zug sind.
@@ -196,7 +196,7 @@ test("zeigt die Person am Zug, Würfel und eigene Punkte in der Statusleiste", (
   const roll = result.slice(result.indexOf('class="catan-status-roll"'), result.indexOf('class="catan-status-points"'));
   assert.match(roll, /class="catan-dice"[^>]*aria-label="Würfel: 2 und 4, Summe 6"/);
   assert.deepEqual([...roll.matchAll(/data-catan-die-face="(\d+)"/g)].map(([, face]) => Number(face)), [2, 4]);
-  assert.doesNotMatch(roll, />\s*\d+\s*</);
+  assert.doesNotMatch(roll, />[^<>\s][^<>]*</);
 });
 
 test("Statusleiste bietet in allen Phasen ausschließlich die Punktetafel als Statusaktion an", () => {

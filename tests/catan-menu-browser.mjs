@@ -171,8 +171,7 @@ async function assertFullscreenChrome(page, width, height) {
   await visibleInViewport(page.getByRole("button", { name: "Ganze Insel anzeigen und zentrieren", exact: true }), width, height);
   const roll = page.locator(".catan-status-roll");
   await expect(roll.getByRole("img", { name: "Würfel: 3 und 3, Summe 6", exact: true })).toBeVisible();
-  await expect(roll.getByText("6", { exact: true })).toBeHidden();
-  await expect(roll.getByText("Wurf", { exact: true })).toBeHidden();
+  await expect(roll).toHaveText("");
 }
 async function assertTradeEditor() {
   const tradePage = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
@@ -310,7 +309,9 @@ try {
         await expect(page.getByRole("button", { name: "Insel vergrößern", exact: true })).toBeHidden();
         await expect(page.getByRole("button", { name: "Insel verkleinern", exact: true })).toBeHidden();
         await visibleInViewport(page.getByRole("button", { name: "Ganze Insel anzeigen und zentrieren", exact: true }), width, height);
-        await expect(page.locator(".catan-status-roll").getByText("6", { exact: true })).toBeVisible();
+        const roll = page.locator(".catan-status-roll");
+        await expect(roll.getByRole("img", { name: "Würfel: 3 und 3, Summe 6", exact: true })).toBeVisible();
+        await expect(roll).toHaveText("");
       }
       await assertSlidingHighlight(page, "no-preference");
       await assertSlidingHighlight(page, "reduce");
@@ -647,7 +648,15 @@ try {
   await nav(page, "bauen").click();
   await assertStatusControls(page);
   await nav(page, "insel").click();
+  const roll = page.locator(".catan-status-roll");
+  await expect(roll).toHaveText("Würfeln");
+  const beforeRoll = await roll.boundingBox();
+  const label = await roll.getByText("Würfeln", { exact: true }).boundingBox();
+  assert.ok(Math.abs(label.x + label.width / 2 - beforeRoll.x - beforeRoll.width / 2) < 1, "The roll label is centered in the dice dock");
   await page.locator(".catan-island-dock").getByRole("button", { name: "Würfeln", exact: true }).click();
+  await expect(roll.getByRole("img", { name: "Würfel: 3 und 3, Summe 6", exact: true })).toBeVisible();
+  await expect(roll).toHaveText("");
+  assert.equal((await roll.boundingBox()).width, beforeRoll.width, "The dice dock keeps its width after a roll");
   await expect(build.getByText("Würfle zuerst.", { exact: true })).toHaveCount(0);
   await scenario(page, "rich");
   await nav(page, "bauen").click();
