@@ -4,7 +4,6 @@
   --secondary:#263b44; --secondary-foreground:#f1eddf; --muted:#263b44; --muted-foreground:#b5c4c6;
   --accent:#324b55; --accent-foreground:#fff5dc; --border:#3b5059; --input:#42565f; --ring:#efd18a;
   color:var(--foreground); background:radial-gradient(ellipse at 80% 0%,#234452 0,transparent 50%),var(--background);
-  --catan-nav-height:calc(64px + env(safe-area-inset-bottom));
   min-height:100dvh; font-family:Arial,Helvetica,sans-serif; font-size:16px; line-height:1.55; color-scheme:dark;
 }
 .catan-shell { max-width:740px; margin:0 auto; padding:24px 24px max(40px,env(safe-area-inset-bottom)); }
@@ -299,7 +298,6 @@
 .catan-shell-play { display:flex; flex-direction:column; height:100dvh; padding-top:10px; padding-bottom:0; }
 .catan-shell-play>.catan-notice { position:static; flex:0 0 auto; margin:0 0 10px; }
 .catan-shell-play .catan-play { flex:1; }
-.catan-play { display:flex; flex-direction:column; min-height:0; padding-bottom:var(--catan-nav-height); }
 .catan-tab-panel { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; outline:none; }
 .catan-tab-panel[data-state=inactive] { display:none; }
 .catan-tab-insel { display:flex; flex-direction:column; overflow:hidden; }
@@ -328,17 +326,6 @@
 .catan-supply svg { width:16px; height:16px; color:#d5bd87; }
 .catan-theme .catan-hide-hand { width:100%; margin-bottom:14px; }
 .catan-discard { border-color:#c7ac76; background:#2f3a35; }
-.catan-nav { position:fixed; left:0; right:0; bottom:0; z-index:40; background:#0f1d24f2; border-top:1px solid #34505b; padding-bottom:env(safe-area-inset-bottom); box-shadow:0 -8px 30px #0006; }
-@supports (backdrop-filter:blur(1px)) { .catan-nav { background:#0f1d24e0; backdrop-filter:blur(14px); } }
-.catan-nav-list { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); max-width:780px; margin:0 auto; padding:0 6px; }
-.catan-theme .catan-nav-tab { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:64px; padding:8px 2px 7px; border:0; border-radius:10px; background:transparent; color:#a7bbc3; font-size:.6875rem; font-weight:650; line-height:1.2; }
-.catan-theme .catan-nav-tab:focus-visible { outline-offset:-3px; }
-.catan-nav-tab::before { content:""; position:absolute; top:0; left:50%; width:28px; height:3px; margin-left:-14px; border-radius:0 0 3px 3px; background:transparent; }
-.catan-theme .catan-nav-tab[data-state=active] { color:#f5d88f; }
-.catan-nav-tab[data-state=active]::before { background:#efd18a; }
-.catan-nav-icon { position:relative; display:grid; place-items:center; width:40px; height:26px; border-radius:13px; }
-.catan-nav-tab[data-state=active] .catan-nav-icon { background:#efd18a1f; }
-.catan-nav-icon>svg { width:22px; height:22px; }
 .catan-nav-badge { position:absolute; top:-7px; right:-3px; display:grid; place-items:center; min-width:18px; height:18px; padding:0 5px; border:2px solid #111f27; border-radius:10px; background:#516a75; color:#fff; font-size:.625rem; font-weight:800; line-height:1; }
 .catan-nav-badge.catan-hand-total { font-variant-numeric:tabular-nums; }
 .catan-nav-badge.is-ready { background:#357d61; }
@@ -399,12 +386,6 @@
 .catan-theme .catan-screen-actions .catan-end-turn { flex:1 1 6rem; background:#213b47; border-color:#60808d; color:#e6eeef; }
 .catan-theme .catan-inline-hint { font-size:.875rem; color:#c0d0d5; line-height:1.45; margin:0; }
 .catan-inline-hint>svg { display:inline-block; vertical-align:middle; width:18px; height:18px; color:#e9d093; }
-.catan-nav { position:static; flex:0 0 auto; margin-inline:-12px; z-index:40; box-shadow:none; padding-bottom:env(safe-area-inset-bottom); }
-.catan-nav-list { max-width:none; padding:0 4px; }
-.catan-theme .catan-nav-tab { min-height:clamp(64px,8vw,80px); padding:8px 2px; gap:7px; font-size:clamp(.75rem,1.85vw,1.125rem); }
-.catan-nav-label { max-width:100%; overflow-wrap:anywhere; }
-.catan-nav-icon { height:clamp(26px,3.5vw,38px); }
-.catan-nav-icon>svg { width:clamp(24px,3.5vw,34px); height:clamp(24px,3.5vw,34px); }
 .catan-island-screen { position:relative; isolation:isolate; min-height:0; padding:0; gap:0; border:1px solid #356377; border-radius:clamp(16px,2.2vw,24px); background:#103b4d url("/catan/sea-v4.jpg") center / cover no-repeat; overflow:hidden; }
 .catan-island-screen>.catan-screen-heading { gap:clamp(8px,1.5vw,18px); min-height:clamp(64px,8vw,84px); padding:clamp(10px,1.4vw,16px); background:linear-gradient(#082c3be6,#082c3b80); }
 .catan-island-screen .catan-screen-heading h2 { font-size:clamp(1.0625rem,2.8vw,1.875rem); }
@@ -420,7 +401,6 @@
 .catan-island-screen>.catan-screen-actions [data-slot=button]>svg { width:clamp(22px,3.5vw,32px); height:clamp(22px,3.5vw,32px); }
 .catan-island-context { display:grid; gap:8px; padding:10px 12px; background:#082c3bd9; }
 .catan-island-context:empty { display:none; }
-.catan-theme .catan-nav-tab:disabled { opacity:.4; cursor:default; }
 .catan-island-tools { display:flex; flex-direction:column; gap:clamp(6px,1.2vw,12px); flex-shrink:0; }
 .catan-screen-heading>.catan-island-tools { flex:0 0 auto; }
 .catan-theme .catan-island-tools [data-slot=button] { flex:0 0 auto; width:clamp(44px,5.8vw,58px); min-width:44px; height:clamp(44px,5.8vw,58px); padding:10px; border:1px solid #507d94; border-radius:clamp(10px,1.6vw,16px); background:#0b2a3be6; color:#eef5f5; box-shadow:inset 0 1px 0 #ffffff06,0 3px 8px #0002; }
@@ -787,30 +767,50 @@
 .catan-play .catan-hand-resource b { font-size:1rem; }
 .catan-play .catan-hand-resource small { flex:0 0 100%; min-width:0; font-size:.6875rem; line-height:1.1; }
 .catan-play>.catan-nav {
+  --catan-nav-radius:18px;
+  --catan-nav-padding:4px;
+  --catan-nav-border:1px;
   position:relative;
   z-index:120;
-  display:block;
   width:min(560px,calc(100% - 24px));
   margin:0 auto var(--catan-nav-bottom);
-  padding:2px 0;
-  border:1px solid #3e697b66;
-  border-radius:16px;
-  background:#0b2939;
+  padding:var(--catan-nav-padding);
+  border:var(--catan-nav-border) solid #8dbcca4d;
+  border-radius:var(--catan-nav-radius);
+  background:linear-gradient(#9ccad015,transparent 70%),var(--catan-hud-glass,#0b2939);
   box-shadow:0 6px 20px #0005;
 }
-.catan-nav-list { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); width:100%; height:auto; padding:0 4px; }
-.catan-theme .catan-nav-tab { min-width:0; min-height:62px; gap:4px; padding:8px 2px; border:0; border-radius:8px; background:transparent; color:#c7dae3; font-size:.6875rem; font-weight:600; }
-.catan-nav-icon { width:34px; height:26px; }
+.catan-nav-list { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:var(--catan-nav-padding); }
+.catan-theme .catan-nav-tab {
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:4px;
+  min-width:0;
+  min-height:62px;
+  padding:8px 2px;
+  border:0;
+  border-radius:calc(var(--catan-nav-radius) - var(--catan-nav-padding) - var(--catan-nav-border));
+  background:transparent;
+  color:#c7dae3;
+  font-size:.75rem;
+  font-weight:600;
+  line-height:1.2;
+}
+.catan-theme .catan-nav-tab[data-state=active] { color:#ffe1a0; background:#e9b75a24; box-shadow:inset 0 0 0 1px #f3ce7654; }
+.catan-theme .catan-nav-tab:focus-visible { outline:2px solid #ffe2a0; outline-offset:-3px; box-shadow:none; }
+.catan-theme .catan-nav-tab:disabled { opacity:.4; }
+.catan-nav-label { max-width:100%; overflow-wrap:anywhere; }
+.catan-nav-icon { position:relative; display:grid; place-items:center; width:34px; height:26px; }
 .catan-nav-icon>svg { width:23px; height:23px; }
-.catan-nav-tab::before { top:auto; bottom:0; height:3px; border-radius:3px; }
-.catan-theme .catan-nav-tab:is([aria-expanded=true],[aria-pressed=true]) { color:#ffe1a0; background:#efd18a17; box-shadow:inset 0 0 0 1px #efd18a32; }
-.catan-nav-tab:is([aria-expanded=true],[aria-pressed=true])::before { background:#edc366; }
-.catan-nav-tab:is([aria-expanded=true],[aria-pressed=true]) .catan-nav-icon { background:transparent; }
-.catan-theme .catan-nav-tab:focus-visible { outline:2px solid #ffe2a0; outline-offset:-3px; }
+@media(hover:hover) {
+  .catan-theme .catan-nav-tab[data-state=inactive]:enabled:hover { color:#f4f0e5; background:#c7dae314; }
+}
 @media(min-width:700px) {
-  .catan-theme .catan-nav-tab { flex-direction:row; min-height:54px; gap:5px; padding:8px 6px; font-size:.75rem; }
+  .catan-theme .catan-nav-tab { flex-direction:row; min-height:54px; gap:5px; padding:8px 6px; }
   .catan-nav-icon { width:30px; flex:0 0 30px; }
-  .catan-nav-label { white-space:normal; }
 }
 
 .catan-world .is-game-menu .catan-build-list { grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:10px; }
@@ -851,7 +851,6 @@
 .is-game-menu .catan-empty-state h3 { font-size:1rem; }
 .is-game-menu .catan-empty-state p { max-width:260px; font-size:.875rem; color:#bdced5; }
 @media(hover:hover) {
-  .catan-theme .catan-nav-tab:hover { color:#ffe0a0; background:#efd18a0c; }
   .catan-world .is-game-menu .catan-build-choice:not([aria-disabled=true]):not([aria-pressed=true]):hover, .catan-theme .catan-world .catan-menu-choice:not(:disabled):not(.is-unavailable):hover { border-color:var(--catan-glass-edge); background:var(--catan-glass-hover); }
   .catan-theme .catan-world :is(.catan-victim-choice,.catan-person-choice,.catan-overview-link,.catan-development-choice,.catan-resource-choices button,.catan-board-controls button,.catan-island-tools button):not(:disabled):not([aria-disabled=true]):not([aria-pressed=true]):hover { border-color:var(--catan-glass-edge); background:var(--catan-glass-hover); }
   .catan-theme .catan-world :is(.is-game-menu,.catan-island-dock) .catan-screen-actions [data-slot=button]:not(:disabled):hover { background:var(--catan-glass-hover); }
@@ -1001,7 +1000,6 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
 .catan-play.is-board-expanded .catan-status .catan-dice { font-size:clamp(22px,4vw,30px); }
 .catan-play.is-board-expanded .catan-world { gap:4px; }
 .catan-play.is-board-expanded .catan-hand-bar { width:min(22.5rem,100%); }
-.catan-play.is-board-expanded>.catan-nav { background:var(--catan-hud-glass); }
 .catan-play.is-board-expanded>.catan-nav .catan-nav-tab { min-height:44px; padding-inline:1px; }
 .catan-play.is-board-expanded .catan-nav-label { hyphens:auto; }
 .catan-play.is-board-expanded .catan-island-toolbar>.catan-screen-actions { container-type:inline-size; }
