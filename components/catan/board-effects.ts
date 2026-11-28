@@ -106,7 +106,7 @@ export class BoardEffectsPlayback {
         if (!appended) { this.rollLayer.append(highlight); numbers.forEach((node) => node.classList.add("is-roll-hit")); appended = true; }
         const opacity = String(reducedMotion ? .95 : Math.min(1, .65 + progress * 3, (1 - progress) * 3));
         const borderPulse = reducedMotion ? 1 : Math.min(1, progress * 6, (1 - progress) * 3);
-        const strokeWidth = 4.5 + 3.5 * borderPulse;
+        const strokeWidth = 4.5 + 2 * borderPulse;
         highlight.setAttribute("opacity", opacity);
         outlines.setAttribute("stroke-width", String(strokeWidth));
         innerHalo.setAttribute("stroke-width", String(strokeWidth + 6));
