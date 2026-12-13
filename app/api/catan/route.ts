@@ -1,6 +1,6 @@
 import { ensureSchema, getD1 } from "../../../db";
 import { applyCatanAction, createCatanGame, DEFAULT_TARGET_POINTS, isCatanPlayerColor, randomIndex, validateTargetPoints, type CatanAction } from "../../../lib/catan";
-import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyIslandSize, catanLobbyIslandTier, catanLobbyMapTheme, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyView as view, catanTokenDigest as digest, readCatanLobby, type CatanLobby as Lobby, type CatanLobbyMember } from "../../../lib/catan-lobby-server";
+import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyIslandSize, catanLobbyIslandTier, catanLobbyMapTheme, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyOverview, catanLobbySpectatorView, catanLobbyView as view, catanTokenDigest as digest, readCatanLobby, type CatanLobby as Lobby, type CatanLobbyMember } from "../../../lib/catan-lobby-server";
 import { publishCatanLobby } from "../../../lib/catan-live-server";
 import { DEFAULT_CATAN_MAP_THEME, isCatanMapTheme } from "../../../lib/catan-map-theme";
 import { CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS, catanLobbyPlayerLimits, isCatanPlayerMode } from "../../../lib/catan-player-count";
@@ -77,10 +77,21 @@ export async function GET(request: Request) {
       `).bind(CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS["5-6"].max, CATAN_PLAYER_TIERS["7-8"].max, CATAN_PLAYER_TIERS["3-4"].max, current, previous).all();
       return reply({ lobbies: rows.results ?? [] });
     }
-    const id = clean(url.searchParams.get("lobby"), 40);
-    if (!id) return fail("Der Lobbycode fehlt.");
+    const overview = url.searchParams.get("overview") === "1";
+    const roundId = url.searchParams.get("spectate");
+    const code = clean(url.searchParams.get("lobby"), 40);
+    if (!code) return fail("Der Lobbycode fehlt.");
+    const publicRead = overview || roundId !== null;
+    const id = publicRead ? code.toUpperCase() : code;
+    if (publicRead && !/^[A-Z0-9]{6}$/.test(id)) return fail("Der Lobbycode ist ungültig.");
+    if (roundId === "") return fail("Die Partie fehlt.");
     await ensureSchema();
     const lobby = await readLobby(id); if (!lobby) return fail("Diese Lobby gibt es nicht mehr.", 404);
+    if (roundId !== null) {
+      const state = catanLobbySpectatorView(lobby, roundId);
+      return state ? reply(state) : fail("Diese Partie ist nicht mehr verfügbar.", 404);
+    }
+    if (overview) return reply(catanLobbyOverview(lobby));
     const me = await authenticate(request, lobby); if (!me) return fail("Bitte tritt der Lobby erneut bei.", 401);
     // Read-only polls keep long sessions alive without invalidating turn revisions; the host's polls also keep a waiting lobby discoverable on its current network.
     const hash = me.id === lobby.host_player_id && !lobby.game ? await networkHash(request) : lobby.network_hash;

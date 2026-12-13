@@ -12,12 +12,13 @@ export function GameBackLink({ href = "/" }: { href?: string }) {
   return <a className="game-back-link" href={href}><ArrowLeft aria-hidden="true" />Zur Spielauswahl</a>;
 }
 
-export function GameModes({ onCreate, onJoin, onLocal }: {
+export function GameModes({ onCreate, onJoin, onLocal, joinDescription = "Tritt einer bestehenden Runde bei." }: {
   onCreate: () => void; onJoin: () => void; onLocal: () => void;
+  joinDescription?: string;
 }) {
   const modes = [
     { title: "Lobby erstellen", description: "Alle spielen auf dem eigenen Handy. Du lädst die Gruppe ein.", Icon: Users, action: onCreate },
-    { title: "Lobby beitreten", description: "Tritt einer bestehenden Runde bei.", Icon: DoorOpen, action: onJoin },
+    { title: "Lobby beitreten", description: joinDescription, Icon: DoorOpen, action: onJoin },
     { title: "Ein Gerät für alle", description: "Reicht das Handy weiter und spielt gemeinsam.", Icon: Smartphone, action: onLocal },
   ];
   return <section className="game-modes" aria-label="Spielmodus auswählen">

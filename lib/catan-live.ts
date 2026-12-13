@@ -1,4 +1,4 @@
-import type { CatanView } from "./catan";
+import type { CatanPhase, CatanView } from "./catan";
 import type { CatanMapTheme } from "./catan-map-theme";
 import type { CatanPlayerMode, CatanPlayerTier } from "./catan-player-count";
 
@@ -15,6 +15,17 @@ export type CatanLobbyState = {
   me: { id: string; name: string };
   game: CatanView | null;
 };
+
+type CatanPublicLobby = Pick<CatanLobbyState["lobby"], "id" | "name" | "revision" | "capacity" | "mapTheme">;
+
+export type CatanLobbyOverview = {
+  lobby: CatanPublicLobby;
+  members: Pick<CatanLobbyPlayer, "id" | "name">[];
+  rounds: { id: string; phase: Exclude<CatanPhase, "finished">; turn: number; playerCount: number }[];
+  joinable: boolean;
+};
+
+export type CatanSpectatorState = { lobby: CatanPublicLobby; game: CatanView };
 
 export type CatanLiveClientMessage = { type: "authenticate"; token: string } | { type: "ping" };
 export type CatanLiveServerMessage =

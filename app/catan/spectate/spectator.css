@@ -1,0 +1,38 @@
+.catan-spectator-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.catan-spectator-header .game-back-link {
+  flex: 0 0 auto;
+  min-height: 44px;
+  margin: 0;
+}
+
+.catan-spectator-label {
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: .75rem;
+  line-height: 1.25;
+  text-align: end;
+}
+
+.catan-theme .catan-spectator-label h1 {
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: .9375rem;
+  text-overflow: ellipsis;
+  text-wrap: nowrap;
+}
+
+.catan-play[data-catan-spectator] > .catan-nav {
+  width: min(280px, calc(100% - 24px));
+}
+
+.catan-play[data-catan-spectator] .catan-nav-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}

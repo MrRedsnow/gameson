@@ -67,6 +67,11 @@ async function post(body, session, ip = `test-${++requestId}`) {
 }
 async function get(session, ip = `test-${++requestId}`) { const response = await GET(new Request(`https://gameson.test/api/catan?lobby=${session.lobbyId}`, { headers: { authorization: `Bearer ${session.token}`, "cf-connecting-ip": ip } })); return { status: response.status, body: await response.json() }; }
 async function nearby(ip) { const response = await GET(new Request("https://gameson.test/api/catan?nearby=1", { headers: { "cf-connecting-ip": ip } })); return { status: response.status, body: await response.json() }; }
+async function watchRequest(query, session) {
+  const headers = { "cf-connecting-ip": `test-${++requestId}`, ...(session ? { authorization: `Bearer ${session.token}` } : {}) };
+  const response = await GET(new Request(`https://gameson.test/api/catan?${new URLSearchParams(query)}`, { headers }));
+  return { status: response.status, body: await response.json(), headers: response.headers };
+}
 async function create(name, points, ip) { const r = await post({ action: "create", name, playerName: "Anna", targetPoints: points }, undefined, ip); assert.equal(r.status, 200); return r.body; }
 async function join(code, name, ip) { return post({ action: "join", code, playerName: name }, undefined, ip); }
 async function command(session, action, extra = {}, ip) { const { body } = await get(session, ip); return post({ action, lobbyId: session.lobbyId, revision: body.lobby.revision, ...extra }, session, ip); }
@@ -531,6 +536,117 @@ test("Catan-API hält Hände und Tokens geheim und verliert keine gleichzeitigen
   assert.equal((await get({ ...current.session, token: "wrong-token" })).status, 401);
   assert.equal((await get(other.session)).body.game.me.id, other.state.me.id);
   assert.equal((await command(current.session, "move", { move: { type: "build", building: "road", position: "0" } })).status, 400);
+});
+
+test("the lobby code opens a read-only overview and the selected round follows its lifecycle", async () => {
+  const host = await create("Zuschauerübersicht");
+  const code = host.session.lobbyId;
+  const overview = (lobby = code) => watchRequest({ lobby, overview: "1" });
+  const spectate = (game, lobby = code) => watchRequest({ lobby, spectate: game });
+  const waitingResponse = await overview(` ${code.toLowerCase()} `);
+  const waiting = confirmed(waitingResponse);
+  assert.equal(waitingResponse.headers.get("cache-control"), "no-store");
+  assert.equal(waiting.lobby.id, code);
+  assert.equal(waiting.lobby.name, "Zuschauerübersicht");
+  assert.equal(waiting.joinable, true);
+  assert.deepEqual(waiting.members, [{ id: host.state.me.id, name: "Anna" }]);
+  assert.deepEqual(waiting.rounds, []);
+  assert.equal((await overview("Zuschauerübersicht")).status, 400);
+  assert.equal((await overview(code === "ZZZZZZ" ? "YYYYYY" : "ZZZZZZ")).status, 404);
+  assert.equal((await spectate("")).status, 400);
+  assert.equal((await watchRequest({ lobby: code })).status, 401);
+
+  const ben = confirmed(await join(code, "Ben"));
+  const clara = confirmed(await join(code, "Clara"));
+  confirmed(await command(host.session, "settings", { discoverable: false, mapTheme: "classic" }));
+  const started = confirmed(await command(host.session, "start")).state;
+  const gameId = started.game.id;
+  const playing = confirmed(await overview());
+  assert.equal(playing.lobby.mapTheme, "classic");
+  assert.equal(playing.joinable, false);
+  assert.deepEqual(playing.members.map(({ name }) => name), ["Anna", "Ben", "Clara"]);
+  assert.deepEqual(playing.rounds, [{ id: gameId, phase: "map_vote", turn: 0, playerCount: 3 }]);
+  assert.equal((await spectate(crypto.randomUUID())).status, 404);
+  const otherLobby = await create("Andere Zuschauerlobby");
+  assert.equal((await spectate(gameId, otherLobby.session.lobbyId)).status, 404);
+
+  const initial = confirmed(await spectate(gameId));
+  assert.equal(initial.lobby.revision, started.lobby.revision);
+  assert.equal(initial.game.id, gameId);
+  assert.equal(initial.game.phase, "map_vote");
+  assert.deepEqual(initial.game.board, started.game.board);
+  const vote = { type: "map_vote", mapId: started.game.mapVote.id, accept: true };
+  assert.equal((await post({ action: "move", lobbyId: code, revision: initial.lobby.revision, move: vote })).status, 401);
+  for (const { session } of [host, ben, clara]) {
+    confirmed(await command(session, "move", { move: vote }));
+  }
+  const setup = confirmed(await spectate(gameId));
+  assert.ok(setup.lobby.revision > initial.lobby.revision);
+  assert.equal(setup.game.phase, "setup_settlement");
+  assert.equal(confirmed(await overview()).rounds[0].phase, "setup_settlement");
+  assert.deepEqual(confirmed(await get(host.session)).members, playing.members);
+
+  // Place the next lifecycle boundary without playing an entire game.
+  const stored = JSON.parse(db.prepare("SELECT game FROM catan_lobbies WHERE id = ?").get(code).game);
+  stored.phase = "finished";
+  stored.winner = host.state.me.id;
+  db.prepare("UPDATE catan_lobbies SET game = ? WHERE id = ?").run(JSON.stringify(stored), code);
+  assert.deepEqual(confirmed(await overview()).rounds, []);
+  assert.equal(confirmed(await spectate(gameId)).game.winner, host.state.me.id);
+  confirmed(await command(host.session, "reset"));
+  assert.equal((await spectate(gameId)).status, 404);
+  assert.equal(confirmed(await overview()).joinable, true);
+  const restarted = confirmed(await command(host.session, "start")).state;
+  assert.notEqual(restarted.game.id, gameId);
+  assert.deepEqual(confirmed(await overview()).rounds.map(({ id }) => id), [restarted.game.id]);
+  assert.equal((await spectate(gameId)).status, 404);
+});
+
+test("a spectator snapshot exposes no private hands, deck order, notices or player credentials", async () => {
+  const host = await create("Öffentliche Spielansicht");
+  const code = host.session.lobbyId;
+  confirmed(await join(code, "Ben"));
+  confirmed(await join(code, "Clara"));
+  const started = confirmed(await command(host.session, "start")).state;
+  const row = db.prepare("SELECT game, members FROM catan_lobbies WHERE id = ?").get(code);
+  const stored = JSON.parse(row.game);
+  const hostPlayer = stored.players.find(({ id }) => id === host.state.me.id);
+  const card = { id: crypto.randomUUID(), type: "victory", boughtOnTurn: 1 };
+  const publicNotice = { id: 2, playerId: null, kind: "roll", tone: "info", title: "Würfelwurf", message: "Anna würfelt 4." };
+  const privateNotice = { id: 3, playerId: hostPlayer.id, kind: "card", tone: "gain", title: "Neue Karte", message: "Private Meldung", card };
+  hostPlayer.resources.wood = 4;
+  hostPlayer.development = [card];
+  stored.notifications = [publicNotice, privateNotice];
+  db.prepare("UPDATE catan_lobbies SET game = ? WHERE id = ?").run(JSON.stringify(stored), code);
+
+  const participant = confirmed(await get(host.session)).game;
+  assert.deepEqual(participant.me.development, [card]);
+  assert.equal(participant.me.resources.wood, 4);
+  assert.deepEqual(participant.notifications, [publicNotice, privateNotice]);
+
+  const query = { lobby: code, spectate: started.game.id };
+  const response = await watchRequest(query);
+  const snapshot = confirmed(response);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(confirmed(await watchRequest(query, host.session)), snapshot);
+  assert.equal(snapshot.me, undefined);
+  assert.equal(snapshot.game.me, null);
+  assert.equal(snapshot.game.deck, undefined);
+  assert.equal(snapshot.game.deckCount, stored.deck.length);
+  assert.deepEqual(snapshot.game.notifications, [publicNotice]);
+  for (const { resources, development, tokenHash } of snapshot.game.players) {
+    assert.equal(resources, undefined);
+    assert.equal(development, undefined);
+    assert.equal(tokenHash, undefined);
+  }
+  const publicHost = snapshot.game.players.find(({ id }) => id === hostPlayer.id);
+  assert.equal(publicHost.resourceCount, 4);
+  assert.equal(publicHost.developmentCount, 1);
+  assert.equal(publicHost.points, 0);
+  const publicResponses = JSON.stringify([snapshot, confirmed(await watchRequest({ lobby: code, overview: "1" }))]);
+  for (const value of [host.session.token, card.id, privateNotice.message, ...JSON.parse(row.members).map(({ tokenHash }) => tokenHash)]) {
+    assert.ok(!publicResponses.includes(value));
+  }
 });
 
 test("Lobby verlassen übergibt die Leitung und entfernte Tokens verlieren ihren Zugriff", async () => {

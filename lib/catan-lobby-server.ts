@@ -1,5 +1,5 @@
 import { catanView, type CatanGame } from "./catan";
-import type { CatanLobbyPlayer, CatanLobbyState } from "./catan-live";
+import type { CatanLobbyOverview, CatanLobbyPlayer, CatanLobbyState, CatanSpectatorState } from "./catan-live";
 import { DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "./catan-map-theme";
 import { CATAN_DEFAULT_PLAYER_TIER, catanLobbyPlayerLimits, isCatanPlayerMode, type CatanPlayerMode, type CatanPlayerTier } from "./catan-player-count";
 
@@ -44,20 +44,47 @@ export async function authenticateCatanRequest(request: Request, lobby: CatanLob
   return header.startsWith("Bearer ") ? authenticateCatanToken(header.slice(7), lobby) : undefined;
 }
 
+function lobbyMetadata(lobby: CatanLobby, playerCount: number): CatanLobbyState["lobby"] {
+  const playerMode = catanLobbyMode(lobby);
+  const { tier: playerTier, capacity } = catanLobbyPlayerLimits(playerMode, playerCount);
+  const islandSize = catanLobbyIslandSize(lobby);
+  const islandTier = catanLobbyIslandTier(islandSize, playerTier);
+  return { id: lobby.id, name: lobby.name, hostPlayerId: lobby.host_player_id, targetPoints: lobby.target_points, discoverable: Boolean(lobby.discoverable), revision: lobby.revision, playerMode, playerTier, capacity, islandSize, islandTier, mapTheme: catanLobbyMapTheme(lobby) };
+}
+
 /** Only this viewer's hand and receipts are projected into HTTP and live responses. */
 export function catanLobbyView(lobby: CatanLobby, me: CatanLobbyMember): CatanLobbyState {
   const game = catanLobbyGame(lobby);
   const members = catanLobbyMembers(lobby);
-  const playerMode = catanLobbyMode(lobby);
-  const { tier: playerTier, capacity } = catanLobbyPlayerLimits(playerMode, members.length);
-  const islandSize = catanLobbyIslandSize(lobby);
-  const islandTier = catanLobbyIslandTier(islandSize, playerTier);
   return {
-    lobby: { id: lobby.id, name: lobby.name, hostPlayerId: lobby.host_player_id, targetPoints: lobby.target_points, discoverable: Boolean(lobby.discoverable), revision: lobby.revision, playerMode, playerTier, capacity, islandSize, islandTier, mapTheme: catanLobbyMapTheme(lobby) },
+    lobby: lobbyMetadata(lobby, members.length),
     members: members.map(({ id, name, preferredColor }) => ({ id, name, preferredColor })),
     me: { id: me.id, name: me.name },
     game: game ? catanView(game, me.id) : null,
   };
+}
+
+function publicLobbyMetadata(lobby: CatanLobby, playerCount: number): CatanLobbyOverview["lobby"] {
+  const { id, name, revision, capacity, mapTheme } = lobbyMetadata(lobby, playerCount);
+  return { id, name, revision, capacity, mapTheme };
+}
+
+export function catanLobbyOverview(lobby: CatanLobby): CatanLobbyOverview {
+  const game = catanLobbyGame(lobby);
+  const members = catanLobbyMembers(lobby).map(({ id, name }) => ({ id, name }));
+  const publicLobby = publicLobbyMetadata(lobby, members.length);
+  return {
+    lobby: publicLobby,
+    members,
+    rounds: game && game.phase !== "finished" ? [{ id: game.id, phase: game.phase, turn: game.turn, playerCount: game.players.length }] : [],
+    joinable: !game && members.length < publicLobby.capacity,
+  };
+}
+
+export function catanLobbySpectatorView(lobby: CatanLobby, roundId: string): CatanSpectatorState | null {
+  const game = catanLobbyGame(lobby);
+  if (!game || game.id !== roundId) return null;
+  return { lobby: publicLobbyMetadata(lobby, game.players.length), game: catanView(game, null) };
 }
 
 export type CatanLobbyDatabase = { prepare(sql: string): { bind(...values: unknown[]): { first<T>(): Promise<T | null> } } };

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
-import { Bell, BookOpen, CheckCheck, ChevronRight, LockKeyhole, Route, ScrollText, Shield, Trophy, Users, WalletCards } from "lucide-react";
+import { ArrowLeft, Bell, BookOpen, CheckCheck, ChevronRight, LockKeyhole, Route, ScrollText, Shield, Trophy, Users, WalletCards } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GameBackLink } from "@/components/game-entry";
 import { CATAN_MAP_THEMES, CATAN_MAP_THEME_LABELS, DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "@/lib/catan-map-theme";
@@ -33,13 +33,13 @@ const OVERVIEW_LINKS = [
   { id: "rules", title: "Spielregeln & Baukosten", description: "Vom Aufbau bis zu den Sonderpunkten", Icon: BookOpen },
 ] as const;
 
-export function OverviewPanel({ game, page, setPage, activity, unreadActivity, unread, onRead, local, onHide, onRematch, busy, turnActions, ambientEnabled = true, onAmbientChange, waterEnabled = true, onWaterChange, mapThemeOverride = null, defaultMapTheme = DEFAULT_CATAN_MAP_THEME, onMapThemeChange, onClose }: {
+export function OverviewPanel({ game, page, setPage, activity, unreadActivity, unread, onRead, local, onHide, onRematch, lobbyHref, busy, turnActions, ambientEnabled = true, onAmbientChange, waterEnabled = true, onWaterChange, mapThemeOverride = null, defaultMapTheme = DEFAULT_CATAN_MAP_THEME, onMapThemeChange, onClose }: {
   game: CatanView; page: OverviewPage; setPage: (page: OverviewPage) => void; activity: CatanActivity[]; unreadActivity?: CatanActivity[]; unread: number; onRead: () => void;
-  local: boolean; onHide?: () => void; onRematch?: () => void; busy: boolean; turnActions?: ReactNode;
+  local: boolean; onHide?: () => void; onRematch?: () => void; lobbyHref?: string; busy: boolean; turnActions?: ReactNode;
   ambientEnabled?: boolean; onAmbientChange?: (enabled: boolean) => void; waterEnabled?: boolean; onWaterChange?: (enabled: boolean) => void;
   mapThemeOverride?: CatanMapTheme | null; defaultMapTheme?: CatanMapTheme; onMapThemeChange?: (theme: CatanMapTheme | null) => void; onClose?: () => void;
 }) {
-  const me = game.me!;
+  const me = game.me;
   const ambientId = useId();
   const waterId = useId();
   const mapThemeId = useId();
@@ -108,7 +108,7 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
     <section className="catan-overview-section" aria-labelledby={playersId}>
     <div className="catan-overview-players-heading"><h3 id={playersId}>Spieler</h3><span>{game.targetPoints} Siegpunkte zum Sieg</span></div>
     <div className="catan-score-list">{game.players.map((p) => <details className="catan-player-card" key={p.id} data-current-turn={p.id === turnPlayerId ? "true" : undefined} style={{ "--player-color": PLAYER_COLORS[p.color] } as CSSProperties}>
-      <summary><i className="catan-player-dot" aria-hidden="true" /><strong>{p.name}{p.id === me.id ? " (du)" : ""}<span className={local ? "sr-only" : "catan-player-color-name"}> · {PLAYER_COLOR_NAMES[p.color]}</span>{p.id === turnPlayerId && <span className="catan-overview-current-turn">{p.id === me.id ? "Du bist dran" : "Am Zug"}</span>}</strong><b className="catan-player-points">{p.id === me.id ? victoryPoints(game, me) : p.points} / {game.targetPoints}</b>
+      <summary><i className="catan-player-dot" aria-hidden="true" /><strong>{p.name}{p.id === me?.id ? " (du)" : ""}<span className={local ? "sr-only" : "catan-player-color-name"}> · {PLAYER_COLOR_NAMES[p.color]}</span>{p.id === turnPlayerId && <span className="catan-overview-current-turn">{p.id === me?.id ? "Du bist dran" : "Am Zug"}</span>}</strong><b className="catan-player-points">{p.id === me?.id ? victoryPoints(game, me) : p.points} / {game.targetPoints}</b>
         <span className="catan-player-stats">
           <span className="catan-player-stat" data-catan-stat="resources" title="Rohstoffkarten"><WalletCards aria-hidden="true" /><span data-catan-stat-value>{p.resourceCount}</span><span className="sr-only"> Rohstoffkarten</span></span>
           <span className="catan-player-stat" data-catan-stat="knights" title="Ausgespielte Ritter"><Shield aria-hidden="true" /><span data-catan-stat-value>{p.knights}</span><span className="sr-only"> ausgespielte Ritter</span></span>
@@ -122,7 +122,7 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
     </section>
     <section className="catan-overview-section catan-overview-settings" aria-labelledby={settingsId}>
     <h3 id={settingsId}>Verlauf und Einstellungen</h3>
-    <div className="catan-overview-links">{OVERVIEW_LINKS.map(({ id, title, description, Icon }) => <button
+    <div className="catan-overview-links">{OVERVIEW_LINKS.filter(({ id }) => me || id !== "activity").map(({ id, title, description, Icon }) => <button
       type="button" className="catan-overview-link" key={id} ref={(element) => { linkRefs.current[id] = element; }}
       aria-labelledby={`${linkId}-${id}`} aria-describedby={`${linkId}-${id}-description`} onClick={() => openPage(id)}
     >
@@ -149,7 +149,7 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
       {onAmbientChange && <label htmlFor={ambientId} className="catan-ambient-preference"><span><strong>Lebendige Insel</strong><small>Tiere, Boote und kleine Bewegungen</small></span><input id={ambientId} type="checkbox" aria-label="Lebendige Insel" checked={ambientEnabled} onChange={(event) => onAmbientChange(event.target.checked)} /></label>}
       {onWaterChange && <label htmlFor={waterId} className="catan-ambient-preference"><span><strong>Bewegtes Wasser</strong><small>Wellen und Wasserbewegung</small></span><input id={waterId} type="checkbox" aria-label="Bewegtes Wasser" checked={waterEnabled} onChange={(event) => onWaterChange(event.target.checked)} /></label>}
     </div>}
-    <div className="catan-overview-exit">{local && onHide && !finished && <Button type="button" variant="outline" className="catan-hide-button" data-catan-sound="cancel" aria-label={hideLabel} onClick={onHide}><LockKeyhole />{hideLabel}</Button>}<GameBackLink href={CATAN_MENU_PATH} /></div>
+    <div className="catan-overview-exit">{local && onHide && !finished && <Button type="button" variant="outline" className="catan-hide-button" data-catan-sound="cancel" aria-label={hideLabel} onClick={onHide}><LockKeyhole />{hideLabel}</Button>}{lobbyHref ? <a className="game-back-link" href={lobbyHref}><ArrowLeft aria-hidden="true" />Zur Lobbyübersicht</a> : <GameBackLink href={CATAN_MENU_PATH} />}</div>
     </section>
   </Screen>;
 }

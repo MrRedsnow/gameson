@@ -8,7 +8,8 @@ export function catanTurnStatus(game: CatanView, { choosingBuild = false } = {})
   if (game.phase === "map_vote") {
     if (mapVoteProgress(game).tied) return viewer === game.mapVote?.hostPlayerId
       ? "Gleichstand · Du entscheidest" : "Gleichstand · Spielleitung entscheidet";
-    return viewer && Object.hasOwn(game.mapVote?.votes ?? {}, viewer)
+    if (!viewer) return "Die Spielenden stimmen über die Insel ab.";
+    return Object.hasOwn(game.mapVote?.votes ?? {}, viewer)
       ? "Stimme abgegeben · Warte auf weitere Stimmen" : "Stimme über die Insel ab.";
   }
   if (game.phase === "finished") return "Hat die Partie gewonnen!";

@@ -782,14 +782,14 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
 export type PublicCatanPlayer = { id: string; name: string; color: number; resourceCount: number; developmentCount: number; knights: number; points: number; roadLength: number; pieces: ReturnType<typeof pieceCounts> };
 export type CatanView = Omit<CatanGame, "players" | "deck"> & { players: PublicCatanPlayer[]; deckCount: number; me: CatanPlayer | null };
 /** Explicit projection: opponents' hands, hidden VP and deck order never leave the server. */
-export function catanView(game: CatanGame, viewerId: string): CatanView {
+export function catanView(game: CatanGame, viewerId: string | null): CatanView {
   const { players, deck, notifications, ...publicGame } = game;
   return {
     ...structuredClone(publicGame), deckCount: deck.length,
     notifications: structuredClone((notifications ?? []).filter((notice) => notice.playerId === null || notice.playerId === viewerId)),
     players: players.map((p) => ({ id: p.id, name: p.name, color: p.color, resourceCount: resourceCount(p.resources), developmentCount: p.development.length, knights: p.knights,
       points: victoryPoints(game, p, game.phase === "finished"), roadLength: longestRoadLength(game.board, p.id), pieces: pieceCounts(game, p.id) })),
-    me: structuredClone(players.find((p) => p.id === viewerId) ?? null),
+    me: viewerId === null ? null : structuredClone(players.find((p) => p.id === viewerId) ?? null),
   };
 }
 export function localActorId(game: Pick<CatanGame, "phase" | "players" | "discards" | "trade" | "currentPlayer" | "mapVote">): string {
