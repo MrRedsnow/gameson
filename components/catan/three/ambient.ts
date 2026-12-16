@@ -23,8 +23,15 @@ function movingModel(group: THREE.Group, scene: AmbientScene, detailed: boolean,
   model.finish();
   model.material.transparent = true;
   group.add(model.root);
-  const height = isAmbientSeaActor(kind) || isAmbientIceActor(kind) ? -3.86 : kind === "pedestrian" ? 1.8
-    : kind === "forest_bird" ? 43 : kind === "gull" ? 31 : kind === "butterfly" ? 15 : 0;
+  // Fit the enlarged actors inside the original safe corridors. Long tails
+  // need more clearance than the small woodland and meadow animals.
+  if (wildlifeSpecies) {
+    const long = ["pheasant", "fox", "stag", "salamander", "newt", "field_mouse"].includes(wildlifeSpecies);
+    model.root.scale.setScalar(long ? 1.43 : 1.78);
+  } else if (kind === "pedestrian") model.root.scale.setScalar(1.48);
+  else if (kind === "gull" || kind === "forest_bird" || kind === "butterfly") model.root.scale.setScalar(kind === "butterfly" ? 1.76 : 1.49);
+  const height = isAmbientSeaActor(kind) || isAmbientIceActor(kind) ? -3.86 : kind === "pedestrian" ? 2.65
+    : kind === "forest_bird" ? 64 : kind === "gull" ? 45 : kind === "butterfly" ? 23 : 0;
   const duration = (scene.duration - (kind === "pedestrian" ? AMBIENT_WALK_REST : 0)) / 1000;
   let previous: number | undefined;
   return (t: number, p: number) => {
@@ -62,27 +69,31 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
   const group = new THREE.Group();
   group.name = "living-island";
   const { board } = game;
-  const sheep = ambientSheep(board);
+  const sheep = ambientSheep(board).map(member => {
+    const hex = board.hexes[member.hexId];
+    const point = { x: hex.x + 25 * Math.sign(member.point.x - hex.x), y: hex.y + 18 * Math.sign(member.point.y - hex.y) };
+    return { ...member, point };
+  });
   const herd = flock(group, sheep, detailed, winter);
   if (!enabled) return { group, update: () => {}, setGame: () => {}, dispose: () => {} };
 
   // Include offshore routes even when the map viewport is in portrait mode.
   const extent = (axis: "x" | "y") => Math.max(...board.vertices.map(v => Math.abs(v[axis]))) + 174;
   const x = extent("x"), y = extent("y");
-  const bounds = { x: -x, y: -y, width: 2 * x, height: 2 * y };
+  const bounds = { x: -x, y: -y, width: 2 * x, height: 2 * y, harborView: "3d" as const };
   const compact = typeof window !== "undefined" ? window.matchMedia("(max-width: 639px)") : null;
   const state = { available: true, blocked: false, mobile: false, winterEnabled: winter };
   const random = ambientRandom(game.id + ":island-life");
   const scheduler = new AmbientSchedule(random);
-  const sky = weather(group, game, bounds, detailed, waterEnabled && !winter, previewAtmosphere);
+  const sky = weather(group, game, bounds, detailed, previewAtmosphere);
   const create = (kind: AmbientKind) => {
     const details = createAmbientScene(kind, game, bounds, random);
     // All four terrain types reserve the sunward edge for walking animals.
     // Keep the existing route planner's choice of field and species.
     if (details?.path && details.hexId !== undefined && isAmbientWildlifeKind(kind)) {
       const field = board.hexes[details.hexId];
-      const start = { x: field.x - 9, y: field.y + 37 };
-      const end = { x: field.x + 9, y: field.y + 37 };
+      const start = { x: field.x - 8, y: field.y + 37 };
+      const end = { x: field.x + 8, y: field.y + 37 };
       details.path = random() < .5 ? [start, end, start] : [end, start, end];
     }
     return details;
@@ -94,7 +105,10 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
     group.add(root);
     if (scene.kind === "sheep" && scene.path) {
       const index = sheep.findIndex(s => s.hexId === scene.hexId && s.sheepIndex === scene.sheepIndex);
-      const path = scene.path;
+      // Move from the same grazing position used by the static flock.
+      const origin = sheep[index].point;
+      const start = scene.path[0];
+      const path = scene.path.map(point => ({ x: point.x + origin.x - start.x, y: point.y + origin.y - start.y }));
       const rest = herd.restYaw(index);
       const outward = Math.atan2(path[0].y - path[1].y, path[1].x - path[0].x);
       const walk = (t: number, p: number) => {

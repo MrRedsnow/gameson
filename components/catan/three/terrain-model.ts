@@ -20,6 +20,8 @@ export class Scenery {
   x = 0;
   z = 0;
 
+  get vertexCount() { return this.positions.length / 3; }
+
   face(a: Point, b: Point, c: Point, pigment: number, sa = 1, sb = sa, sc = sb) {
     let color = this.colors.get(pigment);
     if (!color) {
@@ -61,11 +63,12 @@ export class Scenery {
     this.face(top[0], top[3], top[2], color);
   }
 
-  geometry() {
+  finish() {
     const geometry = new BufferGeometry();
-    geometry.setAttribute("position", new Float32BufferAttribute(this.positions, 3));
+    const points = new Float32BufferAttribute(this.positions, 3);
+    geometry.setAttribute("position", points);
     geometry.setAttribute("color", new Float32BufferAttribute(this.pigments, 3));
     geometry.computeVertexNormals();
-    return geometry;
+    return { geometry, points };
   }
 }

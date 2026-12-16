@@ -18,7 +18,7 @@ after(() => rm(output, { force: true }));
 const {
   fitCamera, cameraMetrics, constrainCamera, panCamera, zoomCamera, transformCamera,
   BoardCameraFrameScheduler, BoardGestureController, MIN_BOARD_ZOOM,
-  islandProjection, islandPoint, transformIslandCamera,
+  islandOverviewFit, islandProjection, islandPoint, transformIslandCamera,
 } = createRequire(import.meta.url)(output);
 const bounds = { x: -400, y: -300, width: 800, height: 600 };
 const size = { width: 400, height: 300 };
@@ -32,11 +32,28 @@ const controller = () => new BoardGestureController(bounds, size);
 const down = (gesture, id, x, y) => gesture.pointerDown({ id, x, y });
 const move = (gesture, id, x, y) => gesture.pointerMove({ id, x, y });
 
+test("3D keeps outlying hulls and masts in the overview without shifting the 2D frame", () => {
+  const center = fitCamera(bounds);
+  const boats = [{ x: -380, y: 80 }, { x: 70, y: -305 }];
+  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    const islandFit = islandOverviewFit(bounds, viewport, boats);
+    const screen = { ...viewport, islandFit };
+    const frame = cameraMetrics(bounds, screen, center);
+    assert.deepEqual(frame, cameraMetrics(bounds, viewport, center));
+    const { a, d, fit } = islandProjection(center, bounds, screen);
+    assert.ok(fit < islandOverviewFit(bounds, viewport));
+    for (const { x, y } of boats) {
+      assert.ok(Math.abs(a * x) + fit * 24 < frame.width / 2);
+      assert.ok(Math.abs(d * y - fit * 28) < frame.height / 2);
+    }
+  }
+});
+
 test("3D blickt beim Zoomen tiefer und schwenkt auch am Rand nur leicht zur Inselmitte", () => {
   const degrees = value => value * 180 / Math.PI;
   for (const zoom of [.55, 1, 3, 6]) {
     const center = { ...fitCamera(bounds), zoom };
-    const angle = zoom <= 1 ? 52 : 45;
+    const angle = zoom <= 1 ? 48 : 40;
     const projection = islandProjection(center, bounds, size);
     near(projection.yaw, 0);
     near(degrees(projection.elevation), angle);

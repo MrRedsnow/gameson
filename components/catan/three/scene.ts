@@ -8,6 +8,7 @@ import { BOARD_ROBBER_TRAVEL_MS } from "../board-effects";
 import { makeAmbient } from "./ambient";
 import { makeBuildingPreview, makePieces } from "./pieces";
 import { makeTerrain } from "./terrain";
+import { makeSea } from "./sea";
 
 export type SceneFrame = { width: number; height: number; centerX: number; centerY: number };
 export type SceneState = {
@@ -43,32 +44,6 @@ function release(group: THREE.Object3D) {
   for (const resource of resources) resource.dispose();
 }
 
-// Use the existing sea paintings in world space. Displace the texture coordinates
-// independently of island life, keeping the frozen version perfectly still.
-async function makeSea(winter: boolean) {
-  const map = await new THREE.TextureLoader().loadAsync(winter ? "/catan/sea-ice-v1.jpg" : "/catan/sea-v4.jpg");
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.MirroredRepeatWrapping;
-  map.repeat.setScalar(16);
-  map.offset.set(.5,.5);
-  const surface = new THREE.MeshBasicMaterial({ map });
-  const phase = { value: 0 };
-  if (!winter) surface.onBeforeCompile = shader => {
-    shader.uniforms.seaTime = phase;
-    shader.fragmentShader = "uniform float seaTime;\n" + shader.fragmentShader.replace("#include <map_fragment>", `
-      vec2 uv = vMapUv;
-      vec2 wave = vec2(sin(uv.y*92.0+seaTime) + 0.6*cos(uv.x*62.0-seaTime),
-                       cos(uv.x*77.0+seaTime*0.8) + 0.4*sin(uv.y*120.0+seaTime));
-      diffuseColor *= texture2D(map, uv + wave*0.002);
-      diffuseColor.rgb *= 1.0 + 0.035*wave.y;
-    `);
-  };
-  const plane = new THREE.Mesh(new THREE.PlaneGeometry(16000,16000), surface);
-  plane.rotation.x = -Math.PI/2;
-  plane.position.y = -4;
-  return { plane, phase };
-}
-
 function pieceKey({ board, robberHex, players }: CatanView) {
   return JSON.stringify([robberHex, players.map(p => p.color), board.vertices.filter(v => v.owner).map(v => [v.id,v.building,v.owner]),
     board.edges.filter(e => e.owner).map(e => [e.id,e.owner])]);
@@ -77,14 +52,14 @@ function pieceKey({ board, robberHex, players }: CatanView) {
 export async function createIslandScene(game: CatanView, winter: boolean, detailed: boolean, signal: AbortSignal,
   onFailure: (unsupported: boolean) => void): Promise<IslandScene | null> {
   const world = new THREE.Scene();
-  const [ground, ocean] = await Promise.allSettled([makeTerrain(game, winter, detailed, signal), makeSea(winter)]);
-  if (ground.status === "fulfilled") world.add(ground.value);
-  if (ocean.status === "fulfilled") world.add(ocean.value.plane);
-  if (signal.aborted || ground.status === "rejected" || ocean.status === "rejected") {
+  const ground = await makeTerrain(game, winter, detailed, signal);
+  world.add(ground);
+  if (signal.aborted) {
     release(world);
-    if (!signal.aborted) onFailure(false);
     return null;
   }
+  const sea = makeSea(game.board, winter, detailed);
+  world.add(sea.surface);
   // Wait for downloads before allocating another graphics context. A cancelled
   // view change can otherwise exhaust the browser's context limit on slow links.
   const canvas = document.createElement("canvas");
@@ -95,14 +70,13 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     return null;
   }
   const lose = () => gl.getExtension("WEBGL_lose_context")?.loseContext();
-  const sea = ocean.value;
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: detailed });
   renderer.shadowMap.enabled = detailed;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   const camera = new THREE.OrthographicCamera(-1,1,1,-1,.1,24000);
-  const sun = new THREE.DirectionalLight(winter ? 0xfff4e3 : 0xffefd0, 2.08);
-  sun.position.set(-360,600,240);
+  const sun = new THREE.DirectionalLight(winter ? 0xfff5e5 : 0xffefcf, 2.45);
+  sun.position.set(-420,590,275);
   sun.castShadow = detailed;
   const area = game.board.hexes.length > 29 ? 440 : 356;
   Object.assign(sun.shadow.camera, { left: -area, right: area, top: area, bottom: -area, near: 10, far: 1500 });
@@ -111,7 +85,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
   sun.shadow.bias = -.00025;
   sun.shadow.normalBias = .44;
   sun.shadow.radius = 1.4;
-  world.add(sun, new THREE.HemisphereLight(winter ? 0xd8ecff : 0xfff9ec, winter ? 0xb6c5e1 : 0xc3ac8f, 1.92));
+  world.add(sun, new THREE.HemisphereLight(winter ? 0xd8ecff : 0xfff9f2, winter ? 0x9caee3 : 0x9b839f, 1.74));
 
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let parts: THREE.Group | undefined;
@@ -191,6 +165,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     const changed = key !== signature;
     if (changed) {
       effects.length = 0;
+      ground.setRobber(state.game.robberHex);
       if (parts) release(parts);
       parts = makePieces(state.game,winter,detailed);
       world.add(parts);

@@ -14,8 +14,8 @@ export class Miniature {
   private point = new Vector3();
 
   // A single mesh can also contain a collection of fixed, differently oriented parts.
-  setFrame(x = 0, y = 0, z = 0, yaw = 0) {
-    this.frame.makeRotationY(yaw).setPosition(x, y, z);
+  setFrame(x = 0, y = 0, z = 0, yaw = 0, scale: Point = [1, 1, 1]) {
+    this.frame.makeRotationY(yaw).scale(this.point.fromArray(scale)).setPosition(x, y, z);
   }
 
   world(point: Point): Point {

@@ -91,11 +91,16 @@ control cycles through four views. Players and spectators choose independently.
 Both 3D views use the lobby's Classic or Winter design unless the device has
 a personal override. In Overview, **Lebendige Insel** and **Bewegtes Wasser**
 control the two 3D animations independently. The sea stays frozen in winter.
+In 3D, the sea is a triangulated surface. Its waves flatten at the docks,
+with turquoise shallows and foam following the island's actual coastline.
+Dense evergreen woods and bright open sheep pastures distinguish wood from
+wool. A gap in a forest or mountain ridge opens for the robber and closes
+when the piece moves on.
 Reloading or handing over the device retains the view for this match in this
 tab. When WebGL 2 is unavailable the button cycles between the two 2D views.
 
 Drag the board in any direction. Pinch, scroll or press + and − to zoom.
-The camera lowers from 52° to 45° as you approach the ground. Panning tilts it
+The camera lowers from 48° to 40° as you approach the ground. Panning tilts it
 back toward the island center by at most 4° sideways and 2° vertically.
 The WebGL scene and SVG targets share a projection and a single game state.
 The renderer loads on demand. The 36 individual ground textures can be

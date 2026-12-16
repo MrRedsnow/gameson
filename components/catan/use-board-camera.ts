@@ -10,9 +10,9 @@ const WHEEL_IDLE_MS = 160;
 
 type BoardCameraOptions = { onFrame?: (frame: BoardCameraFrame) => void; coordinateRef?: RefObject<Element | null>; tilted?: boolean };
 
-export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: viewportWidth, height: viewportHeight }: ViewportSize, { onFrame, coordinateRef, tilted = false }: BoardCameraOptions = {}) {
+export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: viewportWidth, height: viewportHeight, islandFit }: ViewportSize, { onFrame, coordinateRef, tilted = false }: BoardCameraOptions = {}) {
   const bounds = useMemo(() => ({ x, y, width, height }), [x, y, width, height]);
-  const size = useMemo(() => ({ width: viewportWidth, height: viewportHeight }), [viewportWidth, viewportHeight]);
+  const size = useMemo(() => ({ width: viewportWidth, height: viewportHeight, islandFit }), [viewportWidth, viewportHeight, islandFit]);
   const viewportRef = useRef<HTMLDivElement>(null);
   const controller = useRef<BoardGestureController | null>(null);
   if (controller.current === null) controller.current = new BoardGestureController(bounds, size);

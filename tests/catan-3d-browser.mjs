@@ -110,7 +110,12 @@ async function play(width,height,tier,theme) {
     await menu.locator(".catan-build-choice").filter({has:page.locator("strong",{hasText:/^Stadt$/})}).click();
     await menu.getByRole("button",{name:"Auswählen",exact:true}).click();
     const city = page.getByRole("button",{name:/^Stadt auf Kreuzung/}).first();
-    await city.press("Enter");
+    // The projected roof extends above the circular construction marker.
+    const roof = await city.locator(".catan-vertex-target").evaluate(circle => {
+      const {x,y} = new DOMPoint(circle.cx.baseVal.value, circle.cy.baseVal.value - 32).matrixTransform(circle.getScreenCTM());
+      return {x,y};
+    });
+    await page.touchscreen.tap(roof.x,roof.y);
     await expect(city).toHaveAttribute("aria-pressed","true");
     await page.getByRole("button",{name:"Bauen bestätigen",exact:true}).click();
     await expect(page.getByRole("button",{name:/^Besitzer ansehen: Stadt/})).toHaveCount(1);
@@ -139,7 +144,7 @@ async function play(width,height,tier,theme) {
   await expect(road).toHaveCount(0);
   await fixture(page,"robber");
   await start(page,3);
-  const robber = page.getByRole("button",{name:/^Räuber auf Feld/}).first();
+  const robber = page.getByRole("button",{name:/^Räuber auf Feld .*Wald/}).first();
   await robber.press("Enter");
   await expect(robber).toHaveAttribute("aria-pressed","true");
   await page.getByRole("button",{name:"Räuber versetzen",exact:true}).click();

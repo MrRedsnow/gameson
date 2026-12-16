@@ -1,16 +1,27 @@
-import { RESOURCE_INFO, type Board } from "@/lib/catan";
-import { harborLayouts } from "@/lib/catan-harbor";
+import type { Board, Resource } from "@/lib/catan";
+import { harborLayouts, type HarborLayout } from "@/lib/catan-harbor";
 import { Miniature, type Outline, type Point } from "./pieces-model";
 
-const timber = "#643c2b";
-const rope = "#e7bb78";
+const timber = "#562735";
+const rope = "#ffd381";
 const snow = "#eef7fc";
+const stripes: Record<Resource | "any", string> = {
+  wood: "#0e8a52", wool: "#82bb16", brick: "#e24318", ore: "#3943be", grain: "#ff9300", any: "#ee1833",
+};
+
+/** Match the bow direction to the pier but never show the sails edge-on. */
+export function boatHeading({ pierAnchor, boat }: HarborLayout) {
+  const dx = pierAnchor.x - boat.x;
+  const dz = pierAnchor.y - boat.y;
+  const turn = Math.min(.38, Math.atan2(Math.abs(dz), Math.abs(dx)));
+  return (dx < 0 ? Math.PI : 0) - Math.sign(dx * dz) * turn;
+}
 
 function pier(model: Miniature, winter: boolean, detailed: boolean) {
   model.box(timber, [13, -.9, 0], [30, 1.4, 8]);
   model.box(timber, [29.5, -.9, 0], [9, 1.4, 19]);
   if (detailed) {
-    const planks = ["#b77b45", "#d19658", "#bf834d"];
+    const planks = ["#cd7836", "#edaa51", "#da874a"];
     for (let i = 0; i < 12; i++) {
       model.box(planks[i % 3], [3 * i - .5, -.15, 0], [2.77, .77, i < 9 ? 9 : 20]);
     }
@@ -37,36 +48,40 @@ function pier(model: Miniature, winter: boolean, detailed: boolean) {
   }
 }
 
-function ship(model: Miniature, stripe: string, winter: boolean, detailed: boolean) {
+function ship(model: Miniature, stripe: string, facing: number, winter: boolean, detailed: boolean) {
   const hull: Outline = [[-13, -3], [-8, -5], [5, -5], [10, -3.4], [15, 0], [10, 3.4], [5, 5], [-8, 5], [-13, 3]];
-  model.prism(timber, hull.map(([x, z]) => [x * .81, z * .81]), -.7, 3.9, 1 / .81);
-  model.prism("#dfb575", hull, 3.9, 4.4, 1.035);
-  model.prism("#824528", hull, 4.4, 4.95);
-  model.prism("#ca8545", hull.map(([x, z]) => [x * .9, z * .86]), 4.95, 5.03);
-  model.round(timber, 1, 0, 5, 23, .73, .4, 6);
-  model.beam(timber, [-11.6, 6.2, 0], [1, 6.2, 0], .6);
-  model.cloth(stripe, [1, 23, 0], [1, 20.7, 0], [-4.3, 22.2, .5]);
+  model.prism(timber, hull.map(([x, z]) => [x * .81, z * .81]), -2.35, 5.15, 1 / .81);
+  model.prism(stripe, hull.map(([x, z]) => [x * .96, z * .96]), 2.25, 4.65, 1.085);
+  model.prism("#ffcf66", hull, 4.65, 5.55, 1.045);
+  model.prism("#753326", hull, 5.55, 6.2);
+  model.prism("#df9045", hull.map(([x, z]) => [x * .88, z * .84]), 6.2, 6.3);
+  model.round(timber, 1, 0, 6.2, 30, .88, .6, 6);
+  model.beam(timber, [-13, 7.6, 0], [1, 7.6, 0], .94);
+  model.beam(timber, [-10.2, 24.75, 0], [1.4, 24.75, 0], .84);
+  model.cloth(stripe, [1, 30, 0], [1, 25.75, 0], [-9, 29, -1.7 * facing]);
 
-  // Billowed canvas. The two sides of the cloth are visible from opposite shores.
+  // Sheet the canvas out towards the viewer on both tacks. Let the full
+  // belly curve into the wind while keeping the foot above the gunwale.
   const sail = (t: number, luff: boolean): Point => [
-    luff ? .55 : -11 + t * 9.5, 6.55 + t * 13, Math.sin(Math.PI * t) * (luff ? .65 : 3.1),
+    luff ? .5 : -13.1 + t * 3.75 - 1.7 * Math.sin(Math.PI * t),
+    8.1 + t * 16.4,
+    facing * (Math.sin(Math.PI * t) * (luff ? .85 : 2.4) + (1 - t) * (luff ? .6 : 4)),
   ];
-  const bands = detailed ? 6 : 2;
+  const bands = detailed ? 6 : 3;
   for (let i = 0; i < bands; i++) {
     const a = i / bands;
     const b = (i + 1) / bands;
-    model.cloth(detailed && i === 1 ? stripe : "#fff3c6", sail(a, false), sail(a, true), sail(b, true), sail(b, false));
+    model.cloth(i % 2 === 0 ? stripe : "#fff9db", sail(a, false), sail(a, true), sail(b, true), sail(b, false));
   }
-  model.cloth("#ffdea2", [2, 18.5, 0], [2, 7.3, 0], [11, 6.6, -.8]);
+  model.cloth("#fff8d5", [2, 23.4, 0], [2, 9.2, 0], [12.9, 8.2, 3 * facing]);
   if (detailed) {
-    model.beam(timber, [1, 20.4, 0], [14, 5, 0], .25);
-    model.beam(timber, [-13, 5, 0], [1, 20.4, 0], .25);
-    model.box("#935334", [-9, 5.85, 0], [5.1, 1.9, 6.4]);
-    model.box(winter ? snow : "#dfb575", [-9, 6.95, 0], [5.5, .5, 7]);
+    model.beam(timber, [1, 24.75, 0], [14, 6.3, 0], .32);
+    model.box("#935334", [-9, 7, 0], [5.1, 1.9, 6.4]);
+    model.box(winter ? snow : "#dfb575", [-9, 8.1, 0], [5.5, .5, 7]);
     for (const side of [-1, 1]) {
-      model.box("#38292c", [-9, 5.9, side * 3.2], [2.7, .85, .3]);
-      model.round("#985f35", 5, side * 2, 5, 7.4, 1.55);
-      model.round("#4f392e", 5, side * 2, 6.3, 6.8, 1.62);
+      model.box("#38292c", [-9, 7.1, side * 3.2], [2.7, .85, .3]);
+      model.round("#985f35", 5, side * 2, 6.3, 8.7, 1.55);
+      model.round("#4f392e", 5, side * 2, 7.6, 8.1, 1.62);
     }
   }
 }
@@ -74,26 +89,22 @@ function ship(model: Miniature, stripe: string, winter: boolean, detailed: boole
 /** Project the shared collision-free harbor layout onto the island and sea levels. */
 export function harborGeometry(board: Board, winter: boolean, detailed: boolean) {
   const model = new Miniature();
-  for (const [index, layout] of harborLayouts(board).entries()) {
-    const { coast, angle, boat, pierAnchor } = layout;
+  for (const [index, layout] of harborLayouts(board, "3d").entries()) {
+    const { coast, angle, boat } = layout;
     const { resource } = board.harbors[index];
-    model.setFrame(coast.x, 0, coast.y, -angle * Math.PI / 180);
+    model.setFrame(coast.x, 0, coast.y, -angle * Math.PI / 180, [1, 1.45, 1.43]);
     pier(model, winter, detailed);
+    const start = model.world([30, 1.4, 8]);
 
-    // Keep the sails readable, even when the mooring leads straight up the map.
-    const dx = pierAnchor.x - boat.x;
-    const dz = pierAnchor.y - boat.y;
-    const turn = Math.min(.83, Math.atan2(Math.abs(dz), Math.abs(dx)));
-    const heading = (dx < 0 ? Math.PI : 0) - Math.sign(dx * dz) * turn;
-    model.setFrame(boat.x, -4, boat.y, heading);
-    ship(model, resource === "any" ? "#b84338" : RESOURCE_INFO[resource].color, winter, detailed);
+    const heading = boatHeading(layout);
+    model.setFrame(boat.x, -4, boat.y, heading, [1.55, 1.46, 1.69]);
+    ship(model, stripes[resource], Math.sign(Math.cos(heading)), winter, detailed);
 
-    const bow = model.world([14, 4.9, 0]);
+    const bow = model.world([14, 6.2, 0]);
     model.setFrame();
-    const start: Point = [pierAnchor.x, 1.3, pierAnchor.y];
-    const sag: Point = [(start[0] + bow[0]) / 2, -2.7, (start[2] + bow[2]) / 2];
-    model.beam(rope, start, sag, .55);
-    model.beam(rope, sag, bow, .55);
+    const sag: Point = [(start[0] + bow[0]) / 2, -1.65, (start[2] + bow[2]) / 2];
+    model.beam(rope, start, sag, .88);
+    model.beam(rope, sag, bow, .88);
   }
   return model.geometry();
 }

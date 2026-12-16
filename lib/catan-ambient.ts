@@ -1,9 +1,9 @@
 import type { Board, CatanView, Vertex } from "./catan";
 import { pointInPolygon, segmentDistance, type AmbientPoint } from "./catan-geometry";
-import { HARBOR_BOAT_CLEARANCE, harborLayout } from "./catan-harbor";
+import { HARBOR_BOAT_CLEARANCE, harborLayouts, type HarborView } from "./catan-harbor";
 
 export { pointInPolygon, segmentDistance, type AmbientPoint } from "./catan-geometry";
-export type AmbientBounds = AmbientPoint & { width: number; height: number };
+export type AmbientBounds = AmbientPoint & { width: number; height: number; harborView?: HarborView };
 export type WildlifeKind = "ore_wildlife" | "clay_wildlife" | "grain_wildlife" | "forest_wildlife";
 export type SeaCreatureKind = "leviathan" | "sea_serpent";
 const ICE_ACTOR_KINDS = ["ice_skater", "dog_sled", "ice_sailboat"] as const;
@@ -132,17 +132,18 @@ export function harborAmbientPoint(board: Board, edgeId: number) {
   return { x: (a.x + b.x) / 2 * 1.29, y: (a.y + b.y) / 2 * 1.29 };
 }
 /** Keep rendered sea masks and dolphin geometry aligned with both harbor layers. */
-export function ambientHarborExclusions(board: Board) {
-  return board.harbors.flatMap((harbor) => [
+export function ambientHarborExclusions(board: Board, view: HarborView = "2d") {
+  const ports = harborLayouts(board, view);
+  return board.harbors.flatMap((harbor, index) => [
     { point: harborAmbientPoint(board, harbor.edge), radius: 36, edgeId: harbor.edge, kind: "label" as const },
-    { point: harborLayout(board, harbor.edge).boat, radius: Math.max(36, HARBOR_BOAT_CLEARANCE), edgeId: harbor.edge, kind: "boat" as const },
+    { point: ports[index].boat, radius: Math.max(36, HARBOR_BOAT_CLEARANCE), edgeId: harbor.edge, kind: "boat" as const },
   ]);
 }
 export function ambientSeaPoint(board: Board, bounds: AmbientBounds, point: AmbientPoint, padding = 15) {
   if (!pointInAmbientBounds(point, bounds, padding)) return false;
   for (const hex of board.hexes) if (pointInPolygon(point, hex.vertices.map((id) => board.vertices[id]))) return false;
   for (const edge of board.edges) if (edge.hexes.length === 1 && segmentDistance(point, board.vertices[edge.a], board.vertices[edge.b]) < padding) return false;
-  return ambientHarborExclusions(board).every((harbor) => distance(point, harbor.point) >= padding + harbor.radius);
+  return ambientHarborExclusions(board, bounds.harborView).every((harbor) => distance(point, harbor.point) >= padding + harbor.radius);
 }
 
 export function ambientPathPoint(points: readonly AmbientPoint[], t: number, pathKind: AmbientScene["pathKind"] = points.length === 4 ? "bezier" : "polyline"): AmbientPoint {
@@ -194,15 +195,15 @@ type DolphinGeometry = {
   coast: { a: AmbientPoint; b: AmbientPoint }[]; harbors: ReturnType<typeof ambientHarborExclusions>;
   land: { bounds: AmbientBounds; polygon: AmbientPoint[] }[];
 };
-function publicBoardGeometryKey(board: Board) {
-  return `${board.vertices.map((vertex) => `${vertex.x},${vertex.y}`).join(";")}|${board.hexes.map((hex) => `${hex.x},${hex.y}:${hex.vertices.join(",")}`).join(";")}|${board.edges.filter((edge) => edge.hexes.length === 1).map((edge) => `${edge.a},${edge.b},${edge.hexes[0]}`).join(";")}|${board.harbors.map((harbor) => harbor.edge).join(",")}`;
+function publicBoardGeometryKey(board: Board, view: HarborView = "2d") {
+  return `${view}|${board.vertices.map((vertex) => `${vertex.x},${vertex.y}`).join(";")}|${board.hexes.map((hex) => `${hex.x},${hex.y}:${hex.vertices.join(",")}`).join(";")}|${board.edges.filter((edge) => edge.hexes.length === 1).map((edge) => `${edge.a},${edge.b},${edge.hexes[0]}`).join(";")}|${board.harbors.map((harbor) => harbor.edge).join(",")}`;
 }
 const dolphinGeometryCache = new Map<string, DolphinGeometry>();
-function dolphinGeometry(board: Board): DolphinGeometry {
-  const key = publicBoardGeometryKey(board); const saved = dolphinGeometryCache.get(key); if (saved) return saved;
+function dolphinGeometry(board: Board, view: HarborView = "2d"): DolphinGeometry {
+  const key = publicBoardGeometryKey(board, view); const saved = dolphinGeometryCache.get(key); if (saved) return saved;
   const geometry = {
     coast: board.edges.filter((edge) => edge.hexes.length === 1).map((edge) => ({ a: { x: board.vertices[edge.a].x, y: board.vertices[edge.a].y }, b: { x: board.vertices[edge.b].x, y: board.vertices[edge.b].y } })),
-    harbors: ambientHarborExclusions(board),
+    harbors: ambientHarborExclusions(board, view),
     land: board.hexes.map((hex) => {
       const polygon = hex.vertices.map((id) => ({ x: board.vertices[id].x, y: board.vertices[id].y }));
       const x = Math.min(...polygon.map((point) => point.x)); const y = Math.min(...polygon.map((point) => point.y));
@@ -232,16 +233,16 @@ function seaRectangleClear(geometry: DolphinGeometry, bounds: AmbientBounds, spr
 }
 /** A complete decoration envelope must stay in water, not only its centre. */
 export function ambientSeaRectangle(board: Board, bounds: AmbientBounds, rectangle: AmbientBounds, coastPadding = 12) {
-  return seaRectangleClear(dolphinGeometry(board), bounds, rectangle, coastPadding);
+  return seaRectangleClear(dolphinGeometry(board, bounds.harborView), bounds, rectangle, coastPadding);
 }
 function dolphinPosition(geometry: DolphinGeometry, bounds: AmbientBounds, point: AmbientPoint) {
   return seaRectangleClear(geometry, bounds, { x: point.x - AMBIENT_DOLPHIN_SIZE / 2, y: point.y - AMBIENT_DOLPHIN_SIZE * .72, width: AMBIENT_DOLPHIN_SIZE, height: AMBIENT_DOLPHIN_SIZE }, 12);
 }
 /** Full axis-aligned sprite rectangle; its horizontal mirror has identical bounds. */
-export function ambientDolphinPosition(board: Board, bounds: AmbientBounds, point: AmbientPoint) { return dolphinPosition(dolphinGeometry(board), bounds, point); }
+export function ambientDolphinPosition(board: Board, bounds: AmbientBounds, point: AmbientPoint) { return dolphinPosition(dolphinGeometry(board, bounds.harborView), bounds, point); }
 /** Sample the complete sprite and airborne arc more finely than the clearance reserve. */
 export function validDolphinPath(board: Board, bounds: AmbientBounds, points: readonly AmbientPoint[]) {
-  return dolphinPathClear(dolphinGeometry(board), bounds, points);
+  return dolphinPathClear(dolphinGeometry(board, bounds.harborView), bounds, points);
 }
 function dolphinPathClear(geometry: DolphinGeometry, bounds: AmbientBounds, points: readonly AmbientPoint[]) {
   if (points.length !== 4 || points.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return false;
@@ -257,11 +258,11 @@ function dolphinPathClear(geometry: DolphinGeometry, bounds: AmbientBounds, poin
 // than identity, excluding owners/resources so ordinary turns keep the pool.
 const dolphinRouteCache = new Map<string, AmbientPoint[][]>();
 function dolphinRoutes(board: Board, bounds: AmbientBounds): AmbientPoint[][] {
-  const geometry = publicBoardGeometryKey(board);
+  const geometry = publicBoardGeometryKey(board, bounds.harborView);
   const key = `${geometry}|${bounds.x}:${bounds.y}:${bounds.width}:${bounds.height}`;
   const saved = dolphinRouteCache.get(key); if (saved) return saved;
   const coast = board.edges.filter((edge) => edge.hexes.length === 1);
-  const prepared = dolphinGeometry(board);
+  const prepared = dolphinGeometry(board, bounds.harborView);
   const candidate = (edge: Board["edges"][number], offset: number, length: number) => {
     const a = board.vertices[edge.a]; const b = board.vertices[edge.b];
     const midpoint = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -343,7 +344,7 @@ function seaPassageClear(geometry: DolphinGeometry, bounds: AmbientBounds, point
   return true;
 }
 export function validSailboatPath(board: Board, bounds: AmbientBounds, points: readonly AmbientPoint[], heading = ambientSailboatHeading(points), size = AMBIENT_SAILBOAT_SIZE, wakeLength = AMBIENT_SAILBOAT_WAKE) {
-  return seaPassageClear(dolphinGeometry(board), bounds, points, (point) => ambientSailboatRectangle(point, heading, size, wakeLength));
+  return seaPassageClear(dolphinGeometry(board, bounds.harborView), bounds, points, (point) => ambientSailboatRectangle(point, heading, size, wakeLength));
 }
 export function ambientPirateShipPosition(board: Board, bounds: AmbientBounds, point: AmbientPoint, heading = 0) {
   return ambientSailboatPosition(board, bounds, point, heading, AMBIENT_PIRATE_SHIP_SIZE, AMBIENT_PIRATE_SHIP_WAKE);
@@ -362,11 +363,11 @@ function iceActorRectangle(point: AmbientPoint, size: number): AmbientBounds {
 }
 const seaPassageCache = new Map<string, { path: AmbientPoint[]; heading: number }[]>();
 function seaPassage(board: Board, bounds: AmbientBounds, random: () => number, actor: "sailboat" | "pirate_ship" | "sea_creature" | IceActorKind) {
-  const key = `${publicBoardGeometryKey(board)}|${bounds.x}:${bounds.y}:${bounds.width}:${bounds.height}|${actor}`;
+  const key = `${publicBoardGeometryKey(board, bounds.harborView)}|${bounds.x}:${bounds.y}:${bounds.width}:${bounds.height}|${actor}`;
   let routes = seaPassageCache.get(key);
   if (!routes) {
     routes = [];
-    const geometry = dolphinGeometry(board);
+    const geometry = dolphinGeometry(board, bounds.harborView);
     const iceSize = actor !== "sea_creature" && isAmbientIceActor(actor) ? AMBIENT_ICE_ACTOR_SIZES[actor] : null;
     const large = actor === "pirate_ship" || actor === "sea_creature";
     const offsets = iceSize ? [58, 70, 82, 94, 106, 118, 130, 142, 154, 166]

@@ -74,7 +74,7 @@ export function useIslandScene(controls: ViewControls | undefined, state: SceneS
     world.current.setAttribute("transform", projection.transform);
     svg.style.setProperty("--catan-upright", projection.upright);
     const scale = frame.scale * projection.fit;
-    svg.style.setProperty("--catan-token-scale", String(Math.max(.68, Math.min(1.19, .82 / scale ** .36))));
+    svg.style.setProperty("--catan-token-scale", String(Math.max(.6, Math.min(1.19, .74 / scale ** .43))));
     svg.style.setProperty("--catan-port-scale", String(Math.max(1, Math.min(1.35, .63 / scale))));
     if (layout.current) scene.paint(frame, projection, layout.current);
   }, []);

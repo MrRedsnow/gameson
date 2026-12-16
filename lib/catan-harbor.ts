@@ -5,13 +5,16 @@ export const HARBOR_BOAT_SIZE = 44;
 // Includes all four sprite corners at every +/-5-degree angle, the maximum
 // 2.5-unit vertical sway and a reserve beyond the shoreline mask.
 export const HARBOR_BOAT_CLEARANCE = Math.ceil(Math.hypot(HARBOR_BOAT_SIZE / 2, HARBOR_BOAT_SIZE / 2) + 2.5 + 1);
+export type HarborView = "2d" | "3d";
 export type HarborLayout = {
   coast: AmbientPoint; angle: number; heading: number; boat: AmbientPoint;
   pierAnchor: AmbientPoint; attachment: AmbientPoint;
 };
 const BOAT_PAINT_CENTERS = [[288, 288.5], [268.5, 277], [242, 281], [274, 235], [282, 221], [248, 220]] as const;
 const HARBOR_SWAY_EXTENT = HARBOR_BOAT_SIZE / 2 * (Math.cos(5 * Math.PI / 180) + Math.sin(5 * Math.PI / 180));
-const layoutCache = new WeakMap<Board, { geometry: string; layouts: Map<number, HarborLayout> }>();
+type LayoutCache = WeakMap<Board, { geometry: string; layouts: Map<number, HarborLayout> }>;
+const layoutCache: LayoutCache = new WeakMap();
+const tiltedLayoutCache: LayoutCache = new WeakMap();
 
 export function harborBoatClearsLand(board: Board, center: AmbientPoint, clearance = HARBOR_BOAT_CLEARANCE) {
   return board.hexes.every((hex) => {
@@ -83,18 +86,22 @@ function placeHarbor(board: Board, edgeId: number, labels: ReturnType<typeof har
   return { coast, angle, heading, boat, pierAnchor, attachment };
 }
 
-function sharedHarborLayouts(board: Board) {
+function sharedHarborLayouts(board: Board, tilted = false) {
+  const cache = tilted ? tiltedLayoutCache : layoutCache;
   const geometry = `${board.vertices.map((vertex) => `${vertex.x},${vertex.y}`).join(";")}|${board.hexes.map((hex) => `${hex.x},${hex.y}:${hex.vertices.join(",")}`).join(";")}|${board.edges.map((edge) => `${edge.a},${edge.b}:${edge.hexes.join(",")}`).join(";")}|${board.harbors.map((harbor) => harbor.edge).sort((a, b) => a - b).join(",")}`;
-  const saved = layoutCache.get(board);
+  const saved = cache.get(board);
   if (saved?.geometry === geometry) return saved.layouts;
   const labels = harborLabelRects(board);
+  // The 3D pennant rises almost 40 units above the water. In a tilted
+  // view reserve extra room below the upright plaque for its projection.
+  if (tilted) for (const label of labels) label.height += 36;
   const layouts = new Map<number, HarborLayout>(); const occupied: AmbientPoint[] = [];
   // Order is independent of transport/map array ordering and public ownership.
   for (const edgeId of [...new Set(board.harbors.map((harbor) => harbor.edge))].sort((a, b) => a - b)) {
     const layout = placeHarbor(board, edgeId, labels, occupied);
     layouts.set(edgeId, layout); occupied.push(layout.boat);
   }
-  layoutCache.set(board, { geometry, layouts });
+  cache.set(board, { geometry, layouts });
   return layouts;
 }
 
@@ -103,8 +110,8 @@ function copyLayout(layout: HarborLayout): HarborLayout {
 }
 
 /** All real harbors share one deterministic, mutually collision-free layout. */
-export function harborLayouts(board: Board): HarborLayout[] {
-  const layouts = sharedHarborLayouts(board);
+export function harborLayouts(board: Board, view: HarborView = "2d"): HarborLayout[] {
+  const layouts = sharedHarborLayouts(board, view === "3d");
   return board.harbors.map((harbor) => copyLayout(layouts.get(harbor.edge)!));
 }
 

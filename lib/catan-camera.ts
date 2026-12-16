@@ -1,5 +1,5 @@
 export type BoardBounds = { x: number; y: number; width: number; height: number };
-export type ViewportSize = { width: number; height: number };
+export type ViewportSize = { width: number; height: number; islandFit?: number };
 export type BoardCamera = { x: number; y: number; zoom: number };
 export type ScreenPoint = { x: number; y: number };
 export type BoardPointer = ScreenPoint & { id: number };
@@ -102,6 +102,23 @@ export function zoomCamera(camera: BoardCamera, bounds: BoardBounds, size: Viewp
   return transformCamera(camera, bounds, size, factor, anchor, anchor);
 }
 
+const overviewElevation = 48;
+
+// Use the space recovered by foreshortening, keeping even the outermost
+// masts in frame. Keep the 2D bounds and camera position across switches.
+export function islandOverviewFit(bounds: BoardBounds, size: ViewportSize, boats: ScreenPoint[] = []) {
+  const center = fitCamera(bounds);
+  const { width, height } = cameraMetrics(bounds, size, center);
+  let fit = Math.min(1.29, 1.025 * width / bounds.width);
+  const tilt = Math.sin(overviewElevation * Math.PI / 180);
+  for (const boat of boats) {
+    const x = Math.abs(boat.x - center.x) + 30;
+    const y = Math.abs(boat.y - center.y) * tilt + (boat.y < center.y ? 37 : 21);
+    fit = Math.min(fit, width / (2 * x), height / (2 * y));
+  }
+  return fit;
+}
+
 // The orthographic 3D camera and the SVG targets share this ground-plane transform.
 // Coordinates on the board correspond to (x, 0, y) in the miniature scene.
 export function islandProjection(camera: BoardCamera, bounds: BoardBounds, size: ViewportSize) {
@@ -113,10 +130,9 @@ export function islandProjection(camera: BoardCamera, bounds: BoardBounds, size:
   const near = clamp((camera.zoom - 1) / 1.75, 0, 1);
   const turn = (.72 + .28 * near) * t * t * (3 - 2 * t) / (radius || 1);
   const yaw = 4 * x * turn * Math.PI / 180;
-  const elevation = (52 - near * 7 - 2 * y * turn) * Math.PI / 180;
+  const elevation = (overviewElevation - near * 8 - 2 * y * turn) * Math.PI / 180;
   const cos = Math.cos(yaw), sin = Math.sin(yaw), tilt = Math.sin(elevation);
-  // Use the vertical space recovered by foreshortening on a wide screen.
-  const fit = Math.min(1.22, Math.max(1, (size.width / positive(size.height)) * bounds.height / positive(bounds.width)));
+  const fit = size.islandFit ?? islandOverviewFit(bounds, size);
   const a = cos * fit, b = sin * tilt * fit, c = -sin * fit, d = cos * tilt * fit;
   const transform = `matrix(${a} ${b} ${c} ${d} ${(1 - a) * camera.x - c * camera.y} ${(1 - d) * camera.y - b * camera.x})`;
   const upright = `matrix(${cos},${-sin},${sin / tilt},${cos / tilt},0,0)`;

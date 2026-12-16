@@ -2,12 +2,12 @@ import * as THREE from "three";
 import type { WildlifeSpecies } from "@/lib/catan-ambient";
 import { Miniature, sides } from "./ambient-model";
 
-const ink = 0x27232a;
+const ink = 0x181632;
 const cream = 0xffefd2;
 const coat = {
-  sheep: 0xfff5dd, deer: 0xba7441, stag: 0x94532f, fox: 0xe36e27, boar: 0x6a4835,
-  salamander: 0x252f35, toad: 0x86954e, newt: 0x447663, hare: 0xbf8959,
-  field_mouse: 0x937765, pheasant: 0x9a4921, squirrel: 0xb85624, badger: 0x5c6065, hedgehog: 0x684430,
+  sheep: 0xffefcb, deer: 0xd38135, stag: 0xac5123, fox: 0xfc6117, boar: 0x744030,
+  salamander: 0x192844, toad: 0x99be31, newt: 0x209065, hare: 0xdc9556,
+  field_mouse: 0x966d5c, pheasant: 0xc04b15, squirrel: 0xe05818, badger: 0x545b76, hedgehog: 0x80462b,
 };
 
 export function animal(model: Miniature, species: WildlifeSpecies | "sheep", winter: boolean) {
@@ -26,9 +26,10 @@ export function animal(model: Miniature, species: WildlifeSpecies | "sheep", win
   const breadth = wool ? 2.45 : amphibian ? 1.14 : 1.65;
   const body = model.part();
   body.oval(fur, [0, height * .42, 0], [length, height, breadth]);
-  const neckTop = deer || bird ? 3.5 : wool ? 1.22 : height * .55;
-  const head = model.part(body, [length * .85, neckTop, 0]);
-  const headTint = darkFace ? 0x393232 : bird ? 0x12574e : species === "hedgehog" ? 0xeaac72 : fur;
+  const neckTop = deer || bird ? 3.5 : wool ? 1.57 : height * .55;
+  const head = model.part(body, [length * (wool ? .94 : .85), neckTop, 0]);
+  head.scale.setScalar(wool ? 1.21 : 1.14);
+  const headTint = darkFace ? 0x38293c : bird ? 0x007360 : species === "hedgehog" ? 0xeaac72 : fur;
   head.oval(headTint, [0, 0, 0], [1.58, amphibian ? .78 : 1.37, 1.37]);
   head.taper(bird ? 0xf2bd47 : darkFace ? ink : headTint, [.49, -.21, 0], [2.26, -.56, 0], .84, bird ? 0 : .46);
   if (!bird) head.oval(species === "boar" ? 0xbd8174 : ink, [2.22, -.53, 0], [.35, .29, .41]);
@@ -39,25 +40,32 @@ export function animal(model: Miniature, species: WildlifeSpecies | "sheep", win
     body.taper(0x753820, [-2, 1, 0], [-9, 2.65, 0], 1, .2);
   }
   if (wool) {
-    head.oval(cream, [-.37, 1.07, 0], [1.4, .75, 1.48]);
+    // Warm white curls, dark masks and a vermilion collar read against
+    // green grass and snow even when the island is fitted to a phone.
+    head.oval(0xfffcf1, [-.31, 1.09, 0], [1.43, .75, 1.47]);
+    head.oval(0x965c56, [1.58, -.41, 0], [.76, .59, .87]);
+    body.taper(0xd52f21, [2.28, 1.14, 0], [3.05, 1.28, 0], 2.22, 2.04);
+    body.taper(0xffad00, [3, .15, 0], [3, -.99, 0], .32, .68);
     body.oval(cream, [-3.6, 1.3, 0], [.8, .91, .86]);
+    body.oval(0xfffff8, [-.9, 2.63, 0], [1.83, 1.2, 1.65]);
     if (model.detailed) {
-      // Curls frame the silhouette while preserving a dark face against snow.
-      for (let i = 0; i < 10; i++) {
-        const angle = i * Math.PI / 5;
-        body.oval(i % 3 ? 0xfff6df : 0xf2e5cb, [2.4 * Math.cos(angle), 1.63, 1.66 * Math.sin(angle)], [1.36, 1.25, 1.09]);
+      for (let i = 0; i < 8; i++) {
+        const angle = i * Math.PI / 4;
+        body.oval(i % 3 ? 0xfff8ea : 0xffe6b9, [2.28 * Math.cos(angle) - .42, 1.67, 1.67 * Math.sin(angle)], [1.39, 1.51, 1.18]);
       }
-      body.oval(0xfffaf0, [-.9, 2.63, 0], [1.83, 1.2, 1.65]);
-      head.oval(0xe9a645, [-.25, -1.35, 0], [.45, .55, .4]);
+      head.oval(0xffffff, [.39, 1.35, 0], [.84, .71, .86]);
     }
   }
 
   for (const side of sides) {
     const eye = amphibian ? .42 : .22;
-    head.oval(ink, [.87, eye, 1.04 * side], [.29, .31, .26]);
-    if (model.detailed || wool) head.oval(0xfff8e9, [.96, eye + .13, 1.22 * side], [.12, .13, .11]);
-    if (wool) head.oval(0x49332b, [-.31, .4, 1.51 * side], [.52, .43, .96], 0, .38 * side);
-    else if (bird) {
+    if (wool) head.oval(0xfff8eb, [.96, eye, .96 * side], [.43, .5, .47]);
+    head.oval(ink, [1.02, eye, 1.1 * side], [.36, .41, .33]);
+    if (model.detailed || wool) head.oval(0xffffff, [1.15, eye + .18, 1.31 * side], [.15, .16, .15]);
+    if (wool) {
+      head.oval(headTint, [-.24, .38, 1.75 * side], [.61, .47, 1.15], 0, .24 * side);
+      head.oval(0xff9581, [.02, .61, 1.84 * side], [.37, .25, .71], 0, .24 * side);
+    } else if (bird) {
       head.oval(0xcd3d22, [.74, -.12, 1.1 * side], [.49, .28, .23]);
       body.oval(0xd79c62, [-.67, .82, side * 1.32], [2.85, 1.13, .58], -.15);
     } else if (amphibian) {
@@ -116,7 +124,7 @@ export function animal(model: Miniature, species: WildlifeSpecies | "sheep", win
   model.motions.push((t, p) => {
     const stride = wool ? p : 1;
     body.position.y = hip + (longEars ? .87 : .12) * Math.abs(Math.sin(t * (compact ? 12 : 7.6))) * stride;
-    head.rotation.z = wool ? -.35 - .19 * Math.cos(3 * t) * stride : .08 * Math.cos(6 * t);
+    head.rotation.z = wool ? -.1 - .23 * (1 + Math.cos(3 * t)) * stride : .08 * Math.cos(6 * t);
     head.rotation.y = .22 * Math.sin(2.6 * t) * stride;
   });
 }
@@ -135,17 +143,29 @@ export function flock(group: THREE.Group, sheep: { hexId: number; sheepIndex: nu
     group.add(mesh);
     return mesh;
   });
+  // A contact patch anchors each animal even without dynamic shadows.
+  const contact = new THREE.InstancedMesh(
+    new THREE.CircleGeometry(1, 12).rotateX(-Math.PI / 2).scale(4.72, 1, 2.88).translate(0, .06, 0),
+    new THREE.MeshBasicMaterial({ color: winter ? 0x385987 : 0x28320d, transparent: true, opacity: .38, depthWrite: false }),
+    sheep.length,
+  );
+  contact.name = "sheep";
+  contact.frustumCulled = false;
+  group.add(contact);
   const put = (index: number, x: number, z: number, yaw: number, t: number, stride = 0) => {
     model.root.position.set(x, 0, z);
+    model.root.scale.setScalar((index + sheep[index].hexId) % 4 === 0 ? 1.44 : 1.7);
     model.root.rotation.y = yaw;
     model.pose(t, stride);
     model.root.updateMatrixWorld();
+    contact.setMatrixAt(index, model.root.matrixWorld);
+    contact.instanceMatrix.needsUpdate = true;
     meshes.forEach((mesh, i) => {
       mesh.setMatrixAt(index, model.parts[i].matrixWorld);
       mesh.instanceMatrix.needsUpdate = true;
     });
   };
-  const restYaw = (id: number) => (id % 2 ? Math.PI : 0) + .64 * Math.cos(id * 1.61);
+  const restYaw = (id: number) => (id % 2 !== sheep[id].hexId % 2 ? Math.PI + .54 : -.54) + .42 * Math.cos(id * 1.61);
   const rest = (index: number) => {
     const { point } = sheep[index];
     put(index, point.x, point.y, restYaw(index), 0);
@@ -158,7 +178,7 @@ export function flyer(model: Miniature, kind: "gull" | "forest_bird" | "butterfl
   const gull = kind === "gull";
   const butterfly = kind === "butterfly";
   for (let i = 0; i < (gull ? mobile ? 2 : 3 : 1); ++i) {
-    const wing = gull ? 0xfff8eb : butterfly ? 0xff9a22 : 0x1278a7;
+    const wing = gull ? 0xfffdf3 : butterfly ? 0xffb200 : 0x067cc5;
     const chest = model.part(model.root, [-i * 13, 0, (i % 2 ? 1 : -1) * i * 7]);
     chest.oval(butterfly ? ink : gull ? cream : 0xffac42, [0, 0, 0], [butterfly ? 1.77 : 3.8, butterfly ? .39 : 1.3, butterfly ? .39 : 1.46]);
     if (!butterfly) {
@@ -171,10 +191,11 @@ export function flyer(model: Miniature, kind: "gull" | "forest_bird" | "butterfl
       if (butterfly) {
         feather.oval(ink, [.45, 0, 2.45 * side], [2.29, .24, 2.53]);
         feather.oval(wing, [.45, .06, 2.23 * side], [1.99, .25, 2.07]);
-        feather.oval(0xeb571d, [-1.47, 0, 1.76 * side], [1.42, .25, 1.74]);
+        feather.oval(0xff4226, [-1.47, 0, 1.76 * side], [1.42, .25, 1.74]);
         feather.oval(ink, [1, .22, 3.25 * side], [.57, .15, .55]);
+        feather.oval(0xfff8db, [1.17, .32, 3.24 * side], [.31, .14, .3]);
       } else {
-        chest.oval(ink, [3.14, .88, 1.03 * side], [.24, .24, .2]);
+        chest.oval(ink, [3.14, .88, 1.03 * side], [.32, .32, .27]);
         feather.oval(wing, [0, .23, 3.49 * side], [1.72, .4, 4.09], 0, -.12 * side);
         feather.oval(gull ? 0x374957 : 0x123859, [-1.21, .44, 7.25 * side], [1.24, .29, 2.91], 0, .12 * side, -.54 * side);
       }

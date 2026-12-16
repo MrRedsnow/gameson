@@ -5,12 +5,12 @@ import { createPortal } from "react-dom";
 import { Anchor, LocateFixed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PLAYER_COLORS, RESOURCE_INFO, type CatanAction, type CatanView, type Hex, type Resource } from "@/lib/catan";
-import type { BoardCameraFrame } from "@/lib/catan-camera";
+import { islandOverviewFit, type BoardCameraFrame } from "@/lib/catan-camera";
 import { pointInPolygon, type AmbientPoint } from "@/lib/catan-geometry";
 import { coastlinePath } from "@/lib/catan-coastline";
 import { seaParallax } from "@/lib/catan-parallax";
 import { BuildingPiece, CATAN_ROBBER_ARTWORK, CATAN_TERRAIN_ARTWORK, HarborIllustration, HarborSeaClip, Landscape, LandscapeDefinitions, RobberPiece } from "./landscape";
-import { HARBOR_BOAT_CLEARANCE, harborLayout } from "@/lib/catan-harbor";
+import { HARBOR_BOAT_CLEARANCE, harborLayouts } from "@/lib/catan-harbor";
 import { ResourceIcon } from "./resource-icon";
 import { IslandViewButton, type ViewControls } from "./island-view";
 import { useIslandScene } from "./use-island-scene";
@@ -103,7 +103,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const inspectedBuilding = inspection ? board.vertices[inspection.id] : null;
   const inspectedOwner = game.players.find((player) => player.id === inspectedBuilding?.owner);
   const infoId = `${artId}-inspection`;
-  const harborLayouts = board.harbors.map((harbor) => harborLayout(board, harbor.edge));
+  const ports = harborLayouts(board);
   const buildingPreview = !disabled && game.me && (mode === "settlement" || mode === "city") && selected !== null && choices.includes(selected) ? board.vertices[selected] : null;
   const robberHex = board.hexes[game.robberHex];
   // Shared edges form one continuous seam, so neighboring hexes never double its opacity.
@@ -116,12 +116,13 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     const edge = board.edges[h.edge]; const a = board.vertices[edge.a]; const b = board.vertices[edge.b];
     const x = (a.x + b.x) / 2 * 1.29; const y = (a.y + b.y) / 2 * 1.29;
     return [{ x: x - 23, y: y - 20 }, { x: x + 23, y: y + 20 }];
-  }), ...harborLayouts.flatMap((layout) => [{ x: layout.boat.x - HARBOR_BOAT_CLEARANCE, y: layout.boat.y - HARBOR_BOAT_CLEARANCE }, { x: layout.boat.x + HARBOR_BOAT_CLEARANCE, y: layout.boat.y + HARBOR_BOAT_CLEARANCE }])];
+  }), ...ports.flatMap((layout) => [{ x: layout.boat.x - HARBOR_BOAT_CLEARANCE, y: layout.boat.y - HARBOR_BOAT_CLEARANCE }, { x: layout.boat.x + HARBOR_BOAT_CLEARANCE, y: layout.boat.y + HARBOR_BOAT_CLEARANCE }])];
   // Leave visible water on every coast for the larger swimming sprites.
   const padding = 32;
   const left = Math.min(...bounds.map((p) => p.x)) - padding; const top = Math.min(...bounds.map((p) => p.y)) - padding;
   const width = Math.max(...bounds.map((p) => p.x)) - left + padding; const height = Math.max(...bounds.map((p) => p.y)) - top + padding;
   const boardBounds = { x: left, y: top, width, height };
+  const islandFit = tilted ? islandOverviewFit(boardBounds, size, harborLayouts(board, "3d").map(port => port.boat)) : undefined;
   // Passing ships can occupy the extra sea in portrait/landscape letterboxing.
   // A stable vector clip covers their offshore routes throughout navigation.
   const seaClipBounds = { x: left - width, y: top - height, width: width * 3, height: height * 3 };
@@ -136,14 +137,14 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     if (svg.getAttribute("data-zoom") !== nextZoom) svg.setAttribute("data-zoom", nextZoom);
     svg.style.setProperty("--catan-camera-scale", String(nextScale));
     if (tilted) {
-      draw(svg, frame, { x: left, y: top, width, height }, size);
+      draw(svg, frame, { x: left, y: top, width, height }, { ...size, islandFit });
     } else {
       world.current?.removeAttribute("transform");
       svg.style.removeProperty("--catan-upright");
     }
     if (!batterySaver && !tilted) seaRef.current?.setCameraLayout(seaParallax({ x: left, y: top, width, height }, seaViewport, nextCamera));
-  }, [svgRef, left, top, width, height, seaViewport, batterySaver, tilted, draw, size, world]);
-  const { camera, viewBox, scale, reset, zoomBy, viewportProps, viewportRef, interactionActive } = useBoardCamera(boardBounds, size, {
+  }, [svgRef, left, top, width, height, seaViewport, batterySaver, tilted, draw, size, islandFit, world]);
+  const { camera, viewBox, scale, reset, zoomBy, viewportProps, viewportRef, interactionActive } = useBoardCamera(boardBounds, { ...size, islandFit }, {
     onFrame: paintCamera,
     coordinateRef: svgRef, tilted,
   });
@@ -195,8 +196,11 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   };
   const hitRadius = (tilted ? 30 : 24) / scale;
   const buildingTargets = board.vertices.filter((vertex) => vertex.owner && vertex.building).map((vertex) => {
-    const size = Math.max(vertex.building === "city" ? 56 : 44, hitRadius * 2);
-    return { vertex, x: vertex.x - size / 2, y: vertex.y - size / 2 - 6, size };
+    const city = vertex.building === "city";
+    const size = Math.max(tilted ? (city ? 78 : 58) : (city ? 56 : 44), hitRadius * 2);
+    // Include the raised roof and the city tower above the ground anchor.
+    const centerY = vertex.y - (tilted ? (city ? 21 : 14) : 6);
+    return { vertex, x: vertex.x - size / 2, y: centerY - size / 2, centerY, size };
   });
   const placementPoints = choices.map((id) => {
     if (mode === "road") {
@@ -215,8 +219,9 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const inspectBuildingAt = (point: AmbientPoint) => {
     const hits = buildingTargets.filter((target) => point.x >= target.x && point.x <= target.x + target.size && point.y >= target.y && point.y <= target.y + target.size);
     if (!hits.length) { setInspect(null); return; }
-    const nearest = hits.reduce((best, target) => Math.hypot(target.vertex.x - point.x, target.vertex.y - 6 - point.y) < Math.hypot(best.vertex.x - point.x, best.vertex.y - 6 - point.y) ? target : best);
+    const nearest = hits.reduce((best, target) => Math.hypot(target.vertex.x - point.x, target.centerY - point.y) < Math.hypot(best.vertex.x - point.x, best.centerY - point.y) ? target : best);
     inspectBuilding(nearest.vertex.id);
+    return nearest.vertex.id;
   };
   // Overlapping touch areas resolve to the closest marked place, rather than SVG paint order.
   const activateAt = (point: AmbientPoint, robberTarget?: number) => {
@@ -248,8 +253,9 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     }
     const point = tapPoint(event);
     if (!point) return;
-    inspectBuildingAt(point);
-    activateAt(point);
+    const hit = inspectBuildingAt(point);
+    if (tilted && mode === "city" && hit !== undefined && choices.includes(hit)) activate(hit);
+    else activateAt(point);
   };
   const interactive = (id: number, label: string, run?: (event: React.MouseEvent<SVGGElement> | null) => void) => ({
     role: "button" as const, tabIndex: disabled ? -1 : 0, "aria-label": label, "aria-pressed": run ? undefined : selected === id, "aria-disabled": disabled,
@@ -337,7 +343,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
           const coursePaint = owners.length > 1 ? `url(#${ownerGradient}-course)` : ownerColors[0];
           const harborTitle = `${harbor.resource === "any" ? "Hafen für alle Rohstoffe, 3 zu 1" : `${RESOURCE_INFO[harbor.resource].label}-Hafen, 2 zu 1`}${owners.length ? ` · erschlossen von ${owners.map((owner) => game.players.find((player) => player.id === owner)?.name).join(", ")}` : ""}`;
           return <g key={harbor.edge} className="catan-harbor" data-catan-harbor={harbor.edge}><title>{harborTitle}</title>
-            {!tilted && <HarborIllustration id={artId} layout={harborLayouts[harborIndex]} phase={harbor.edge} />}
+            {!tilted && <HarborIllustration id={artId} layout={ports[harborIndex]} phase={harbor.edge} />}
             {owners.length > 1 && <defs>{[{ part: "anchor", left: 0, right: 24 }, { part: "course", left: x - 19, right: x + 19 }].map(({ part, left, right }) => <linearGradient key={part} id={`${ownerGradient}-${part}`} gradientUnits="userSpaceOnUse" x1={left} y1="0" x2={right} y2="0">
               <stop offset="0%" stopColor={ownerColors[0]} /><stop offset="50%" stopColor={ownerColors[0]} />
               <stop offset="50%" stopColor={ownerColors[1]} /><stop offset="100%" stopColor={ownerColors[1]} />

@@ -5,28 +5,48 @@ import { harborGeometry } from "./pieces-harbors";
 import { Miniature, type Outline, type Point } from "./pieces-model";
 
 type Building = "settlement" | "city";
-const timber = "#563021";
-const plaster = "#ffdfaa";
-const stone = "#635651";
+const timber = "#4b2531";
+const plaster = "#ffe6b4";
+const stone = "#44364a";
 const snow = "#f4f9ff";
-const glow = "#ffc459";
+const glow = "#ffdb58";
 const yaw = -Math.PI / 6;
+const buildingScale: Record<Building, Point> = { settlement: [1.56, 1.39, 1.4], city: [1.39, 1.32, 1.33] };
+
+// Keep the seat's hue. Deepen the paint so that the sunlit roofs and roads
+// remain distinct even at overview size, especially against grass and clay.
+function lacquer(paint: string) {
+  const color = new Color(paint);
+  const hsl = color.getHSL({ h: 0, s: 0, l: 0 });
+  return hsl.l > .76 ? color : color.offsetHSL(0, .23, -.04);
+}
 
 /** Unrotated roof coordinates, shared by chimney masonry and smoke. */
-const chimney: Record<Building, Point> = { settlement: [4, 22.3, -4], city: [8.5, 21.3, -3.5] };
+const chimney: Record<Building, Point> = { settlement: [5, 23.8, -3.3], city: [9, 22, -3] };
 export function chimneyTop(building: Building) {
-  return new Vector3(...chimney[building]).applyAxisAngle(new Vector3(0, 1, 0), yaw);
+  return new Vector3(...chimney[building]).multiply(new Vector3(...buildingScale[building])).applyAxisAngle(new Vector3(0, 1, 0), yaw);
+}
+
+// Concentric, raised disks in the front wall read as one bright attic light.
+function windowRoundel(model: Miniature, x: number, y: number, z: number, radius: number) {
+  for (const [size, depth] of [[1, 0], [.69, .1]]) {
+    const point = (angle: number): Point => [x + radius * size * Math.cos(angle), y + radius * size * Math.sin(angle), z + depth];
+    for (let i = 0; i < 10; i++) model.face(depth ? glow : timber, [x, y, z + depth], point(i * Math.PI / 5), point((i + 1) * Math.PI / 5));
+  }
 }
 
 function tower(model: Miniature, color: Color, winter: boolean, detailed: boolean) {
-  const x = -7;
-  const z = -1;
+  const x = -7.5;
+  const z = 1.55;
   model.box("#efc895", [x, 11, z], [10, 19, 10]);
   model.box(timber, [x, 15, z], [10.6, 1.2, 10.6]);
   model.box(timber, [x, 20.2, z], [11.4, 1.2, 11.4]);
-  for (const y of [10, 17.6]) {
-    model.box(timber, [x, y, z + 5], [2.8, 3.8, .5]);
-    model.box(glow, [x, y, z + 5.3], [1.5, 2.7, .3]);
+  model.box(timber, [x, 9.5, z + 5], [3.2, 4.8, .5]);
+  model.box(glow, [x, 9.5, z + 5.3], [1.7, 3.35, .3]);
+  windowRoundel(model, x, 17.55, z + 5.1, 2.4);
+  if (detailed) {
+    model.beam(timber, [x, 17.55, z+5.35], [x, 18.9, z+5.35], .34);
+    model.beam(timber, [x, 17.55, z+5.35], [x+1, 17, z+5.35], .34);
   }
   if (detailed) {
     for (const side of [-1, 1]) {
@@ -44,19 +64,23 @@ function tower(model: Miniature, color: Color, winter: boolean, detailed: boolea
     }
   }
   if (winter) model.prism(snow, eaves.map(([u, v]) => [u * .5, v * .5]), 26.1, 30.3, .1, x, z);
-  model.round("#e1a352", x, z, 29.5, 35, .43, .32, 6);
-  model.cloth(color, [x, 35, z], [x, 31.7, z], [x - 6, 33, z + .7]);
+  model.round("#d57b30", x, z, 29.5, 36, .58, .48, 6);
+  model.round(glow, x, z, 35.6, 36.7, .83, .55, 6);
+  model.cloth(color, [x, 35.6, z], [x, 30.9, z], [x-5, 31.2, z+1.9], [x-5, 36, z+1.9]);
+  model.cloth(color, [x-5, 36, z+1.9], [x-5, 31.2, z+1.9], [x-9.6, 33.4, z+1.45]);
 }
 
 function buildingGeometry(kind: Building, playerColor: string, winter: boolean, detailed: boolean) {
   const city = kind === "city";
   const model = new Miniature();
-  const color = new Color(playerColor);
-  const trim = color.clone().multiplyScalar(.62);
+  model.setFrame(0, 0, 0, 0, buildingScale[kind]);
+  const color = lacquer(playerColor);
+  const trim = color.clone().multiplyScalar(.45);
   const w = city ? 14.5 : 10.5;
   const plinth: Outline = [[-w + 3, -9], [w - 3, -9], [w, -6], [w, 7], [w - 3, 10], [-w + 3, 10], [-w, 7], [-w, -6]];
-  model.prism(stone, plinth, -1.6, 1.9);
-  model.prism(color, plinth, 1.9, 2.7, .96);
+  model.prism(stone, plinth, -1.6, 1.35);
+  model.prism(trim, plinth, 1.35, 2.05);
+  model.prism(color, plinth, 2.05, 2.8, .93);
   if (city) tower(model, color, winter, detailed);
 
   const x = city ? 5 : 0;
@@ -67,6 +91,7 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
   model.face(plaster, [x - half, eave, 7], [x + half, eave, 7], [x, peak, 7]);
   model.face(plaster, [x + half, eave, -7], [x - half, eave, -7], [x, peak, -7]);
   model.box(timber, [x, 11.6, 0], [half * 2 + .6, 1.1, 14.6]);
+  windowRoundel(model, x, 15.1, 7.55, city ? 1.65 : 2);
   model.box(timber, [x, 6.1, 7.2], [4.5, 7, .6]);
   model.box("#ad582d", [x, 5.7, 7.6], [3.2, 6, .4]);
   if (detailed) {
@@ -82,7 +107,7 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
       model.box(glow, [x + half + .4, 7.5, side * 3], [.3, 3.1, 2.2]);
       model.box(timber, [x + side * half, 7.3, 7], [1, 9.4, 1]);
       model.box(timber, [windowX, 7.5, 7.6], [2.5, .47, .24]);
-      model.beam(timber, [x + side * 4, eave, 7.2], [x, 15, 7.2], .7);
+      model.beam(timber, [x + side * 5, eave, 7.2], [x, 15, 7.2], .62);
       model.round("#4c702c", windowX, 8.1, 2.7, 4.1, 1.65, 1.25, 6);
       model.round(winter ? snow : "#91a345", windowX, 8.1, 4.1, 4.8, 1.25, .6, 6);
     }
@@ -90,27 +115,30 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
     const course = (paint: Color | string, a: number, b: number, lift: number, thickness: number) => {
       model.beam(paint, roofPoint(side < 0 ? b : a, lift), roofPoint(side < 0 ? a : b, lift), thickness, 17.8);
     };
-    course(timber, 0, 1.23, 0, 1.5);
-    course(detailed ? trim : color, 0, 1.24, 1.2, 1);
+    course(timber, 0, 1.24, 0, 1.6);
+    course(detailed ? trim : color, 0, 1.25, 1.2, 1.2);
+    model.beam(color, roofPoint(side < 0 ? 1.25 : 0, 1.4, 9), roofPoint(side < 0 ? 0 : 1.25, 1.4, 9), 1.2, .5);
     if (detailed) {
       // Stagger the shingle joints, with a slight lip on each course.
-      for (let row = 0; row < 5; row++) for (let col = 0; col < 7 + row % 2; col++) {
-        const start = -8.9 + (col - row % 2 * .5) * 17.8 / 7;
-        const a = side * Math.max(start + .08, -8.9);
-        const b = side * Math.min(start + 17.8 / 7, 8.9);
-        const high = row * .24;
-        const low = high + .23;
-        const white = winter && (!row || row === 1 && col % 3 === 1 || row === 4 && col === 4 + side);
-        const tile = white ? snow : color.clone().multiplyScalar(.86 + .05 * ((row * 2 + col * 3) % 6));
-        model.face(tile, roofPoint(high, 2.04, a), roofPoint(high, 2.04, b), roofPoint(low, 2.2, b), roofPoint(low, 2.2, a));
+      for (let row = 0; row < 4; row++) for (let col = 0; col < 5 + row % 2; col++) {
+        const start = -8.9 + (col - row % 2 * .5) * 17.8 / 5;
+        const a = side * Math.max(start + .11, -8.9);
+        const b = side * Math.min(start + 17.8 / 5, 8.9);
+        const high = row * .31;
+        const low = high + .3;
+        const white = winter && (!row || row === 1 && col % 3 === 1 || row === 3 && col === 3 + side);
+        const tile = white ? snow : color.clone().multiplyScalar(.8 + .11 * ((row * 2 + col * 3) % 6));
+        model.face(tile, roofPoint(high, 2.16, a), roofPoint(high, 2.16, b), roofPoint(low, 2.62, b), roofPoint(low, 2.62, a));
+        model.face(white ? snow : trim, roofPoint(low, 2.62, a), roofPoint(low, 2.62, b), roofPoint(low, 1.9, b), roofPoint(low, 1.9, a));
       }
     } else if (winter) course(snow, 0, .28, 1.9, .8);
   }
-  model.box(winter ? snow : trim, [x, peak + 1.55, 0], [1.45, 1.55, 18.6]);
+  model.box(winter ? snow : trim, [x, peak + 1.8, 0], [1.85, 1.8, 18.8]);
   const [cx, cy, cz] = chimney[kind];
-  model.box("#a55536", [cx, cy - 4.5, cz], [2.8, 8, 2.8]);
-  model.box(stone, [cx, cy - .6, cz], [3.6, 1.2, 3.6]);
-  if (detailed) model.box("#281e19", [cx, cy, cz], [2, .08, 2]);
+  model.box("#b3422b", [cx, cy - 5.5, cz], [3.25, 10.4, 3.25]);
+  model.box(timber, [cx, cy - 1, cz], [4.1, 1.65, 4.1]);
+  model.box(winter ? snow : "#f68d48", [cx, cy - .25, cz], [4.2, .5, 4.2]);
+  model.box("#271524", [cx, cy, cz], [2.5, .12, 2.5]);
   return model.geometry();
 }
 
@@ -118,27 +146,36 @@ function roadGeometry(playerColor: string, detailed: boolean) {
   const model = new Miniature();
   // The pointed ends meet on the three 120° bisectors at a junction.
   const path = (r: number): Outline => [[0, 0], [r / Math.sqrt(3), -r], [54 - r / Math.sqrt(3), -r], [54, 0], [54 - r / Math.sqrt(3), r], [r / Math.sqrt(3), r]];
-  model.prism("#46352e", path(3.4), -1.3, .9);
-  model.prism(playerColor, path(2.8), .9, 1.8);
+  const paint = lacquer(playerColor);
+  const seam = paint.clone().multiplyScalar(.42);
+  model.prism("#43253a", path(5), -1.3, 1);
+  model.prism(seam, path(4.55), 1, 2.15);
+  model.prism(paint, path(4.12), 2.15, 2.65);
   if (detailed) {
-    const seam = new Color(playerColor).multiplyScalar(.55);
-    for (let i = 1; i < 7; i++) model.box(seam, [54 * i / 7, 1.8, 0], [.35, .09, 5.6]);
+    const lip = paint.clone().lerp(new Color("#fff9d8"), .28);
+    for (let i = 1; i < 5; i++) {
+      model.box(seam, [54 * i / 5, 2.65, 0], [.48, .1, 8.25]);
+      model.box(lip, [54 * i / 5 + .55, 2.65, 0], [.53, .1, 7.6]);
+    }
   }
   return model.geometry();
 }
 
 function robberGeometry(winter: boolean, detailed: boolean) {
   const model = new Miniature();
-  const cloak = winter ? "#2e3046" : "#352540";
+  model.setFrame(0, 0, 0, 0, [1.32, 1.35, 1.18]);
+  const cloak = winter ? "#212443" : "#341944";
   model.round("#301f25", 0, 0, -.5, 1.5, 9, 8.7, 12);
   model.round("#efb658", 0, 0, 1.5, 2.4, 8.7, 8, 12);
   model.round(cloak, 0, 0, 2.4, 12.5, 7, 4.4);
-  model.round("#ac2e29", 0, 0, 11.6, 14, 5.6, 5.2);
-  model.round(cloak, 0, 0, 13.5, 19, 5.8, 5.3);
-  model.round(cloak, 0, 0, 19, 22.5, 5.3, 1.6);
-  model.box("#15121e", [0, 16, 5], [7, 4, 1.2]);
+  model.round("#f32733", 0, 0, 10.8, 13.65, 6.7, 6.35);
+  model.round(cloak, 0, 0, 13, 19.5, 7.1, 6.9);
+  model.round(cloak, 0, 0, 19.5, 23.2, 6.9, 3.4);
+  model.round(cloak, 0, 0, 23.2, 24.5, 3.4, .45);
+  model.box("#100e21", [0, 16.3, 6.45], [9, 4.9, 1.7]);
+  model.cloth("#f32733", [-4, 12, 3], [-10.2, 10.5, 2], [-5, 9.5, 2.5]);
   for (const side of [-1, 1]) {
-    model.box("#ffdc7f", [side * 1.7, 16.3, 5.7], [1.45, .85, .4]);
+    model.box("#ffdc50", [side * 2.1, 16.7, 7.4], [1.65, 2.3, .5]);
     model.beam(cloak, [side * 3.4, 11.5, 0], [side * 5.7, 6, 3.4], 3.5);
   }
   if (detailed) {
@@ -147,7 +184,7 @@ function robberGeometry(winter: boolean, detailed: boolean) {
     model.round("#c48245", 5.4, 5, 3.6, 7, 2.75, 1.6);
     model.round("#804528", 5.4, 5, 7, 8, 1.8, 1.4);
     model.round("#e3ad60", 5.4, 5, 8, 9, 1.4, 2.2);
-    model.beam("#ac2e29", [-3, 12, 3], [-5, 7.8, 5.5], 2);
+    model.beam("#f32733", [-3, 12, 5.2], [-5, 7.8, 5.5], 2.5);
   }
   return model.geometry();
 }

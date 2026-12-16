@@ -14,16 +14,90 @@ await mkdir(dirname(output), { recursive: true });
 await build({
   stdin: { contents: `
     export { groundVariant } from "./components/catan/three/terrain";
+    export { makeSea } from "./components/catan/three/sea";
+    export { harborLayouts } from "./lib/catan-harbor";
     export { makeAmbient } from "./components/catan/three/ambient";
     export { makePieces } from "./components/catan/three/pieces";
     export { animal } from "./components/catan/three/ambient-fauna";
     export { Miniature } from "./components/catan/three/ambient-model";
-    export { AMBIENT_WILDLIFE_SPRITES } from "./lib/catan-ambient";
+    export { AMBIENT_WILDLIFE_SPRITES, ambientRandom, ambientHarborExclusions, createAmbientScene, validDolphinPath, validSailboatPath } from "./lib/catan-ambient";
   `, resolveDir: root, loader: "ts" },
   absWorkingDir: root, bundle: true, platform: "node", format: "cjs", outfile: output, logLevel: "silent",
 });
 after(() => rm(output, { force: true }));
-const { groundVariant, makeAmbient, makePieces, animal, Miniature, AMBIENT_WILDLIFE_SPRITES } = createRequire(import.meta.url)(output);
+const {
+  groundVariant, makeSea, harborLayouts, makeAmbient, makePieces, animal, Miniature, AMBIENT_WILDLIFE_SPRITES,
+  ambientRandom, ambientHarborExclusions, createAmbientScene, validDolphinPath, validSailboatPath,
+} = createRequire(import.meta.url)(output);
+
+test("Sea meshes follow all three coastlines, calm the water at harbors and keep crests below the board", () => {
+  for (const tier of ["3-4","5-6","7-8"]) {
+    const board = createBoard(() => 0, tier);
+    for (const winter of [false,true]) {
+      const counts = [true, false].map(detailed => {
+        const { surface, phase } = makeSea(board, winter, detailed);
+        const { geometry, material } = surface;
+        const { coast, span, time } = material.uniforms;
+        assert.equal(time, phase);
+        assert.equal(Boolean(material.defines.ICE), winter);
+        assert.ok(geometry.attributes.position.array.every(Number.isFinite));
+        geometry.computeBoundingBox();
+        assert.ok(geometry.boundingBox.max.y > geometry.boundingBox.min.y);
+        const { width, data } = coast.value.image;
+        const pixel = coord => Math.floor((coord / span.value + .5) * width);
+        const sample = ({x,y}, channel) => data[(pixel(y) * width + pixel(x)) * 2 + channel];
+        for (const hex of board.hexes) assert.equal(sample(hex, 0), 0);
+        for (const vertex of board.vertices) assert.ok(sample(vertex, 0) <= 5);
+        for (const { boat } of harborLayouts(board, "3d")) {
+          assert.ok(sample(boat, 0) > 50);
+          assert.ok(sample(boat, 1) < 40);
+        }
+        assert.equal(data[0], 255, "Open water must reach its full depth.");
+        let disposed = false;
+        coast.value.addEventListener("dispose", () => { disposed = true; });
+        material.dispose();
+        geometry.dispose();
+        assert.ok(disposed, "Changing views also releases the coastline texture.");
+        return geometry.index.count;
+      });
+      assert.ok(counts[0] > counts[1] && counts[1] > 1000);
+    }
+  }
+});
+
+test("3D masts clear every harbor plaque without changing the 2D layout", () => {
+  for (const tier of ["3-4","5-6","7-8"]) {
+    const board = createBoard(() => 0, tier);
+    const map = harborLayouts(board);
+    const island = harborLayouts(board, "3d");
+    for (const { boat } of island) for (const { coast } of island) {
+      const dx = Math.abs(boat.x - coast.x * 1.29), dy = boat.y - coast.y * 1.29;
+      for (const degrees of [38,48]) {
+        const angle = degrees * Math.PI / 180;
+        const tip = dy * Math.sin(angle) - 40 * Math.cos(angle);
+        assert.ok(dx > 34 || Math.abs(tip) > 17, "The flag should remain visible above the sail.");
+      }
+    }
+    assert.deepEqual(harborLayouts(board), map);
+  }
+});
+
+test("Sea routes keep clear of the active view's moored boats after switching views", () => {
+  const game = { board: createBoard(() => 0) };
+  const random = ambientRandom("ports");
+  assert.notDeepEqual(harborLayouts(game.board), harborLayouts(game.board, "3d"));
+  for (const harborView of ["2d", "3d", "2d"]) {
+    const bounds = { x: -410, y: -390, width: 820, height: 780, harborView };
+    const exclusions = ambientHarborExclusions(game.board, harborView).filter(item => item.kind === "boat");
+    assert.deepEqual(exclusions.map(item => item.point), harborLayouts(game.board, harborView).map(port => port.boat));
+    for (const [kind, valid] of [["dolphin", validDolphinPath], ["sailboat", validSailboatPath]]) {
+      for (let i = 0; i < 32; i++) {
+        const scene = createAmbientScene(kind, game, bounds, random);
+        assert.ok(scene?.path && valid(game.board, bounds, scene.path), kind);
+      }
+    }
+  }
+});
 
 test("Each season has three distinct ground images per terrain, with different variants on adjacent hexes", async () => {
   const unique = new Set();
