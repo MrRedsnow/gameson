@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Anchor, LocateFixed } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,7 @@ export { ResourceIcon, WoodIcon } from "./resource-icon";
 export type BoardMode = "road" | "settlement" | "city" | "robber" | null;
 type BoardInspection = { id: number; gameId: string };
 const BOARD_ZOOM_STEP = 1.35;
+const PAN_OVERSCAN = 192;
 
 // Compute the matte paints once so ownership and camera updates can reuse them.
 const ROAD_PAINTS = PLAYER_COLORS.map((base) => {
@@ -38,7 +39,114 @@ const ROAD_PAINTS = PLAYER_COLORS.map((base) => {
   return { base, light: tint("#fff1d7", .16), shade: tint("#263c37", .14) };
 });
 
-function HexNumber({ artId, hex, blocked = false, tilted }: { artId: string; hex: Hex; blocked?: boolean; tilted: boolean }) {
+// Keep the original SVG, its paint order and its interactive targets. Camera-only
+// renders can reuse the geometry and unchanged artwork without a second bitmap.
+function boardGeometry(board: CatanView["board"]) {
+  const ports = harborLayouts(board);
+  // Shared edges form one continuous seam, so neighboring hexes never double its opacity.
+  const seamPath = board.edges.map((edge) => {
+    const a = board.vertices[edge.a]; const b = board.vertices[edge.b];
+    return `M${a.x},${a.y}L${b.x},${b.y}`;
+  }).join(" ");
+  const bounds = [...board.vertices.map((v) => ({ x: v.x, y: v.y })), ...board.harbors.flatMap((h) => {
+    const edge = board.edges[h.edge]; const a = board.vertices[edge.a]; const b = board.vertices[edge.b];
+    const x = (a.x + b.x) / 2 * 1.29; const y = (a.y + b.y) / 2 * 1.29;
+    return [{ x: x - 23, y: y - 20 }, { x: x + 23, y: y + 20 }];
+  }), ...ports.flatMap((layout) => [{ x: layout.boat.x - HARBOR_BOAT_CLEARANCE, y: layout.boat.y - HARBOR_BOAT_CLEARANCE }, { x: layout.boat.x + HARBOR_BOAT_CLEARANCE, y: layout.boat.y + HARBOR_BOAT_CLEARANCE }])];
+  // Leave visible water on every coast for the larger swimming sprites.
+  const padding = 32;
+  const left = Math.min(...bounds.map((p) => p.x)) - padding; const top = Math.min(...bounds.map((p) => p.y)) - padding;
+  const width = Math.max(...bounds.map((p) => p.x)) - left + padding; const height = Math.max(...bounds.map((p) => p.y)) - top + padding;
+  const boardBounds = { x: left, y: top, width, height };
+  // Passing ships can occupy the extra sea in portrait/landscape letterboxing.
+  // A stable vector clip covers their offshore routes throughout navigation.
+  const seaClipBounds = { x: left - width, y: top - height, width: width * 3, height: height * 3 };
+  const polygons = board.hexes.map(hex => hex.vertices.map(id => `${board.vertices[id].x},${board.vertices[id].y}`).join(" "));
+  return { ports, seamPath, polygons, boardBounds, seaClipBounds };
+}
+
+type Geometry = ReturnType<typeof boardGeometry>;
+
+const BoardDefinitions = memo(function BoardDefinitions({ artId, geometry, board, players, artwork, pastureReady, robberSrc }: {
+  artId: string; geometry: Geometry; board: CatanView["board"]; players: CatanView["players"];
+  artwork: typeof CATAN_TERRAIN_ARTWORK.classic; pastureReady: boolean; robberSrc: string;
+}) {
+  const { boardBounds: { y: top, height }, seaClipBounds, polygons } = geometry;
+  return <defs>
+    <LandscapeDefinitions id={artId} cleanPasture={pastureReady} artwork={artwork} robberSrc={robberSrc} />
+    <HarborSeaClip id={artId} board={board} bounds={seaClipBounds} />
+    {players.map(({ color }) => {
+      const paint = ROAD_PAINTS[color];
+      return <linearGradient key={color} id={`${artId}-road-${color}`} gradientUnits="userSpaceOnUse" x1="0" y1={top} x2="0" y2={top + height}>
+        <stop offset="0%" stopColor={paint.light} /><stop offset="50%" stopColor={paint.base} /><stop offset="100%" stopColor={paint.shade} />
+      </linearGradient>;
+    })}
+    {board.hexes.map((hex, i) => <clipPath key={hex.id} id={`${artId}-hex-${hex.id}`}><polygon points={polygons[i]} /></clipPath>)}
+  </defs>;
+});
+
+const FieldArtwork = memo(function FieldArtwork({ artId, hex, name, points, blocked, tilted }: {
+  artId: string; hex: Hex; name: string; points: string; blocked: boolean; tilted: boolean;
+}) {
+  return <>
+    <title>{`Feld ${hex.id + 1}: ${name}${hex.number ? ` (${hex.number})` : ""}${blocked ? " – Räuber blockiert den Ertrag" : ""}`}</title>
+    {!tilted && <g clipPath={`url(#${artId}-hex-${hex.id})`}><Landscape id={artId} resource={hex.resource} x={hex.x} y={hex.y} mirrored={hex.id % 2 === 1} blocked={blocked} /></g>}
+    <polygon className="catan-hex-border" points={points} fill="transparent" stroke="none" strokeWidth="3" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+  </>;
+});
+
+const HarborsAndRoads = memo(function HarborsAndRoads({ board, players, artId, ports, tilted }: {
+  board: CatanView["board"]; players: CatanView["players"]; artId: string; ports: Geometry["ports"]; tilted: boolean;
+}) {
+  const color = (id: string) => PLAYER_COLORS[players.find((p) => p.id === id)!.color];
+  return <>
+    {board.harbors.map((harbor, harborIndex) => {
+      const edge = board.edges[harbor.edge]; const a = board.vertices[edge.a]; const b = board.vertices[edge.b];
+      const coastX = (a.x + b.x) / 2; const coastY = (a.y + b.y) / 2;
+      const x = coastX * 1.29; const y = coastY * 1.29;
+      const label = harbor.resource === "any" ? "3:1" : "2:1";
+      const owners = harborOwners(board, harbor.edge);
+      const ownerColors = owners.map(color);
+      const ownerGradient = `${artId}-harbor-owners-${harbor.edge}`;
+      const anchorPaint = owners.length > 1 ? `url(#${ownerGradient}-anchor)` : ownerColors[0];
+      const coursePaint = owners.length > 1 ? `url(#${ownerGradient}-course)` : ownerColors[0];
+      const harborTitle = `${harbor.resource === "any" ? "Hafen für alle Rohstoffe, 3 zu 1" : `${RESOURCE_INFO[harbor.resource].label}-Hafen, 2 zu 1`}${owners.length ? ` · erschlossen von ${owners.map((owner) => players.find((player) => player.id === owner)?.name).join(", ")}` : ""}`;
+      return <g key={harbor.edge} className="catan-harbor" data-catan-harbor={harbor.edge}><title>{harborTitle}</title>
+        {!tilted && <HarborIllustration id={artId} layout={ports[harborIndex]} phase={harbor.edge} />}
+        {owners.length > 1 && <defs>{[{ part: "anchor", left: 0, right: 24 }, { part: "course", left: x - 19, right: x + 19 }].map(({ part, left, right }) => <linearGradient key={part} id={`${ownerGradient}-${part}`} gradientUnits="userSpaceOnUse" x1={left} y1="0" x2={right} y2="0">
+          <stop offset="0%" stopColor={ownerColors[0]} /><stop offset="50%" stopColor={ownerColors[0]} />
+          <stop offset="50%" stopColor={ownerColors[1]} /><stop offset="100%" stopColor={ownerColors[1]} />
+        </linearGradient>)}</defs>}
+        <g transform={tilted ? `translate(${x} ${y})` : undefined}><g className="catan-upright">
+        <g className="catan-harbor-label" transform={tilted ? `translate(${-x} ${-y})` : undefined}>
+          <rect x={x - 19} y={y - 17} width="38" height="34" rx="4" fill="#132b32" fillOpacity=".78" />
+          <Anchor x={x - (harbor.resource === "any" ? 7 : 15)} y={y - 14} width="14" height="14" stroke={anchorPaint ?? "#dfdac7"} strokeWidth="1.5" />
+          {harbor.resource !== "any" && <ResourceIcon resource={harbor.resource} x={x + 1} y={y - 15} width="16" height="16" />}
+          <text x={x} y={y + 12} fill={coursePaint ?? "#f2ecda"} textAnchor="middle" fontSize="15" fontWeight="600">{label}</text>
+        </g></g></g>
+      </g>;
+    })}
+    {!tilted && board.edges.filter((e) => e.owner).map((edge) => {
+      const a = board.vertices[edge.a]; const b = board.vertices[edge.b];
+      const owner = players.find((player) => player.id === edge.owner)!;
+      return <g key={edge.id} data-catan-road={edge.id}><title>{`${owner.name}: Straße ${edge.id + 1}`}</title>
+        <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#26352e" strokeOpacity=".65" strokeWidth="6" strokeLinecap="round" />
+        <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={`url(#${artId}-road-${owner.color})`} strokeWidth="4" strokeLinecap="round" />
+      </g>;
+    })}
+  </>;
+});
+
+const Buildings = memo(function Buildings({ board, players, artId, winterEnabled, upgrading }: {
+  board: CatanView["board"]; players: CatanView["players"]; artId: string; winterEnabled: boolean; upgrading?: number;
+}) {
+  return <>{board.vertices.filter((v) => v.owner && upgrading !== v.id).map((v) => <g key={v.id} data-catan-building={v.id}>
+    <title>{`${players.find((p) => p.id === v.owner)!.name}: ${v.building === "city" ? "Stadt" : "Siedlung"} auf Kreuzung ${v.id + 1}`}</title>
+    <BuildingPiece id={artId} building={v.building === "city" ? "city" : "settlement"} colorIndex={players.find((p) => p.id === v.owner)!.color} x={v.x} y={v.y} winterEnabled={winterEnabled} />
+  </g>)}</>;
+});
+
+const HexNumber = memo(function HexNumber({ artId, hex, blocked = false, tilted }: { artId: string; hex: Hex; blocked?: boolean; tilted: boolean }) {
   if (tilted && hex.number) return <g transform={`translate(${hex.x} ${hex.y})`} className="catan-token" aria-hidden="true">
     <g className="catan-upright">
       <g className="catan-token-size">
@@ -55,7 +163,7 @@ function HexNumber({ artId, hex, blocked = false, tilted }: { artId: string; hex
     <NumberBackdrop id={artId} resource={hex.resource} x={hex.x} y={hex.y} mirrored={hex.id % 2 === 1} />
     <NumberLabel number={hex.number} resource={hex.resource} hexId={hex.id} x={hex.x} y={hex.y} blocked={blocked} />
   </> : null;
-}
+});
 
 export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, onInspect, fullscreen = false, islandVisible = true, animationBaseline = 0, ambientEnabled: ambientChoice = true, waterEnabled: waterChoice = true, winterEnabled = false, viewControls, seaTarget, controlsTarget, ambientPreviewKind, ambientPreviewAtmosphere = false }: {
   game: CatanView; mode: BoardMode; choices: number[]; selected: number | null;
@@ -99,6 +207,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const seaRef = useRef<CatanSeaHandle>(null);
   const cameraFrameRef = useRef<HTMLDivElement>(null);
   const mapLayerRef = useRef<HTMLDivElement>(null);
+  const panClip = useRef("");
   const infoRef = useRef<HTMLParagraphElement>(null);
   const { board } = game;
   const shoreline = useMemo(() => coastlinePath({ vertices: board.vertices, edges: board.edges }), [board.vertices, board.edges]);
@@ -106,29 +215,13 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const inspectedBuilding = inspection ? board.vertices[inspection.id] : null;
   const inspectedOwner = game.players.find((player) => player.id === inspectedBuilding?.owner);
   const infoId = `${artId}-inspection`;
-  const ports = harborLayouts(board);
   const buildingPreview = !disabled && game.me && (mode === "settlement" || mode === "city") && selected !== null && choices.includes(selected) ? board.vertices[selected] : null;
   const robberHex = board.hexes[game.robberHex];
-  // Shared edges form one continuous seam, so neighboring hexes never double its opacity.
-  const seamPath = board.edges.map((edge) => {
-    const a = board.vertices[edge.a]; const b = board.vertices[edge.b];
-    return `M${a.x},${a.y}L${b.x},${b.y}`;
-  }).join(" ");
   const selectedHex = mode === "robber" && selected !== null && choices.includes(selected) ? board.hexes[selected] : null;
-  const bounds = [...board.vertices.map((v) => ({ x: v.x, y: v.y })), ...board.harbors.flatMap((h) => {
-    const edge = board.edges[h.edge]; const a = board.vertices[edge.a]; const b = board.vertices[edge.b];
-    const x = (a.x + b.x) / 2 * 1.29; const y = (a.y + b.y) / 2 * 1.29;
-    return [{ x: x - 23, y: y - 20 }, { x: x + 23, y: y + 20 }];
-  }), ...ports.flatMap((layout) => [{ x: layout.boat.x - HARBOR_BOAT_CLEARANCE, y: layout.boat.y - HARBOR_BOAT_CLEARANCE }, { x: layout.boat.x + HARBOR_BOAT_CLEARANCE, y: layout.boat.y + HARBOR_BOAT_CLEARANCE }])];
-  // Leave visible water on every coast for the larger swimming sprites.
-  const padding = 32;
-  const left = Math.min(...bounds.map((p) => p.x)) - padding; const top = Math.min(...bounds.map((p) => p.y)) - padding;
-  const width = Math.max(...bounds.map((p) => p.x)) - left + padding; const height = Math.max(...bounds.map((p) => p.y)) - top + padding;
-  const boardBounds = { x: left, y: top, width, height };
+  const geometry = useMemo(() => boardGeometry(board), [board]);
+  const { boardBounds, seamPath, ports, polygons } = geometry;
+  const { x: left, y: top, width, height } = boardBounds;
   const islandFit = tilted ? islandOverviewFit(boardBounds, size, harborLayouts(board, "3d").map(port => port.boat)) : undefined;
-  // Passing ships can occupy the extra sea in portrait/landscape letterboxing.
-  // A stable vector clip covers their offshore routes throughout navigation.
-  const seaClipBounds = { x: left - width, y: top - height, width: width * 3, height: height * 3 };
   // The painted sea covers the shared world; the SVG keeps its own input viewport.
   const seaViewport = seaTarget ? worldSize : size;
   useLayoutEffect(() => {
@@ -148,9 +241,17 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     if (preview) {
       const dx = (preview.camera.x - frame.camera.x) * frame.scale;
       const dy = (preview.camera.y - frame.camera.y) * frame.scale;
+      // Limit the backing layer of a zoomed-in island. Drop the clip before
+      // a long swipe or pinch can reveal an edge, once per gesture at most.
+      if (frame.scale < scale || Math.max(Math.abs(dx), Math.abs(dy)) > PAN_OVERSCAN) {
+        if (layer.style.clipPath) layer.style.clipPath = "";
+      } else if (!layer.style.transform && preview.camera.zoom >= 3) {
+        layer.style.clipPath = panClip.current;
+      }
       layer.style.transform = `translate3d(${dx}px,${dy}px,0) scale(${frame.scale / scale})`;
     } else {
       layer.style.transform = "";
+      layer.style.clipPath = "";
       svg.style.setProperty("--catan-camera-scale", String(scale));
     }
     const nextZoom = String(frame.camera.zoom);
@@ -172,6 +273,11 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     if (!cameraFrame) return;
     const measure = () => {
       const rect = cameraFrame.getBoundingClientRect();
+      // The fit frame can be smaller than the visible area under the HUD.
+      const viewport = cameraFrame.parentElement!.getBoundingClientRect();
+      const margins = [rect.top - viewport.top, viewport.right - rect.right, viewport.bottom - rect.bottom, rect.left - viewport.left];
+      panClip.current = `inset(${margins.map(d => `${-Math.ceil(Math.max(0, d)) - PAN_OVERSCAN - 1}px`).join(" ")})`;
+      if (mapLayerRef.current?.style.clipPath) mapLayerRef.current.style.clipPath = panClip.current;
       measureScene(rect);
       const { width, height } = rect;
       if (width && height) setSize((previous) => previous.measured && previous.width === width && previous.height === height ? previous : { width, height, measured: true });
@@ -204,7 +310,6 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
   }, [fullscreen, viewportRef, inspection]);
-  const color = (id: string) => PLAYER_COLORS[game.players.find((p) => p.id === id)!.color];
   const inspectBuilding = (id: number) => setInspect({ id, gameId: game.id });
   const activate = (id: number) => {
     if (disabled) return;
@@ -317,31 +422,19 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
       <div className="catan-camera-frame" ref={cameraFrameRef}><div className="catan-map-layer" ref={mapLayerRef}>
       <svg ref={svgRef} className="catan-board" data-catan-3d={tilted || undefined} viewBox={viewBox} style={{ "--catan-camera-scale": scale } as CSSProperties} role="group" aria-label="Insel mit Landschaften, Häfen, Straßen und Siedlungen" data-zoom={camera.zoom} data-catan-ambient-active={ambientEnabled && islandVisible && !interactionActive && !effectsBusy} data-catan-atmosphere-active={ambientEnabled && islandVisible} data-catan-water-enabled={waterMotionEnabled} data-catan-frozen={winterEnabled || undefined}>
         <title>Catan – Spielbrett</title>
-        <defs>
-          <LandscapeDefinitions id={artId} cleanPasture={pastureReady} artwork={artwork} robberSrc={robberSrc} />
-          <HarborSeaClip id={artId} board={board} bounds={seaClipBounds} />
-          {game.players.map(({ color }) => {
-            const paint = ROAD_PAINTS[color];
-            return <linearGradient key={color} id={`${artId}-road-${color}`} gradientUnits="userSpaceOnUse" x1="0" y1={top} x2="0" y2={top + height}>
-              <stop offset="0%" stopColor={paint.light} /><stop offset="50%" stopColor={paint.base} /><stop offset="100%" stopColor={paint.shade} />
-            </linearGradient>;
-          })}
-          {board.hexes.map((hex) => <clipPath key={hex.id} id={`${artId}-hex-${hex.id}`}><polygon points={hex.vertices.map((id) => `${board.vertices[id].x},${board.vertices[id].y}`).join(" ")} /></clipPath>)}
-        </defs>
+        <BoardDefinitions artId={artId} geometry={geometry} players={game.players} board={board} artwork={artwork} pastureReady={pastureReady} robberSrc={robberSrc} />
         <g ref={world} data-catan-ground="">
         {!tilted && <g aria-hidden="true" className="catan-shoreline" pointerEvents="none">
           <path data-catan-coast="shallows" d={shoreline} fill="none" stroke="#79b9ac" strokeOpacity=".23" strokeWidth="12" strokeLinejoin="round" />
           <path data-catan-coast="sand" d={shoreline} fill="none" stroke="#d5c196" strokeOpacity=".58" strokeWidth="5" strokeLinejoin="round" />
         </g>}
-        {board.hexes.map((hex) => {
+        {board.hexes.map((hex, i) => {
           const enabled = mode === "robber" && choices.includes(hex.id);
           const name = hex.resource === "desert" ? "Wüste" : RESOURCE_INFO[hex.resource].terrain;
           const playable = !mode && hex.resource !== "desert";
           const regionAction = () => { setInspect(null); if (hex.resource !== "desert") onInspect?.(hex.resource); };
           return <g key={hex.id} className={enabled || playable ? "catan-map-target" : undefined} {...(enabled ? interactive(hex.id, `Räuber auf Feld ${hex.id + 1}: ${name}${hex.number ? `, Zahl ${hex.number}` : ""}`) : playable ? interactive(hex.id, `Rohstoffton abspielen: ${RESOURCE_INFO[hex.resource as Resource].label}, Feld ${hex.id + 1}`, regionAction) : {})}>
-            <title>{`Feld ${hex.id + 1}: ${name}${hex.number ? ` (${hex.number})` : ""}${hex.id === game.robberHex ? " – Räuber blockiert den Ertrag" : ""}`}</title>
-            {!tilted && <g clipPath={`url(#${artId}-hex-${hex.id})`}><Landscape id={artId} resource={hex.resource} x={hex.x} y={hex.y} mirrored={hex.id % 2 === 1} blocked={hex.id === game.robberHex} /></g>}
-            <polygon className="catan-hex-border" points={hex.vertices.map((id) => `${board.vertices[id].x},${board.vertices[id].y}`).join(" ")} fill="transparent" stroke="none" strokeWidth="3" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            <FieldArtwork artId={artId} hex={hex} name={name} points={polygons[i]} blocked={hex.id === game.robberHex} tilted={tilted} />
           </g>;
         })}
         {!tilted && <g className="catan-hex-seams" aria-hidden="true" pointerEvents="none">
@@ -354,49 +447,13 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         }).join(" ")} vectorEffect="non-scaling-stroke" pointerEvents="none" aria-hidden="true" />
         {!tilted && <CatanAmbientIsland game={game} artId={artId} viewBox={viewBox} boardBounds={boardBounds} scale={scale} active={islandVisible} interacting={interactionActive} enabled={ambientEnabled} waterEnabled={waterEnabled} winterEnabled={winterEnabled} effectsBusy={effectsBusy} cleanPasture={pastureReady} externalPedestrians previewKind={ambientPreviewKind} previewAtmosphere={ambientPreviewAtmosphere} />}
         <g ref={boardEffectsRef} className="catan-board-effects" pointerEvents="none" aria-hidden="true" />
-        {board.harbors.map((harbor, harborIndex) => {
-          const edge = board.edges[harbor.edge]; const a = board.vertices[edge.a]; const b = board.vertices[edge.b];
-          const coastX = (a.x + b.x) / 2; const coastY = (a.y + b.y) / 2;
-          const x = coastX * 1.29; const y = coastY * 1.29;
-          const label = harbor.resource === "any" ? "3:1" : "2:1";
-          const owners = harborOwners(board, harbor.edge);
-          const ownerColors = owners.map(color);
-          const ownerGradient = `${artId}-harbor-owners-${harbor.edge}`;
-          const anchorPaint = owners.length > 1 ? `url(#${ownerGradient}-anchor)` : ownerColors[0];
-          const coursePaint = owners.length > 1 ? `url(#${ownerGradient}-course)` : ownerColors[0];
-          const harborTitle = `${harbor.resource === "any" ? "Hafen für alle Rohstoffe, 3 zu 1" : `${RESOURCE_INFO[harbor.resource].label}-Hafen, 2 zu 1`}${owners.length ? ` · erschlossen von ${owners.map((owner) => game.players.find((player) => player.id === owner)?.name).join(", ")}` : ""}`;
-          return <g key={harbor.edge} className="catan-harbor" data-catan-harbor={harbor.edge}><title>{harborTitle}</title>
-            {!tilted && <HarborIllustration id={artId} layout={ports[harborIndex]} phase={harbor.edge} />}
-            {owners.length > 1 && <defs>{[{ part: "anchor", left: 0, right: 24 }, { part: "course", left: x - 19, right: x + 19 }].map(({ part, left, right }) => <linearGradient key={part} id={`${ownerGradient}-${part}`} gradientUnits="userSpaceOnUse" x1={left} y1="0" x2={right} y2="0">
-              <stop offset="0%" stopColor={ownerColors[0]} /><stop offset="50%" stopColor={ownerColors[0]} />
-              <stop offset="50%" stopColor={ownerColors[1]} /><stop offset="100%" stopColor={ownerColors[1]} />
-            </linearGradient>)}</defs>}
-            <g transform={tilted ? `translate(${x} ${y})` : undefined}><g className="catan-upright">
-            <g className="catan-harbor-label" transform={tilted ? `translate(${-x} ${-y})` : undefined}>
-              <rect x={x - 19} y={y - 17} width="38" height="34" rx="4" fill="#132b32" fillOpacity=".78" />
-              <Anchor x={x - (harbor.resource === "any" ? 7 : 15)} y={y - 14} width="14" height="14" stroke={anchorPaint ?? "#dfdac7"} strokeWidth="1.5" />
-              {harbor.resource !== "any" && <ResourceIcon resource={harbor.resource} x={x + 1} y={y - 15} width="16" height="16" />}
-              <text x={x} y={y + 12} fill={coursePaint ?? "#f2ecda"} textAnchor="middle" fontSize="15" fontWeight="600">{label}</text>
-            </g></g></g>
-          </g>;
-        })}
-        {!tilted && board.edges.filter((e) => e.owner).map((edge) => {
-          const a = board.vertices[edge.a]; const b = board.vertices[edge.b];
-          const owner = game.players.find((player) => player.id === edge.owner)!;
-          return <g key={edge.id} data-catan-road={edge.id}><title>{`${owner.name}: Straße ${edge.id + 1}`}</title>
-            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#26352e" strokeOpacity=".65" strokeWidth="6" strokeLinecap="round" />
-            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={`url(#${artId}-road-${owner.color})`} strokeWidth="4" strokeLinecap="round" />
-          </g>;
-        })}
+        <HarborsAndRoads board={board} players={game.players} artId={artId} ports={ports} tilted={tilted} />
         <g ref={rollEffectsRef} className="catan-roll-effects" pointerEvents="none" aria-hidden="true" />
         {board.hexes.filter((hex) => hex.id !== game.robberHex).map((hex) => <HexNumber key={hex.id} artId={artId} hex={hex} tilted={tilted} />)}
         {mode === "robber" && board.hexes.filter((hex) => choices.includes(hex.id) && hex.id !== selected).map((hex) => <circle key={`robber-choice-${hex.id}`} cx={hex.x} cy={hex.y} r="46" fill="none" stroke="#fff5c3" strokeDasharray="4 6" strokeWidth="2" pointerEvents="none" aria-hidden="true" />)}
         {selectedHex && <polygon className="catan-hex-selection" points={selectedHex.vertices.map((id) => `${board.vertices[id].x},${board.vertices[id].y}`).join(" ")} fill="none" stroke="#fff5c3" strokeWidth="3" strokeLinejoin="round" vectorEffect="non-scaling-stroke" pointerEvents="none" aria-hidden="true" />}
         {!tilted && <use className="catan-ambient-pedestrians" href={`#${artId}-ambient-pedestrians`} pointerEvents="none" aria-hidden="true" />}
-        {!tilted && board.vertices.filter((v) => v.owner && !(mode === "city" && buildingPreview?.id === v.id)).map((v) => <g key={v.id} data-catan-building={v.id}>
-          <title>{`${game.players.find((p) => p.id === v.owner)!.name}: ${v.building === "city" ? "Stadt" : "Siedlung"} auf Kreuzung ${v.id + 1}`}</title>
-          <BuildingPiece id={artId} building={v.building === "city" ? "city" : "settlement"} colorIndex={game.players.find((p) => p.id === v.owner)!.color} x={v.x} y={v.y} winterEnabled={winterEnabled} />
-        </g>)}
+        {!tilted && <Buildings board={board} players={game.players} artId={artId} winterEnabled={winterEnabled} upgrading={mode === "city" ? buildingPreview?.id : undefined} />}
         {!tilted && buildingPreview && game.me && (mode === "settlement" || mode === "city") && <g className="catan-building-preview" pointerEvents="none" aria-hidden="true" data-catan-building-preview={buildingPreview.id}>
           <BuildingPiece id={artId} building={mode} colorIndex={game.me.color} x={buildingPreview.x} y={buildingPreview.y} winterEnabled={winterEnabled} />
         </g>}

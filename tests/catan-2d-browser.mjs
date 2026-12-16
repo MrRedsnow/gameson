@@ -7,8 +7,20 @@ const engine = process.env.CATAN_QA_BROWSER ?? "chromium";
 const browser = await ({ chromium, webkit })[engine].launch();
 const errors = [];
 
+function countWaterDraws() {
+  window.qaWaterDraws = 0;
+  const gl = window.WebGLRenderingContext?.prototype;
+  if (!gl) return;
+  const draw = gl.drawArrays;
+  gl.drawArrays = function (...args) {
+    if (this.canvas.classList.contains("catan-sea-surface")) window.qaWaterDraws++;
+    return draw.apply(this, args);
+  };
+}
+
 // Synthetic touch pointers let the same two-finger gesture run in both engines.
 async function exerciseCamera(svg) {
+  const initialDraws = window.qaWaterDraws;
   const viewport = svg.closest(".catan-board-viewport");
   const tiles = svg.querySelectorAll(".catan-hex-border");
   const tile = tiles[Math.floor(tiles.length / 2)];
@@ -37,7 +49,14 @@ async function exerciseCamera(svg) {
   }
 
   await touch("down", 0, 0);
+  await touch("move", 3, -2);
+  check("below threshold", 0, 0, 1, false);
+  await touch("up", 3, -2);
+  check("tap", 0, 0, 1, false);
+
+  await touch("down", 0, 0);
   await touch("move", 12, 6);
+  const beforeDrag = window.qaWaterDraws;
   // Both viewBox and CSS transforms on the SVG root can repaint the entire map.
   let writes = 0;
   const observer = new MutationObserver(records => { writes += records.length; });
@@ -47,6 +66,13 @@ async function exerciseCamera(svg) {
     check("drag " + dx, dx, dx / 2, 1, true);
   }
   observer.disconnect();
+  const dragDraws = window.qaWaterDraws - beforeDrag;
+  await touch("move", 400, 20);
+  const limit = measure().x - start.x;
+  await touch("move", 440, 20);
+  check("clamped drag", limit, 20, 1, true);
+  await touch("move", 40, 20);
+  check("back from limit", 40, 20, 1, true);
   await touch("up", 40, 20);
   check("release", 40, 20, 1, false);
 
@@ -68,13 +94,38 @@ async function exerciseCamera(svg) {
   await touch("move", 12, -6);
   await touch("up", 12, -6);
   check("drag after cancel", 12, -6, 1.5, false);
-  return { writes, samples };
+
+  // Inspect the temporary high-zoom clip on a short drag, a long drag and
+  // a pinch out. No unpainted edge may enter the visible viewport.
+  viewport.focus();
+  for (let i = 0; i < 5; i++) {
+    viewport.dispatchEvent(new KeyboardEvent("keydown", { key: "+", bubbles: true }));
+    await frame();
+  }
+  const layer = svg.parentElement;
+  const clipped = () => Boolean(layer.style.clipPath);
+  const zoom = Number(svg.dataset.zoom);
+  await touch("down", 0, 0);
+  await touch("move", 40, 20);
+  const short = clipped();
+  await touch("move", 260, 20);
+  const long = clipped();
+  await touch("up", 260, 20);
+  await touch("down", 0, 0);
+  await touch("down", 80, 0, 2);
+  await touch("move", 40, 0, 2);
+  const pinch = clipped();
+  await touch("up", 40, 0, 2);
+  await touch("up", 0, 0);
+  const clip = { zoom, short, long, pinch, released: clipped() };
+  return { writes, samples, clip, dragDraws, totalDraws: window.qaWaterDraws - initialDraws };
 }
 
 try {
   for (const theme of ["classic", "winter"]) {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
     page.on("pageerror", error => errors.push(error.message));
+    await page.addInitScript(countWaterDraws);
     await page.goto(baseURL + "?mapSeed=island&islandTier=7-8&defaultMapTheme=" + theme);
     const board = page.locator(".catan-board");
     const view = page.locator("[data-catan-view]");
@@ -87,9 +138,19 @@ try {
       }
       await expect(view).toHaveAttribute("data-catan-view", mode);
       await expect(board).toHaveAttribute("data-zoom", "1");
-      const { writes, samples } = await board.evaluate(exerciseCamera);
+      const { writes, samples, clip, dragDraws, totalDraws } = await board.evaluate(exerciseCamera);
       const name = `${engine} ${theme} ${mode}`;
       assert.equal(writes, 0, name + " changed the SVG root during dragging");
+      assert.deepEqual(clip, { zoom: 6, short: true, long: false, pinch: false, released: false }, name);
+      if (mode === "battery") {
+        await expect(board.locator("[data-atmosphere-kind], [data-ambient-scene]")).toHaveCount(0);
+        assert.ok(await board.locator(".catan-ambient-standing-sheep").count() > 0, name + " lost the stationary sheep");
+      }
+      if (theme === "winter" || mode === "battery") {
+        assert.equal(totalDraws, 0, name + " drew disabled water");
+      } else {
+        assert.ok(dragDraws <= 1, `${name} drew the sea ${dragDraws} times during dragging`);
+      }
       for (const sample of samples) {
         const label = name + " " + sample.label;
         assert.equal(sample.interacting, String(sample.active), label);

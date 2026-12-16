@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import {
   BoardCameraFrameScheduler, BoardGestureController, cameraMetrics, fitCamera, resizeCamera, transformIslandCamera, zoomCamera,
-  type BoardBounds, type BoardCameraFrame, type BoardGestureResult, type ScreenPoint, type ViewportSize,
+  type BoardBounds, type BoardCamera, type BoardCameraFrame, type BoardGestureResult, type ScreenPoint, type ViewportSize,
 } from "@/lib/catan-camera";
 
 const WHEEL_IDLE_MS = 160;
+const sameCamera = (a: BoardCamera, b: BoardCamera) => a.x === b.x && a.y === b.y && a.zoom === b.zoom;
 
 type BoardCameraOptions = {
   onFrame?: (frame: BoardCameraFrame, base: BoardCameraFrame | null) => void;
@@ -38,7 +39,7 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
     setCamera((previous) => {
       const visible = resizeCamera(previous.camera, previous.bounds, previous.size, bounds, size);
       // Taps preserve the original scale reference across temporary resize limits.
-      return !explicit && visible.x === result.camera.x && visible.y === result.camera.y && visible.zoom === result.camera.zoom
+      return !explicit && sameCamera(visible, result.camera)
         ? previous : { camera: result.camera, bounds, size };
     });
   }, []);
@@ -113,23 +114,31 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
   }, []);
 
   const move = useCallback((event: { pointerId: number; clientX: number; clientY: number }) => {
-    const result = controller.current!.pointerMove({ id: event.pointerId, ...pointAt(event.clientX, event.clientY) });
-    capture(result);
+    const gesture = controller.current!;
+    const previous = gesture.camera;
+    const wasActive = gesture.interactionActive;
+    const result = gesture.pointerMove({ id: event.pointerId, ...pointAt(event.clientX, event.clientY) });
+    // Keep tracking the fingers at the pan limits without requesting identical frames.
+    if (!result.interactionActive || (wasActive && sameCamera(previous, result.camera))) return;
+    if (!wasActive) capture(result);
     publish(result);
   }, [pointAt, capture, publish]);
 
   const finish = useCallback((event: { pointerId: number; clientX: number; clientY: number }) => {
     // Include movement that arrived only with pointerup in the tap decision.
-    controller.current!.pointerMove({ id: event.pointerId, ...pointAt(event.clientX, event.clientY) });
+    const last = controller.current!.pointerMove({ id: event.pointerId, ...pointAt(event.clientX, event.clientY) });
     const result = controller.current!.pointerUp(event.pointerId);
+    if (!result.interactionActive) coordinateRect.current = null;
+    if (!last.interactionActive) return;
     releaseCapture(event.pointerId);
     publish(result, true);
-    coordinateRect.current = null;
   }, [pointAt, publish, releaseCapture]);
 
   const cancel = useCallback((id: number) => {
     if (!controller.current!.hasPointer(id)) return;
+    const wasActive = controller.current!.interactionActive;
     const result = controller.current!.pointerCancel(id);
+    if (!wasActive) return;
     releaseCapture(id);
     publish(result, true);
   }, [publish, releaseCapture]);
@@ -172,6 +181,7 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
       wheelIdle.current = null;
       coordinateRect.current = null;
       const result = controller.current!.cancelAll();
+      if (!interaction.current) return;
       releaseCapture();
       publish(result, true);
     };
@@ -204,6 +214,7 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return;
       const result = controller.current!.pointerDown({ id: event.pointerId, ...pointAt(event.clientX, event.clientY, true) });
+      if (!result.interactionActive) return;
       capture(result);
       publish(result);
     },

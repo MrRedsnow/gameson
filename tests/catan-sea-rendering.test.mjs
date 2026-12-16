@@ -9,11 +9,11 @@ import { build } from "esbuild";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = resolve(root, `.wrangler/test-artifacts/catan-sea-rendering-${process.pid}.cjs`);
 await mkdir(dirname(output), { recursive: true });
-await build({ stdin: { contents: 'export { seaRenderBudget } from "./lib/catan-render-budget"; export { CatanSeaBackground } from "./components/catan/sea-background";', resolveDir: root, loader: "tsx" }, absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", jsx: "automatic", outfile: output, logLevel: "silent" });
+await build({ stdin: { contents: 'export { seaRenderBudget, seaPanPadding } from "./lib/catan-render-budget"; export { CatanSeaBackground } from "./components/catan/sea-background";', resolveDir: root, loader: "tsx" }, absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", jsx: "automatic", outfile: output, logLevel: "silent" });
 after(() => rm(output, { force: true }));
 const require = createRequire(import.meta.url);
 const React = require("react");
-const { seaRenderBudget, CatanSeaBackground } = require(output);
+const { seaRenderBudget, seaPanPadding, CatanSeaBackground } = require(output);
 
 class Listeners {
   handlers = new Map();
@@ -44,6 +44,7 @@ function environment(t, { reducedMotion = false, handheld = true, contextAvailab
   for (const name of ["compileShader", "attachShader", "linkProgram", "useProgram", "bindBuffer", "bufferData", "enableVertexAttribArray", "vertexAttribPointer", "activeTexture", "bindTexture", "texParameteri", "texImage2D", "viewport"]) gl[name] = () => {};
   for (const [index, name] of ["VERTEX_SHADER", "FRAGMENT_SHADER", "HIGH_FLOAT", "COMPILE_STATUS", "LINK_STATUS", "ARRAY_BUFFER", "STATIC_DRAW", "FLOAT", "TEXTURE0", "TEXTURE_2D", "TEXTURE_MIN_FILTER", "TEXTURE_MAG_FILTER", "LINEAR", "TEXTURE_WRAP_S", "TEXTURE_WRAP_T", "CLAMP_TO_EDGE", "RGBA", "UNSIGNED_BYTE", "TRIANGLES"].entries()) gl[name] = index + 1;
   const canvas = Object.assign(new Listeners(), { width: 300, height: 150, style: { opacity: "" }, parentElement: viewport, getContext: () => contextAvailable ? gl : null });
+  const still = { style: {} };
   const document = Object.assign(new Listeners(), { hidden: false });
   const motion = Object.assign(new Listeners(), { matches: reducedMotion });
   const device = Object.assign(new Listeners(), { matches: handheld });
@@ -67,14 +68,15 @@ function environment(t, { reducedMotion = false, handheld = true, contextAvailab
   t.mock.method(React, "useImperativeHandle", (ref, create, dependencies) => effect(() => { ref.current = create(); return () => { ref.current = null; }; }, dependencies, pendingLayout));
   const render = (changes = {}) => {
     props = { ...props, ...changes }; hookIndex = 0; pendingLayout = []; pendingEffects = []; renders++;
-    const node = CatanSeaBackground({ ...props, ref: handle }); node.props.ref.current = canvas;
+    const [image, surface] = CatanSeaBackground({ ...props, ref: handle }).props.children;
+    image.props.ref.current = still; surface.props.ref.current = canvas;
     pendingLayout.forEach((callback) => callback()); pendingEffects.forEach((callback) => callback());
   };
   const dispose = () => { if (disposed) return; disposed = true; for (const hook of [...hooks].reverse()) hook?.cleanup?.(); };
   t.after(() => { dispose(); for (const [name, descriptor] of Object.entries(originals)) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else delete globalThis[name]; } });
   render();
   return {
-    canvas, viewport, gl, draws, shaderSources, deleted, frames, images, document, motion, device, handle, render, dispose, get renders() { return renders; },
+    canvas, still, viewport, gl, draws, shaderSources, deleted, frames, images, document, motion, device, handle, render, dispose, get renders() { return renders; },
     load() { const image = images.at(-1); assert.ok(image); image.complete = true; image.naturalWidth = image.naturalHeight = 1536; image.onload?.(); },
     frameAt(now) { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach((callback) => callback(now)); },
     loseContext() { contextLost = true; let prevented = false; canvas.emit("webglcontextlost", { preventDefault() { prevented = true; } }); assert.equal(prevented, true); },
@@ -88,6 +90,10 @@ test("high-density phone and fullscreen sea buffers stay within the decorative p
     { width: 1920, height: 1080 }, { width: 3840, height: 2160 }, { width: 100000, height: 100000 },
   ]) for (const density of [1, 2, 3, 4]) {
     const budget = seaRenderBudget(viewport, density, handheld);
+    const pad = seaPanPadding(budget, handheld);
+    assert.ok(Number.isInteger(pad) && pad >= 0);
+    assert.ok((budget.width + 2 * pad) * (budget.height + 2 * pad) <= (handheld ? 450000 : 1000000));
+    assert.ok(Math.max(budget.width, budget.height) + 2 * pad <= 4096);
     assert.ok(budget.width * budget.height <= (handheld ? 450000 : 1000000));
     assert.ok(budget.width <= viewport.width * (handheld ? 1 : 1.5));
     assert.ok(budget.height <= viewport.height * (handheld ? 1 : 1.5));
@@ -170,7 +176,58 @@ test("initially disabled water avoids WebGL setup and loading an unused texture"
   assert.equal(env.images.length, 1); assert.equal(env.frames.size, 1); assert.equal(env.canvas.style.opacity, "1");
 });
 
-test("panning keeps the sea visible and paints imperative camera changes at the frozen wave phase", (t) => {
+test("panning reuses the frozen sea buffer and redraws only when its margin is exhausted", (t) => {
+  const env = environment(t); env.load(); env.frameAt(0); env.frameAt(500);
+  const idle = env.draws.at(-1);
+  env.render({ interacting: true });
+  const count = env.draws.length;
+  assert.ok(env.canvas.width > idle.pixels[0] && env.canvas.height > idle.pixels[1]);
+  assert.ok(env.canvas.width * env.canvas.height <= 450000);
+  for (let i = 1; i <= 90; i++) env.handle.current.setCameraLayout({ size: 940, x: 8 + i / 5, y: -5 + i / 10 });
+  env.render();
+  assert.equal(env.frames.size, 0);
+  assert.equal(env.draws.length, count);
+  assert.equal(env.canvas.style.transform, "translate3d(18px,9px,0)");
+  env.handle.current.setCameraLayout({ size: 940, x: 65, y: 4 });
+  assert.equal(env.draws.length, count + 1);
+  assert.equal(env.draws.at(-1).time, idle.time);
+  assert.equal(env.canvas.style.transform, "");
+  env.render({ interacting: false, x: 65, y: 4 });
+  assert.deepEqual(env.draws.at(-1).pixels, idle.pixels);
+  assert.deepEqual(env.draws.at(-1).sea, [940, 65, 4]);
+  assert.equal(env.canvas.style.width, "");
+  assert.equal(env.frames.size, 1);
+});
+
+test("releasing a pan before the water texture loads leaves the fallback in place", (t) => {
+  const env = environment(t);
+  env.render({ interacting: true });
+  env.handle.current.setCameraLayout({ size: 940, x: 17, y: 6 });
+  env.render({ interacting: false, x: 17, y: 6 });
+  assert.equal(env.still.style.display, "");
+  assert.equal(env.viewport.style.values.get("--catan-sea-x"), "17px");
+  assert.equal(env.viewport.style.values.get("--catan-sea-y"), "6px");
+  assert.equal(env.frames.size, 0);
+  env.load();
+  assert.deepEqual(env.draws.at(-1).sea, [940, 17, 6]);
+  assert.equal(env.frames.size, 1);
+});
+
+test("ice uses a moving background layer only during navigation, with no WebGL work", (t) => {
+  const env = environment(t, { waterEnabled: false });
+  env.render({ interacting: true });
+  env.handle.current.setCameraLayout({ size: 940, x: 17, y: 6 });
+  assert.equal(env.still.style.display, "block");
+  assert.equal(env.still.style.transform, "translate3d(17px,6px,0)");
+  assert.equal(env.viewport.style.values.get("--catan-sea-x"), "8px");
+  env.render({ interacting: false, x: 17, y: 6 });
+  assert.equal(env.still.style.display, "");
+  assert.equal(env.viewport.style.values.get("--catan-sea-x"), "17px");
+  assert.equal(env.frames.size, 0);
+  assert.equal(env.draws.length, 0);
+});
+
+test("zooming keeps the sea visible and paints imperative camera changes at the frozen wave phase", (t) => {
   const env = environment(t); env.load(); env.frameAt(0); env.frameAt(500);
   const phase = env.draws.at(-1).time;
   env.render({ interacting: true });

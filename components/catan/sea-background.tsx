@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
-import { seaRenderBudget } from "@/lib/catan-render-budget";
+import { seaPanPadding, seaRenderBudget } from "@/lib/catan-render-budget";
 
 type SeaCameraLayout = { size: number; x: number; y: number };
 type SeaLayout = SeaCameraLayout & { width: number; height: number; active: boolean; interacting?: boolean; ambientEnabled?: boolean; waterEnabled?: boolean };
@@ -45,6 +45,7 @@ void main() {
 /** One bounded texture draw; camera gestures freeze the decorative wave phase. */
 export function CatanSeaBackground({ ref, ...props }: SeaLayout & { ref?: Ref<CatanSeaHandle> }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stillRef = useRef<HTMLDivElement>(null);
   const layout = useRef(props);
   const syncRef = useRef<(() => void) | null>(null);
   const cameraPaintRef = useRef<(() => void) | null>(null);
@@ -53,10 +54,16 @@ export function CatanSeaBackground({ ref, ...props }: SeaLayout & { ref?: Ref<Ca
     layout.current = { ...layout.current, ...camera };
     cameraPaintRef.current?.();
   } }), []);
-  useLayoutEffect(() => { layout.current = props; syncRef.current?.(); }, [props]);
+  // An unrelated game update must not reset an in-progress pan or redraw the water.
+  const { width, height, size, x, y, active, interacting, ambientEnabled, waterEnabled } = props;
+  useLayoutEffect(() => {
+    layout.current = { width, height, size, x, y, active, interacting, ambientEnabled, waterEnabled };
+    syncRef.current?.();
+  }, [width, height, size, x, y, active, interacting, ambientEnabled, waterEnabled]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
+    const still = stillRef.current;
     if (!canvas) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const handheld = window.matchMedia("(pointer: coarse), (max-width: 639px)");
@@ -68,6 +75,7 @@ export function CatanSeaBackground({ ref, ...props }: SeaLayout & { ref?: Ref<Ca
     let uniforms: Record<string, WebGLUniformLocation | null> = {};
     let image: HTMLImageElement | null = null;
     let ready = false; let failed = false; let disposed = false;
+    let cached: (SeaCameraLayout & { padX: number; padY: number }) | null = null;
     let frame: number | null = null; let previousTime: number | null = null; let lastPaint: number | null = null; let time = 0;
 
     function pause() {
@@ -76,9 +84,17 @@ export function CatanSeaBackground({ ref, ...props }: SeaLayout & { ref?: Ref<Ca
     }
     function stop() {
       pause();
+      resetPan();
       canvas!.style.opacity = "0";
       canvas!.parentElement?.setAttribute("data-catan-sea-ready", "false");
       fallback();
+    }
+    function resetPan() {
+      if (still) still.style.display = "";
+      if (!cached) return;
+      const style = canvas!.style;
+      style.left = style.top = style.width = style.height = style.transform = "";
+      cached = null;
     }
     function fallback() {
       const viewport = canvas!.parentElement;
@@ -150,15 +166,26 @@ export function CatanSeaBackground({ ref, ...props }: SeaLayout & { ref?: Ref<Ca
     }
     function draw() {
       if (!canRender() || !ready || !gl) return;
-      const { width, height, size, x, y } = layout.current;
-      const { width: pixelWidth, height: pixelHeight } = seaRenderBudget(layout.current, window.devicePixelRatio || 1, handheld.matches);
+      const { width, height, size, x, y, interacting } = layout.current;
+      const budget = seaRenderBudget(layout.current, window.devicePixelRatio || 1, handheld.matches);
+      const pad = interacting ? seaPanPadding(budget, handheld.matches) : 0;
+      const pixelWidth = budget.width + 2 * pad, pixelHeight = budget.height + 2 * pad;
+      const padX = pad * width / budget.width, padY = pad * height / budget.height;
+      if (pad) {
+        cached = { size, x, y, padX, padY };
+        const style = canvas!.style;
+        style.width = `${width + 2 * padX}px`; style.height = `${height + 2 * padY}px`;
+        style.left = `${-padX}px`; style.top = `${-padY}px`; style.transform = "";
+      }
       if (canvas!.width !== pixelWidth || canvas!.height !== pixelHeight) { canvas!.width = pixelWidth; canvas!.height = pixelHeight; }
       gl.viewport(0, 0, pixelWidth, pixelHeight);
-      gl.uniform2f(uniforms.u_viewport, width, height); gl.uniform3f(uniforms.u_sea, size, x, y);
+      gl.uniform2f(uniforms.u_viewport, width + 2 * padX, height + 2 * padY); gl.uniform3f(uniforms.u_sea, size, x, y);
       gl.uniform1f(uniforms.u_ambient, layout.current.ambientEnabled === false ? 0 : 1);
       gl.uniform1f(uniforms.u_time, time); gl.drawArrays(gl.TRIANGLES, 0, 3);
-      if (canvas!.style.opacity !== "1") canvas!.style.opacity = "1";
-      canvas!.parentElement?.setAttribute("data-catan-sea-ready", "true");
+      if (canvas!.style.opacity !== "1") {
+        canvas!.style.opacity = "1";
+        canvas!.parentElement?.setAttribute("data-catan-sea-ready", "true");
+      }
     }
     function tick(now: number) {
       frame = null;
@@ -173,14 +200,34 @@ export function CatanSeaBackground({ ref, ...props }: SeaLayout & { ref?: Ref<Ca
     function canAnimate() { return canRender() && !layout.current.interacting; }
     function sync() {
       if (!canRender()) { stop(); return; }
+      resetPan();
       if (!gl) initialize();
+      if (!ready) { fallback(); return; }
       if (layout.current.interacting) pause();
       draw();
-      if (ready && frame === null && canAnimate()) frame = requestAnimationFrame(tick);
+      if (frame === null && canAnimate()) frame = requestAnimationFrame(tick);
     }
     function paintCamera() {
-      if (!canRender() || !ready) { fallback(); return; }
-      // Called inside the camera's rAF: no React update or second animation loop.
+      const { size, x, y, interacting, active } = layout.current;
+      if (!canRender() || !ready) {
+        // Ice and the non-WebGL fallback use the same bitmap as their parent.
+        // Moving it separately avoids repainting the entire background on pan.
+        if (still && interacting && active && !motion.matches && !document.hidden) {
+          still.style.display = "block";
+          still.style.backgroundSize = `${size}px`;
+          still.style.transform = `translate3d(${x}px,${y}px,0)`;
+        } else fallback();
+        return;
+      }
+      // The waves are frozen. Reuse the canvas until the camera crosses the
+      // spare border, then paint a new patch without starting another loop.
+      if (cached && cached.size === size) {
+        const dx = x - cached.x, dy = y - cached.y;
+        if (Math.abs(dx) <= cached.padX && Math.abs(dy) <= cached.padY) {
+          canvas!.style.transform = `translate3d(${dx}px,${dy}px,0)`;
+          return;
+        }
+      }
       draw();
     }
     const lost = (event: Event) => { event.preventDefault(); failed = true; stop(); release(); };
@@ -196,5 +243,8 @@ export function CatanSeaBackground({ ref, ...props }: SeaLayout & { ref?: Ref<Ca
     };
   }, []);
 
-  return <canvas ref={canvasRef} className="catan-sea-surface" data-catan-water-enabled={props.waterEnabled !== false} aria-hidden="true" />;
+  return <>
+    <div ref={stillRef} className="catan-sea-still" aria-hidden="true" />
+    <canvas ref={canvasRef} className="catan-sea-surface" data-catan-water-enabled={props.waterEnabled !== false} aria-hidden="true" />
+  </>;
 }
