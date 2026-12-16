@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { CatanView } from "@/lib/catan";
 import type { BoardCameraFrame, islandProjection } from "@/lib/catan-camera";
 import {
-  AMBIENT_WALK_REST, AmbientSchedule, ambientPathPoint, ambientRandom, ambientSceneValid, ambientSheep, createAmbientScene,
+  AMBIENT_WALK_REST, AmbientSchedule, ambientPathPoint, ambientRandom, ambientSceneValid, createAmbientScene,
   isAmbientIceActor, isAmbientSeaActor, isAmbientWildlifeKind, pointInAmbientBounds, type AmbientBounds, type AmbientKind, type AmbientScene,
 } from "@/lib/catan-ambient";
 import { animal, flock, flyer } from "./ambient-fauna";
@@ -108,13 +108,7 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
   const group = new THREE.Group();
   group.name = "living-island";
   const { board } = game;
-  const sheep = ambientSheep(board).map(member => {
-    const hex = board.hexes[member.hexId];
-    const point = { x: hex.x + 25 * Math.sign(member.point.x - hex.x), y: hex.y + 18 * Math.sign(member.point.y - hex.y) };
-    return { ...member, point };
-  });
-  const herd = flock(group, sheep, detailed, winter);
-  herd.setBlocked(game.robberHex);
+  const herd = flock(group, game, detailed, winter, previewKind === "sheep");
   terrainWeather?.reset();
   if (!enabled) return {
     group, update: () => {}, setWater: () => {}, dispose: () => {},
@@ -131,6 +125,8 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
   const scheduler = new AmbientSchedule(random);
   const sky = weather(group, game, bounds, detailed, previewAtmosphere, terrainWeather, winter);
   const create = (kind: AmbientKind, area: AmbientBounds) => {
+    // The permanent 3D flock moves independently of the transient wildlife queue.
+    if (kind === "sheep") return null;
     // The 3D desert has a ridge at the back. Its dust rises 65 units
     // farther forward than the path used by the painted tile.
     const region = kind === "desert_dust" ? { ...area, y: area.y - 65 } : area;
@@ -151,22 +147,6 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
     const root = new THREE.Group();
     root.name = scene.wildlifeSpecies ?? scene.kind;
     group.add(root);
-    if (scene.kind === "sheep" && scene.path) {
-      const index = sheep.findIndex(s => s.hexId === scene.hexId && s.sheepIndex === scene.sheepIndex);
-      // Move from the same grazing position used by the static flock.
-      const origin = sheep[index].point;
-      const start = scene.path[0];
-      const path = scene.path.map(point => ({ x: point.x + origin.x - start.x, y: point.y + origin.y - start.y }));
-      const rest = herd.restYaw(index);
-      const outward = Math.atan2(path[0].y - path[1].y, path[1].x - path[0].x);
-      const walk = (t: number, p: number) => {
-        const point = ambientPathPoint(path, p, "polyline");
-        const stride = Math.min(1, p * 8, (1 - p) * 8);
-        const yaw = outward + Math.PI * THREE.MathUtils.smoothstep(p, .44, .56);
-        herd.put(index, point.x, point.y, yaw + turn(yaw, rest) * (1 - stride), t, stride);
-      };
-      return { root, scene, pose: walk, reset: () => herd.rest(index) };
-    }
     const pose = scene.kind === "smoke" || scene.kind === "wind" || scene.kind === "desert_dust"
       ? fieldEffect(root, scene, game, winter, detailed, terrainWeather)
       : movingModel(root, scene, detailed, winter, state.mobile, waterEnabled);
@@ -208,11 +188,11 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
         if (!actors.has(scene.id)) actors.set(scene.id, spawn(scene));
       }
       for (const [id, actor] of actors) if (!scenes.some(scene => scene.id === id)) {
-        actor.reset?.();
         removeScene(actor.root);
         actors.delete(id);
       }
     }
+    herd.update(seconds, blocked, viewport?.());
     sky(ms, state.mobile, blocked, waterEnabled);
     terrainWeather?.clearWind();
     for (const { scene, pose } of actors.values()) {

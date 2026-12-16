@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import type { WildlifeSpecies } from "@/lib/catan-ambient";
+import type { Hex } from "@/lib/catan";
+import { ambientRandom, pointInAmbientBounds, type AmbientBounds, type AmbientGame, type WildlifeSpecies } from "@/lib/catan-ambient";
 import { Miniature, sides } from "./ambient-model";
 
 const ink = 0x181632;
@@ -169,13 +170,18 @@ export function animal(model: Miniature, species: WildlifeSpecies | "sheep", win
       body.position.y = hip + (crawl ? .04 : .12) * Math.abs(swing);
       if (crawl) body.rotation.y = .18 * swing;
     }
-    head.rotation.y = .22 * Math.sin(2.6 * t) * stride;
     if (wool) {
-      const graze = 1 - stride * (.65 + .35 * Math.cos(2 * Math.PI * t / 1.6));
-      head.rotation.z = -.1 - .84 * graze;
-      head.position.y = neckTop - .58 * graze;
+      // Take small bites between longer looks around, even with planted feet.
+      const look = THREE.MathUtils.smoothstep(-Math.cos(1.25 * t + .42 * Math.sin(.73 * t)), .06, .82);
+      const graze = (1 - look) * (1 - .87 * stride) * (.95 + .05 * Math.cos(8 * t));
+      head.rotation.y = Math.sin(1.82 * t) * (.09 + .32 * look) * (1 - .72 * stride);
+      head.rotation.z = .08 - 1.02 * graze - .07 * stride * Math.cos(phase * 2);
+      head.position.y = neckTop + .6 - 1.18 * graze;
       head.position.x = length * .94 + .38 * graze;
-    } else if (bird) {
+      return;
+    }
+    head.rotation.y = .22 * Math.sin(2.6 * t);
+    if (bird) {
       head.position.x = length * .85 + .34 * Math.sin(phase * 2);
       head.rotation.z = -.1 + .21 * Math.cos(phase * 2);
     } else if (crawl) {
@@ -187,14 +193,71 @@ export function animal(model: Miniature, species: WildlifeSpecies | "sheep", win
   });
 }
 
-// Flock members share one articulated sheep. Only the grazing member needs
-// its joint matrices changed during a frame.
-export function flock(group: THREE.Group, sheep: { hexId: number; sheepIndex: number; point: { x: number; y: number } }[], detailed: boolean, winter: boolean) {
+const sheepPerField = 4;
+
+// Each field has its own clock so walks never compete with birds or boats.
+function pasture(gameId: string, hex: Hex, field: number, preview: boolean) {
+  const random = ambientRandom(gameId + ":pasture:" + hex.id);
+  const members = Array.from({ length: sheepPerField }, (_, i) => {
+    const index = field * sheepPerField + i;
+    const side = i % 2 === hex.id % 2 ? -1 : 1;
+    const row = i < 2 ? -1 : 1;
+    const size = (index + hex.id) % sheepPerField === 0 ? 1.44 : 1.7;
+    const yaw = (side > 0 ? Math.PI + .54 : -.54) + .42 * Math.cos(index * 1.61);
+    // Two grass patches in this sheep's quarter, clear of the number and fence.
+    const dx = side * (1.5 + 2 * random()), dz = -row * (7 + 2 * random());
+    const rate = .84 + .32 * random();
+    const phase = ((i + field) % sheepPerField + random()) * 1.25;
+    return { index, size, yaw, dx, dz, rate, phase, onInnerPatch: false,
+      x: hex.x + side * 25, z: hex.y + row * 18 };
+  });
+  let time = 0, walkAt = preview ? 0 : .3 + random() * 2.4;
+  let walker = Math.floor(random() * members.length), duration = 0;
+  function advance(dt: number, busy: boolean) {
+    time += dt;
+    const sheep = members[walker];
+    if (duration && time >= walkAt + duration) {
+      sheep.onInnerPatch = !sheep.onInnerPatch;
+      walker = (walker + 1) % members.length;
+      walkAt = time + .6 + random() * 1.8;
+      duration = 0;
+    } else if (!duration && time >= walkAt && !busy) {
+      walkAt = time;
+      // Allow time to turn at each end. Smaller sheep take shorter steps.
+      duration = (1.1 + Math.hypot(sheep.dx, sheep.dz) / (3.3 * sheep.size)) / sheep.rate;
+    }
+  }
+  function pose(model: Miniature, sheep: typeof members[number]) {
+    const { x, z, dx, dz, yaw, onInnerPatch, size } = sheep;
+    let travel = 0, stride = 0, heading = yaw;
+    if (duration && members[walker] === sheep) {
+      const p = (time - walkAt) / duration;
+      const facing = Math.atan2(onInnerPatch ? dz : -dz, onInnerPatch ? -dx : dx);
+      const edge = Math.min(p, 1 - p);
+      heading += Math.atan2(Math.sin(facing - yaw), Math.cos(facing - yaw)) * THREE.MathUtils.smoothstep(edge, 0, .28);
+      travel = THREE.MathUtils.smoothstep(p, .12, .88);
+      stride = THREE.MathUtils.smoothstep(edge, 0, .32);
+    }
+    const offset = onInnerPatch ? 1 - travel : travel;
+    model.root.position.set(x + dx * offset, 0, z + dz * offset);
+    model.root.scale.setScalar(size);
+    model.root.rotation.y = heading;
+    model.pose(time * sheep.rate + sheep.phase, stride);
+  }
+  return { hex, members, advance, pose };
+}
+
+// One articulated model and one set of instance buffers for the entire island.
+export function flock(group: THREE.Group, game: AmbientGame, detailed: boolean, winter: boolean, preview: boolean) {
+  const pastures = game.board.hexes.filter(hex => hex.resource === "wool")
+    .map((hex, field) => pasture(game.id, hex, field, preview));
+  const count = pastures.length * sheepPerField;
   const model = new Miniature(detailed);
   animal(model, "sheep", winter);
   model.finish();
   const meshes = model.parts.map((part) => {
-    const mesh = new THREE.InstancedMesh(part.geometry, part.material, sheep.length);
+    const mesh = new THREE.InstancedMesh(part.geometry, part.material, count);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.name = "sheep";
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.frustumCulled = false;
@@ -205,30 +268,32 @@ export function flock(group: THREE.Group, sheep: { hexId: number; sheepIndex: nu
   const contact = new THREE.InstancedMesh(
     new THREE.CircleGeometry(1, 12).rotateX(-Math.PI / 2).scale(4.72, 1, 2.88).translate(0, .06, 0),
     new THREE.MeshBasicMaterial({ color: winter ? 0x385987 : 0x28320d, transparent: true, opacity: .38, depthWrite: false }),
-    sheep.length,
+    count,
   );
   contact.name = "sheep";
+  contact.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   contact.frustumCulled = false;
   group.add(contact);
-  const put = (index: number, x: number, z: number, yaw: number, t: number, stride = 0) => {
-    model.root.position.set(x, 0, z);
-    model.root.scale.setScalar((index + sheep[index].hexId) % 4 === 0 ? 1.44 : 1.7);
-    model.root.rotation.y = yaw;
-    model.pose(t, stride);
-    model.root.updateMatrixWorld();
-    contact.setMatrixAt(index, model.root.matrixWorld);
+  let last = 0;
+  function update(seconds: number, busy: boolean, view?: AmbientBounds) {
+    const dt = seconds - last;
+    last = seconds;
+    for (const field of pastures) {
+      const { hex, members } = field;
+      // Freeze local time off-screen and under the robber, including a walk in progress.
+      if (hex.id === blocked || (view && !pointInAmbientBounds(hex, view, -54))) continue;
+      field.advance(dt, busy);
+      for (const sheep of members) {
+        const { index } = sheep;
+        field.pose(model, sheep);
+        model.root.updateMatrixWorld();
+        contact.setMatrixAt(index, model.root.matrixWorld);
+        for (let i = 0; i < meshes.length; i++) meshes[i].setMatrixAt(index, model.parts[i].matrixWorld);
+      }
+    }
     contact.instanceMatrix.needsUpdate = true;
-    meshes.forEach((mesh, i) => {
-      mesh.setMatrixAt(index, model.parts[i].matrixWorld);
-      mesh.instanceMatrix.needsUpdate = true;
-    });
-  };
-  const restYaw = (id: number) => (id % 2 !== sheep[id].hexId % 2 ? Math.PI + .54 : -.54) + .42 * Math.cos(id * 1.61);
-  const rest = (index: number) => {
-    const { point } = sheep[index];
-    put(index, point.x, point.y, restYaw(index), 0);
-  };
-  sheep.forEach((_, index) => rest(index));
+    for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;
+  }
   const shadow = new THREE.Color(0xd0d5df);
   const lit = new THREE.Color(0xffffff);
   let blocked: number | undefined;
@@ -236,11 +301,15 @@ export function flock(group: THREE.Group, sheep: { hexId: number; sheepIndex: nu
     if (blocked === hexId) return;
     blocked = hexId;
     for (const mesh of meshes) {
-      sheep.forEach((member, index) => mesh.setColorAt(index, member.hexId === hexId ? shadow : lit));
+      for (const { hex, members } of pastures) {
+        for (const member of members) mesh.setColorAt(member.index, hex.id === hexId ? shadow : lit);
+      }
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
   };
-  return { put, rest, restYaw, setBlocked };
+  update(0, true);
+  setBlocked(game.robberHex);
+  return { update, setBlocked };
 }
 
 export function flyer(model: Miniature, kind: "gull" | "forest_bird" | "butterfly", mobile: boolean, winter = false) {

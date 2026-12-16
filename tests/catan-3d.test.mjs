@@ -271,6 +271,72 @@ function livingBoard() {
   return { id: "atmosphere-preview", board, players: [player], robberHex: board.hexes.find(h => h.resource === "ore").id };
 }
 
+test("Each visible 3D pasture has independent grazing heads and frequent short walks", () => {
+  const game = livingBoard();
+  const wool = game.board.hexes.filter(hex => hex.resource === "wool");
+  for (const winter of [false, true]) for (const detailed of [false, true]) {
+    const life = makeAmbient(game, winter, detailed, true);
+    const [body, head] = life.group.children.filter(child => child.name === "sheep");
+    const positions = body.instanceMatrix.array, heads = head.instanceMatrix.array;
+    const initial = positions.slice(), previous = positions.slice(), level = heads.slice();
+    const grazers = new Set(), walkers = new Set();
+    let simultaneous = false;
+    for (let frame = 0; frame <= 300; frame++) {
+      // Suppress new walks for six seconds to isolate the grazing motion.
+      life.update(frame / 10, frame < 60);
+      const active = new Set();
+      for (let i = 0; i < body.count; i++) {
+        const k = i * 16;
+        const x = positions[k + 12], z = positions[k + 14];
+        const hex = wool[Math.floor(i / 4)];
+        assert.ok(Math.abs(x - hex.x) >= 24 && Math.abs(x - hex.x) < 30);
+        assert.ok(Math.abs(z - hex.y) >= 8 && Math.abs(z - hex.y) <= 19);
+        if (z !== previous[k + 14]) {
+          assert.ok(!active.has(hex.id), "Only one sheep crosses a pasture at a time");
+          assert.ok(Math.abs(z - previous[k + 14]) < 1, "No jump between grazing spots");
+          active.add(hex.id);
+        }
+        if (frame < 60) {
+          assert.equal(x, initial[k + 12]);
+          assert.equal(z, initial[k + 14]);
+          if (Math.abs(heads[k + 13] - level[k + 13]) > .8) grazers.add(i);
+        }
+        if (Math.abs(z - initial[k + 14]) > 6) walkers.add(i);
+      }
+      simultaneous ||= active.size > 1;
+      previous.set(positions);
+    }
+    assert.ok(simultaneous, "Walks on different pastures can overlap");
+    assert.equal(grazers.size, body.count, "All sheep lift and lower their heads with stationary feet");
+    assert.equal(walkers.size, body.count, "Every sheep changes patches within one short round");
+    life.dispose();
+  }
+});
+
+test("Sheep pause on blocked or hidden pastures and stay still with island life off", () => {
+  const game = livingBoard();
+  const wool = game.board.hexes.find(hex => hex.resource === "wool");
+  const hidden = () => ({ x: 900, y: 900, width: 100, height: 100 });
+  for (const enabled of [false, true]) {
+    const life = makeAmbient(game, false, false, enabled, "sheep");
+    const poses = () => life.group.children.filter(child => child.name === "sheep")
+      .map(mesh => mesh.instanceMatrix.array.slice(0, 4 * 16));
+    life.update(0);
+    life.update(1);
+    const still = poses();
+    life.setGame({ ...game, robberHex: wool.id });
+    life.update(4);
+    assert.deepEqual(poses(), still);
+    life.setGame(game);
+    life.update(10, false, hidden);
+    assert.deepEqual(poses(), still);
+    life.update(10.5);
+    if (enabled) assert.notDeepEqual(poses(), still);
+    else assert.deepEqual(poses(), still);
+    life.dispose();
+  }
+});
+
 test("The automatic 3D schedule brings the whole living island to both detail levels in season", () => {
   const game = livingBoard();
   const view = visibleIsland({ camera: { x: 0, y: 0 }, width: 992, height: 552 },
@@ -288,16 +354,13 @@ test("The automatic 3D schedule brings the whole living island to both detail le
     // Advance the actual queue, including the alternating rare encounters.
     for (let t = 0; t <= 600; t += .5) {
       life.update(t, false, view);
+      if (flock.instanceMatrix.array.some((value, i) => i % 16 === 14 && value !== still[i])) moving.add("sheep");
       const active = life.group.children.filter(child => child.isGroup);
       assert.ok(active.filter(actor => actor.name !== "wind").length <= 3);
       for (const actor of active) {
         const name = actor.name;
         if (moving.has(name)) continue;
         seen.add(name);
-        if (name === "sheep") {
-          if (flock.instanceMatrix.array.some((value, i) => value !== still[i])) moving.add(name);
-          continue;
-        }
         actor.updateMatrixWorld();
         const mesh = actor.getObjectByProperty("isMesh", true);
         assert.ok(mesh?.geometry.attributes.position.count, name);
