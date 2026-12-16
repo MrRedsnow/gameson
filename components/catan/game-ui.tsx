@@ -179,6 +179,19 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const fullscreen = useIslandFullscreen(collapseMenu);
   const { expanded } = fullscreen;
   const selectTab = useCallback((next: CatanTab) => setChoice({ task: navigation.task, tab: next }), [navigation.task]);
+  function tapHandField(target: EventTarget) {
+    if (!handInteractive) return;
+    const field = target instanceof Element ? target.closest<HTMLElement>("[data-catan-resource], [data-catan-status-player-hand]") : null;
+    if (!field) { cheatStep.current = 0; return; }
+    // Both the hand total and the small card counter beside the active name mean Karten.
+    const tile = field.dataset.catanResource ?? "cards";
+    field.animate?.([{ filter: "brightness(1.55)" }, { filter: "brightness(1)" }], { duration: 180, easing: "ease-out" });
+    cheatStep.current = tile === CHEAT_SEQUENCE[cheatStep.current] ? cheatStep.current + 1 : tile === CHEAT_SEQUENCE[0] ? 1 : 0;
+    if (cheatStep.current === CHEAT_SEQUENCE.length) {
+      cheatStep.current = 0;
+      selectTab("cheat");
+    }
+  }
   const activeMenu = navigation.tab === "insel" ? null : navigation.tab;
   if (scoreboardOpen && (activeMenu || voting)) setScoreboardOpen(false);
   const selectMenu = useCallback((next: FullscreenMenu | null) => selectTab(next ?? "insel"), [selectTab]);
@@ -325,16 +338,12 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   }, [scoreboardOpen, expanded, activeMenu, closeMenu, fullscreen, sounds]);
-  return <div ref={playRef} role="region" aria-label="Catan-Spiel" data-catan-spectator={!me || undefined} data-catan-sequence={game.sequence} data-catan-theme={winterEnabled ? "winter" : undefined} className={`catan-play${voting ? " is-map-vote" : ""}${expanded ? " is-board-expanded" : ""}${activeMenu ? " is-menu-open" : ""}`} onClickCapture={(event) => {
+  return <div ref={playRef} role="region" aria-label="Catan-Spiel" data-catan-spectator={!me || undefined} data-catan-sequence={game.sequence} data-catan-theme={winterEnabled ? "winter" : undefined} className={`catan-play${voting ? " is-map-vote" : ""}${expanded ? " is-board-expanded" : ""}${activeMenu ? " is-menu-open" : ""}`} onPointerUpCapture={(event) => {
+    if (event.button === 0) tapHandField(event.target);
+  }} onClickCapture={(event) => {
+    // Touch browsers can suppress click after pointerup. Only count keyboard and legacy clicks here.
+    if (event.detail === 0 || !window.PointerEvent) tapHandField(event.target);
     const control = event.target instanceof Element ? event.target.closest("button, [role='button']") : null;
-    if (handInteractive) {
-      const tile = control?.getAttribute("data-catan-resource");
-      cheatStep.current = tile === CHEAT_SEQUENCE[cheatStep.current] ? cheatStep.current + 1 : tile === CHEAT_SEQUENCE[0] ? 1 : 0;
-      if (cheatStep.current === CHEAT_SEQUENCE.length) {
-        cheatStep.current = 0;
-        selectTab("cheat");
-      }
-    }
     if (control?.getAttribute("data-catan-sound") === "cancel" && !control.hasAttribute("disabled") && control.getAttribute("aria-disabled") !== "true") sounds.cue("ui_cancel");
   }}>
     <div className={`catan-status-bar${own ? " is-yours" : ""}`}>

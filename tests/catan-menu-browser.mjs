@@ -208,7 +208,7 @@ async function assertFullscreenChrome(page, width, height) {
   await expect(roll).toHaveText("");
 }
 async function assertCheatMenu() {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
   page.on("pageerror", (error) => errors.push(error.message));
   await loadPreview(page);
   const hand = page.locator(".catan-hand-strip");
@@ -232,6 +232,19 @@ async function assertCheatMenu() {
   await expect(panel).toHaveCount(0);
   await expect(hand.locator("button").first()).toBeFocused();
   await expect(hint).toHaveText(original);
+
+  // The card count beside the name uses the same symbol as the sixth tile.
+  // Simulate mobile browsers that skip the compatibility click after a tap.
+  const icons = hand.locator("button > svg");
+  for (let i = 0; i < 5; i++) await icons.nth(i).tap();
+  await page.evaluate(() => window.addEventListener("click", event => event.stopPropagation(), { capture: true, once: true }));
+  await page.locator("[data-catan-status-player-hand] svg").tap();
+  for (let i = 4; i >= 0; i--) await hand.locator("button > b").nth(i).tap();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Escape");
+  for (const name of sequence) await hand.locator("button").filter({ hasText: name }).press("Enter");
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Escape");
 
   await page.locator(".catan-fullscreen-toggle").tap();
   await tap(sequence);

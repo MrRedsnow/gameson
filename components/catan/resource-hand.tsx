@@ -192,7 +192,10 @@ export function CatanResourceHand({ game, animationBaseline = 0, interactive = f
   }, [game, animationBaseline]);
   useLayoutEffect(() => () => { playback.current?.dispose(); lossPlayback.current?.dispose(); }, []);
 
-  return <div ref={hand} className={`catan-hand-bar ${discardCount > 0 ? "is-alert" : count > 7 ? "is-warn" : ""}`}>
+  return <div ref={hand} className={`catan-hand-bar ${discardCount > 0 ? "is-alert" : count > 7 ? "is-warn" : ""}`} onPointerDown={(event) => {
+    // A touch-generated mousedown after release would steal focus from the newly opened menu.
+    if (event.pointerType === "touch") event.preventDefault();
+  }}>
     <div className="catan-hand-strip" role="group" aria-label={`Deine Rohstoffe: ${RESOURCES.map((resource) => `${resources[resource]} ${RESOURCE_INFO[resource].label}`).join(", ")}`}>
       {RESOURCES.map((resource) => <button key={resource} type="button" disabled={!interactive} className="catan-hand-resource" data-catan-resource={resource}>
         <ResourceIcon resource={resource} /><b className="catan-hand-count">{resources[resource]}</b><small>{RESOURCE_INFO[resource].label}</small>
