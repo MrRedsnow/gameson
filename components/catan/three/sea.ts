@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Board } from "@/lib/catan";
 import { ambientRandom } from "@/lib/catan-ambient";
+import { MIN_BOARD_ZOOM } from "@/lib/catan-camera";
 import { harborLayouts } from "@/lib/catan-harbor";
 import { oceanFragment, oceanTexture, oceanVertex } from "./ocean";
 import { boatHeading } from "./pieces-harbors";
@@ -106,9 +107,25 @@ const common = `
   uniform sampler2D coast;
   uniform float span;
   uniform float time;
+  uniform float overview;
   varying vec3 point;
   varying vec3 swells;
   vec2 coastAt(vec2 p) { return texture2D(coast, p / span + 0.5).rg * vec2(128.0,1.7); }
+  float offshoreWeight(vec2 water) {
+    return overview * smoothstep(32., 120., water.x) * smoothstep(1., 1.7, water.y);
+  }
+  // Broken ridges of sand beyond the coastal shelf, in island coordinates.
+  float sandbanks(vec2 q, float roughness) {
+    vec2 bend = q + .09 * sin(q.yx * vec2(7., 9.) + q * 3.);
+    float ridge = length(bend * vec2(1., .89)) + roughness * .11;
+    float arc = 1. - smoothstep(.01, .15, abs(ridge - .64));
+    float gaps = sin(6.4 * q.x + 3.8 * q.y) - .68 * cos(8.7 * q.y - 4.1 * q.x);
+    return arc * smoothstep(-.63, .69, gaps + roughness);
+  }
+  float sunlight(vec2 q, vec2 wind) {
+    float lane = q.x - .45 * q.y + .22 + .13 * wind.x;
+    return exp(-16. * lane * lane) * smoothstep(-.14, .5, -q.y + .19 * wind.y);
+  }
 `;
 
 const vertexShader = common + `
@@ -182,6 +199,29 @@ const fragmentShader = common + `
         float wave = .54*a + .28*b + .18*cos(.16*p.y + .011*p.x + time*1.57);
         color += vec3(.32,.68,.85)*(1.-detail)*(.081*wave + .066*smoothstep(.68,.77,wave));
       }
+      if (overview > 0.) {
+        // The lightweight sea uses broad analytic waves and keeps its
+        // existing facets, without sampling a second texture.
+        vec2 q = p / span;
+        vec2 bed = sin(q * vec2(13., 21.) + 1.7 * sin(q.yx * 19.));
+        float bank = sandbanks(q, .42 * bed.x * bed.y) * smoothstep(-1.3, .48, bed.x + bed.y);
+        float phase = dot(p, vec2(.015, .04)) + 1.26 * time + 1.7 * sin(.019 * p.x + bed.y);
+        float roll = sin(phase);
+        float crossSea = sin(dot(p, vec2(-.021,.067)) - 1.35 * time + bed.x);
+        float sun = sunlight(q, .32 * bed);
+        // Continue the triangle highlights beyond the fine part of the mesh.
+        vec2 grid = vec2(p.x + .31 * p.y, p.y) / vec2(15., 9.) + .42 * bed + .24 * vec2(crossSea, roll);
+        vec2 tri = floor(grid) + step(1., dot(fract(grid), vec2(1.))) * .5;
+        tri = fract(tri * vec2(.113, .137));
+        float face = fract(dot(tri, tri.yx + 19.31) * (tri.x + tri.y)) - .5;
+        float wave = roll * .56 + crossSea * .44 + .34 * face + .14 * shimmer;
+        float crest = smoothstep(.95,1.12,wave);
+        vec3 shelf = mix(color, vec3(.04,.79,.78), .67 * bank);
+        shelf += vec3(.09,.19,.2) * (wave * .39 + bed.x * bed.y * .21 + face * .25 - .18);
+        shelf += vec3(.95,.97,.88) * sun * (.06 + .17 * smoothstep(.76,1.,wave));
+        shelf = mix(shelf, vec3(.69,.94,1.), crest * (.21 + .45 * sun + .28 * bank));
+        color = mix(color, shelf, offshoreWeight(coastData));
+      }
       if (d < 26.) {
         float curl = sin(.44*p.x + .26*p.y + time*.73) * sin(.31*p.y - .15*p.x);
         float edge = d + 1.8*curl + 1.6*shimmer - 1.3*sin(time);
@@ -213,10 +253,11 @@ export function makeSea(board: Board, winter: boolean, detailed: boolean) {
   const { map, span } = coastField(board, detailed);
   const waves = detailed && !winter ? oceanTexture() : null;
   const phase = { value: 0 };
+  const overview = { value: 0 };
   const material = new THREE.ShaderMaterial({
     lights: !!waves,
     uniforms: {
-      time: phase, coast: { value: map }, span: { value: span },
+      time: phase, coast: { value: map }, span: { value: span }, overview,
       ...(waves && { waves: { value: waves }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights) }),
     },
     defines: winter ? { ICE: 1, ...(detailed && { CHRISTMAS_ICE: 1 }) } : {},
@@ -234,5 +275,8 @@ export function makeSea(board: Board, winter: boolean, detailed: boolean) {
     // Let the opaque island fill depth before shading the surrounding sea.
     surface.renderOrder = 1;
   }
-  return { surface, phase };
+  function setZoom(zoom: number) {
+    overview.value = winter ? 0 : 1 - THREE.MathUtils.smoothstep(zoom, MIN_BOARD_ZOOM, 1.22);
+  }
+  return { surface, phase, setZoom };
 }

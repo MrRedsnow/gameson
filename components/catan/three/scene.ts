@@ -219,11 +219,12 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     const ratio = Math.min(devicePixelRatio || 1, detailed ? 2 : 1, Math.sqrt((detailed ? 3400000 : 950000)/(width*height)));
     const w = Math.max(1,Math.round(width*ratio)), h = Math.max(1,Math.round(height*ratio));
     // Board clocks and network polling can re-render the UI without changing the scene.
-    const view = [w,h,width,height,centerX,centerY,boardFrame.width,boardFrame.height,scale,fit,yaw,elevation,focus.x,focus.y].join("/");
+    const view = [w,h,width,height,centerX,centerY,boardFrame.width,boardFrame.height,scale,fit,yaw,elevation,focus.x,focus.y,focus.zoom].join("/");
     if (lastView === view && !dirty) return;
     lastView = view;
     viewport = visibleIsland(boardFrame, projection);
     if (canvas.width !== w || canvas.height !== h) renderer.setSize(w,h,false);
+    sea.setZoom(focus.zoom);
     const unit = scale * fit;
     camera.left = -centerX/unit;
     camera.right = (width-centerX)/unit;

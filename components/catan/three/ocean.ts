@@ -60,6 +60,11 @@ const waves = `
   vec3 chop(vec2 p) {
     return texture2D(waves, (crossWind * p + time * vec2(2.2, 6.8)) / 190.).rgb * 2. - 1.;
   }
+  // Long, cross-running waves still have readable faces at island scale.
+  vec3 groundswell(vec2 p) {
+    vec3 wave = texture2D(waves, (p * crossWind + time * vec2(3., 19.)) / 1460.).rgb * 2. - 1.;
+    return vec3(crossWind * wave.xy, wave.z);
+  }
 `;
 
 export const oceanVertex = waves + `
@@ -71,7 +76,10 @@ export const oceanVertex = waves + `
     float openSea = smoothstep(13., 98., water.x) * smoothstep(.98, 1.7, water.y);
     vec3 a = swell(p), b = chop(p);
     point = position;
-    point.y += mix(.74, 3.65, openSea) * (a.z + .42 * b.z);
+    // Shift energy to the long waves without lifting the sea over passing boats.
+    float height = a.z + .42 * b.z;
+    if (overview > 0.) height = mix(height, .66 * height + .84 * groundswell(p).z, offshoreWeight(water));
+    point.y += mix(.74, 3.65, openSea) * height;
     vec4 worldPosition = modelMatrix * vec4(point, 1.);
     vec3 transformedNormal = normalMatrix * vec3(0., 1., 0.);
     #include <shadowmap_vertex>
@@ -94,11 +102,14 @@ export const oceanFragment = waves + `
     // panning, zooming and stopping the animation never move the shoreline.
     vec3 a = swell(p), b = chop(p);
     vec3 wind = texture2D(waves, (p + time * vec2(-1., 4.)) / 2300.).xyz * 2. - 1.;
+    float offshore = offshoreWeight(water);
+    vec3 roll = overview > 0. ? groundswell(p) : vec3(0.);
     vec2 drift = 2.2 * a.xy + 1.3 * b.xy;
     vec4 c = texture2D(waves, (p + drift + time * vec2(1.3, 3.8)) / 74.);
     vec4 f = texture2D(waves, ((p + drift * .68) * crossWind + time * vec2(-.8, 2.2)) / 26.);
     vec2 ripples = (c.xy - .5) * .68 + crossWind * (f.xy - .5) * .44;
     vec2 slopes = a.xy * .41 + (b.xy * crossWind) * .29 + ripples + .17 * wind.xy;
+    slopes = mix(slopes, .66 * slopes + .32 * roll.xy, offshore);
     slopes *= (.53 + .41 * smoothstep(2., 86., d)) * (.66 + .34 * smoothstep(.8, 1.65, hull));
     vec3 normal = normalize(vec3(-slopes.x, 1., -slopes.y));
 
@@ -128,6 +139,32 @@ export const oceanFragment = waves + `
     // covers many wavelets per pixel, especially in the phone overview.
     float footprint = max(length(dFdx(p)), length(dFdy(p)));
     light *= (1. - .68 * smoothstep(1., 4., footprint)) * (.24 + .76 * smoothstep(-.55, .25, wind.z - .72 * p.y / span));
+    if (overview > 0.) {
+      // The coast map ends at 128 units. Farther out, sample the same
+      // seamless height field at fixed coordinates for submerged banks.
+      vec2 q = p / span;
+      vec3 bed = texture2D(waves, q * .137 + vec2(.23, .64)).rgb * 2. - 1.;
+      float shoal = texture2D(waves, crossWind * q * .62 + .036 * bed.xy).z * 2. - 1.;
+      float coral = texture2D(waves, q * 2.81 + .064 * bed.xy).z * 2. - 1.;
+      float bank = sandbanks(q, shoal + .24 * coral);
+      float relief = .67 * bed.z + .28 * shoal + .18 * coral + .09 * undulation + .54 * bank;
+      float shelf = smoothstep(.26, .65, relief);
+      vec3 deep = mix(vec3(.001,.023,.10), vec3(.001,.12,.25), smoothstep(-.48, .42, relief));
+      vec3 sandbar = mix(vec3(.002,.24,.31), vec3(.055,.54,.48), smoothstep(.4,.91,relief));
+      float shade = .9 + .55 * roll.z + .47 * roll.x - .4 * roll.y + .41 * wind.z;
+      vec3 bottom = mix(deep, sandbar, shelf) * max(.24, .52 * shade + .48 * sunlit);
+      bottom += vec3(.063,.22,.19) * shelf * (caustics + .65 * coral);
+      body = mix(body, bottom, offshore);
+
+      // A broken path of sunlight, wider and softer than the tiny glints.
+      float sunPath = sunlight(q, wind.xz);
+      light *= 1. + offshore * (2.9 * sunPath - .34);
+      light += offshore * sunPath * (.025 + .27 * pow(spec, 58.));
+      // Crests break in groups. The shorter waves interrupt the foam.
+      float crest = .41 * roll.z + .37 * a.z + .29 * b.z + .36 * (c.z - .5);
+      float cap = smoothstep(.36,.57,crest + .13 * shelf) * smoothstep(-.08,.32,roll.y + a.y * .68);
+      body = mix(body, vec3(.68,.91,1.), cap * offshore * (.47 + .5 * c.a));
+    }
     vec3 color = mix(body, sky, fresnel) + light * vec3(1., .97, .87);
     color *= .27 + .73 * smoothstep(.78, 1.51, hull);
 

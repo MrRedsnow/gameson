@@ -13,7 +13,7 @@ const output = resolve(root, `.wrangler/test-artifacts/catan-3d-${process.pid}.c
 await mkdir(dirname(output), { recursive: true });
 await build({
   stdin: { contents: `
-    export { MAX_ISLAND_YAW_DEGREES } from "./lib/catan-camera";
+    export { MAX_ISLAND_YAW_DEGREES, MIN_BOARD_ZOOM } from "./lib/catan-camera";
     export { groundVariant, makeTerrain } from "./components/catan/three/terrain";
     export { makeSea } from "./components/catan/three/sea";
     export { harborLayouts } from "./lib/catan-harbor";
@@ -31,7 +31,7 @@ await build({
 after(() => rm(output, { force: true }));
 const {
   groundVariant, makeTerrain, makeSea, harborLayouts, makeAmbient, makePieces, makeBuildingPreview, buildingTarget, Vector3,
-  animal, Miniature, AMBIENT_WILDLIFE_SPRITES, MAX_ISLAND_YAW_DEGREES,
+  animal, Miniature, AMBIENT_WILDLIFE_SPRITES, MAX_ISLAND_YAW_DEGREES, MIN_BOARD_ZOOM,
   visibleIsland, installWeather, MeshLambertMaterial, AMBIENT_DURATIONS, isAmbientIceActor, isAmbientSeaActor, isAmbientWildlifeKind,
   ambientRandom, ambientHarborExclusions, createAmbientScene, validDolphinPath, validSailboatPath,
 } = createRequire(import.meta.url)(output);
@@ -41,10 +41,19 @@ test("Sea meshes follow all three coastlines, calm the water at harbors and keep
     const board = createBoard(() => 0, tier);
     for (const winter of [false,true]) {
       const counts = [true, false].map(detailed => {
-        const { surface, phase } = makeSea(board, winter, detailed);
+        const { surface, phase, setZoom } = makeSea(board, winter, detailed);
         const { geometry, material } = surface;
-        const { coast, span, time, waves } = material.uniforms;
+        const { coast, span, time, waves, overview } = material.uniforms;
         assert.equal(time, phase);
+        phase.value = 17;
+        setZoom(MIN_BOARD_ZOOM);
+        assert.equal(overview.value, winter ? 0 : 1);
+        setZoom(.85);
+        if (winter) assert.equal(overview.value, 0);
+        else assert.ok(overview.value > 0 && overview.value < 1);
+        setZoom(2);
+        assert.equal(overview.value, 0);
+        assert.equal(time.value, 17, "Changing zoom must not restart or advance a paused sea");
         assert.equal(Boolean(material.defines.ICE), winter);
         assert.equal(Boolean(material.defines.CHRISTMAS_ICE), winter && detailed);
         assert.equal(Boolean(waves?.value.isDataTexture), detailed && !winter);
