@@ -10,12 +10,13 @@ const WHEEL_IDLE_MS = 160;
 const sameCamera = (a: BoardCamera, b: BoardCamera) => a.x === b.x && a.y === b.y && a.zoom === b.zoom;
 
 type BoardCameraOptions = {
-  onFrame?: (frame: BoardCameraFrame, base: BoardCameraFrame | null) => void;
+  onFrame?: (frame: BoardCameraFrame, base: BoardCameraFrame | null, layerOnly: boolean) => void;
+  onTouchLayer?: (state: "prepare" | "retain" | "release", zoom: number) => void;
   coordinateRef?: RefObject<Element | null>;
   tilted?: boolean;
 };
 
-export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: viewportWidth, height: viewportHeight, islandFit }: ViewportSize, { onFrame, coordinateRef, tilted = false }: BoardCameraOptions = {}) {
+export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: viewportWidth, height: viewportHeight, islandFit }: ViewportSize, { onFrame, onTouchLayer, coordinateRef, tilted = false }: BoardCameraOptions = {}) {
   const bounds = useMemo(() => ({ x, y, width, height }), [x, y, width, height]);
   const size = useMemo(() => ({ width: viewportWidth, height: viewportHeight, islandFit }), [viewportWidth, viewportHeight, islandFit]);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -33,6 +34,16 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
   const camera = resizeCamera(chosenCamera.camera, chosenCamera.bounds, chosenCamera.size, bounds, size);
   const rendered = { camera, ...cameraMetrics(bounds, size, camera) };
   const frameContext = useRef({ bounds, size, onFrame, rendered });
+
+  const paint = useCallback((layerOnly = false) => {
+    const current = frameContext.current;
+    const gesture = controller.current!;
+    const preview = gesture.previewCamera;
+    const camera = preview ?? gesture.camera;
+    // Use the last React frame as the reference even after a resize or game update.
+    const base = preview || gesture.interactionActive ? current.rendered : null;
+    current.onFrame?.({ camera, ...cameraMetrics(current.bounds, current.size, camera) }, base, layerOnly || !!preview);
+  }, []);
 
   const snapshot = useCallback((result: BoardGestureResult, explicit = false) => {
     const { bounds, size } = frameContext.current;
@@ -67,13 +78,8 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
     // An unrelated game update can move the viewport without resizing it.
     // Re-read its position on the next input, never on every movement event.
     coordinateRect.current = null;
-    if (scheduler.current === null) scheduler.current = new BoardCameraFrameScheduler(() => {
-      const current = frameContext.current;
-      const camera = controller.current!.camera;
-      // Always use the actual React frame as the reference, including after a
-      // resize or game update in the middle of a gesture.
-      current.onFrame?.({ camera, ...cameraMetrics(current.bounds, current.size, camera) }, controller.current!.interactionActive ? current.rendered : null);
-    }, (callback) => window.requestAnimationFrame(callback), (id) => window.cancelAnimationFrame(id));
+    if (scheduler.current === null) scheduler.current = new BoardCameraFrameScheduler(paint,
+      (callback) => window.requestAnimationFrame(callback), (id) => window.cancelAnimationFrame(id));
     // A game update can render while a gesture is moving. Restore the current
     // camera before paint rather than letting its settled React snapshot jump.
     scheduler.current!.flush();
@@ -113,35 +119,57 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
     }
   }, []);
 
-  const move = useCallback((event: { pointerId: number; clientX: number; clientY: number }) => {
+  const move = useCallback((event: { pointerId: number; pointerType: string; clientX: number; clientY: number }) => {
     const gesture = controller.current!;
     const previous = gesture.camera;
+    const preview = gesture.previewCamera;
     const wasActive = gesture.interactionActive;
     const result = gesture.pointerMove({ id: event.pointerId, ...pointAt(event.clientX, event.clientY) });
+    // Apply the very first touch delta in this event, before React or the next
+    // animation frame. A possible tap moves only the existing map layer.
+    if (!result.interactionActive) {
+      if (!preview && gesture.previewCamera) paint(true);
+      else if (preview && !gesture.previewCamera) scheduler.current!.flush();
+      else if (preview && gesture.previewCamera && !sameCamera(preview, gesture.previewCamera)) scheduler.current!.request();
+      return;
+    }
     // Keep tracking the fingers at the pan limits without requesting identical frames.
-    if (!result.interactionActive || (wasActive && sameCamera(previous, result.camera))) return;
-    if (!wasActive) capture(result);
+    if (wasActive && sameCamera(previous, result.camera)) return;
+    if (!wasActive) {
+      if (!tilted && event.pointerType === "touch") paint(true);
+      capture(result);
+    }
     publish(result);
-  }, [pointAt, capture, publish]);
+  }, [pointAt, capture, publish, paint, tilted]);
 
   const finish = useCallback((event: { pointerId: number; clientX: number; clientY: number }) => {
     // Include movement that arrived only with pointerup in the tap decision.
+    const preview = controller.current!.previewCamera;
     const last = controller.current!.pointerMove({ id: event.pointerId, ...pointAt(event.clientX, event.clientY) });
     const result = controller.current!.pointerUp(event.pointerId);
-    if (!result.interactionActive) coordinateRect.current = null;
-    if (!last.interactionActive) return;
+    if (!result.interactionActive) {
+      coordinateRect.current = null;
+      onTouchLayer?.(last.interactionActive ? "retain" : "release", result.camera.zoom);
+    }
+    if (!last.interactionActive) {
+      if (preview) scheduler.current!.flush();
+      return;
+    }
     releaseCapture(event.pointerId);
     publish(result, true);
-  }, [pointAt, publish, releaseCapture]);
+  }, [pointAt, publish, releaseCapture, onTouchLayer]);
 
   const cancel = useCallback((id: number) => {
     if (!controller.current!.hasPointer(id)) return;
     const wasActive = controller.current!.interactionActive;
+    const preview = controller.current!.previewCamera;
     const result = controller.current!.pointerCancel(id);
+    if (!result.interactionActive) onTouchLayer?.("release", result.camera.zoom);
+    if (preview) scheduler.current!.flush();
     if (!wasActive) return;
     releaseCapture(id);
     publish(result, true);
-  }, [publish, releaseCapture]);
+  }, [publish, releaseCapture, onTouchLayer]);
 
   useEffect(() => {
     const node = viewportRef.current;
@@ -180,11 +208,15 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
       if (wheelIdle.current !== null) clearTimeout(wheelIdle.current);
       wheelIdle.current = null;
       coordinateRect.current = null;
+      const preview = controller.current!.previewCamera;
       const result = controller.current!.cancelAll();
+      onTouchLayer?.("release", result.camera.zoom);
+      if (preview) scheduler.current!.flush();
       if (!interaction.current) return;
       releaseCapture();
       publish(result, true);
     };
+    const visibility = () => { if (document.hidden) blur(); };
     const invalidateRect = () => { coordinateRect.current = null; };
     // Pending taps intentionally have no explicit capture, so also observe a
     // pointer that leaves the viewport before reaching the pan threshold.
@@ -192,15 +224,17 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
     window.addEventListener("pointerup", outsideUp);
     window.addEventListener("pointercancel", outsideCancel);
     window.addEventListener("blur", blur);
+    document.addEventListener("visibilitychange", visibility);
     window.addEventListener("scroll", invalidateRect, true);
     return () => {
       window.removeEventListener("pointermove", outsideMove);
       window.removeEventListener("pointerup", outsideUp);
       window.removeEventListener("pointercancel", outsideCancel);
       window.removeEventListener("blur", blur);
+      document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("scroll", invalidateRect, true);
     };
-  }, [move, finish, cancel, publish, releaseCapture]);
+  }, [move, finish, cancel, publish, releaseCapture, onTouchLayer]);
 
   useEffect(() => () => {
     controller.current!.cancelAll();
@@ -213,7 +247,9 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
   const viewportProps: Pick<HTMLAttributes<HTMLDivElement>, "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel" | "onLostPointerCapture" | "onClickCapture"> = {
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return;
-      const result = controller.current!.pointerDown({ id: event.pointerId, ...pointAt(event.clientX, event.clientY, true) });
+      const earlyPan = !tilted && event.pointerType === "touch";
+      const result = controller.current!.pointerDown({ id: event.pointerId, ...pointAt(event.clientX, event.clientY, true) }, earlyPan);
+      if (earlyPan && !result.interactionActive) onTouchLayer?.("prepare", result.camera.zoom);
       if (!result.interactionActive) return;
       capture(result);
       publish(result);

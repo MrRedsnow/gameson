@@ -8,6 +8,7 @@ const FIT_BOARD_ZOOM = 1;
 const BOARD_PAN_MARGIN = .25;
 export const MIN_BOARD_ZOOM = .55;
 export const MAX_BOARD_ZOOM = 6;
+const PAN_PREVIEW_THRESHOLD = 2;
 export const BOARD_PAN_THRESHOLD = 8;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -178,6 +179,8 @@ export class BoardGestureController {
   private pointers = new Map<number, ScreenPoint>();
   private reference: GestureReference | null = null;
   private cameraReference: CameraReference;
+  private earlyPan = false;
+  private preview: BoardCamera | null = null;
   private gestureSuppressed = false;
   private clickBlocked = false;
   private tilted = false;
@@ -191,6 +194,9 @@ export class BoardGestureController {
 
   get interactionActive() { return this.pointers.size > 0 && this.gestureSuppressed; }
 
+  // Preview touch movement without changing the saved camera or consuming a tap.
+  get previewCamera(): BoardCamera | null { return this.preview; }
+
   hasPointer(id: number) { return this.pointers.has(id); }
 
   private result(capture: number[] = []): BoardGestureResult {
@@ -198,6 +204,7 @@ export class BoardGestureController {
   }
 
   private rebase() {
+    this.preview = null;
     const entries = [...this.pointers.entries()].slice(0, 2);
     this.reference = !entries.length ? null : {
       camera: { ...this.camera },
@@ -231,11 +238,16 @@ export class BoardGestureController {
     return this.result();
   }
 
-  pointerDown(pointer: BoardPointer): BoardGestureResult {
+  pointerDown(pointer: BoardPointer, earlyPan = false): BoardGestureResult {
     if (this.pointers.has(pointer.id)) return this.result();
-    if (!this.pointers.size) this.gestureSuppressed = false;
+    if (!this.pointers.size) {
+      this.gestureSuppressed = false;
+      this.earlyPan = earlyPan;
+    }
     this.pointers.set(pointer.id, { x: pointer.x, y: pointer.y });
     if (this.pointers.size > 1) {
+      // Start a pinch at the position currently visible under both fingers.
+      if (this.preview) this.chooseCamera(this.preview);
       this.gestureSuppressed = true;
       this.clickBlocked = true;
     }
@@ -255,7 +267,15 @@ export class BoardGestureController {
     } else {
       const dx = a.x - reference.point.x;
       const dy = a.y - reference.point.y;
-      if (!this.gestureSuppressed && Math.hypot(dx, dy) < BOARD_PAN_THRESHOLD) return this.result();
+      if (!this.gestureSuppressed) {
+        const travel = Math.hypot(dx, dy);
+        if (travel < BOARD_PAN_THRESHOLD) {
+          this.preview = this.earlyPan && !this.tilted && travel >= PAN_PREVIEW_THRESHOLD
+            ? panCamera(reference.camera, this.bounds, this.size, dx, dy) : null;
+          return this.result();
+        }
+        this.preview = null;
+      }
       this.gestureSuppressed = true;
       this.clickBlocked = true;
       this.chooseCamera(this.tilted ? transformIslandCamera(reference.camera, this.bounds, this.size, 1, reference.point, a)
@@ -290,7 +310,7 @@ export class BoardGestureController {
       this.gestureSuppressed = true;
       this.clickBlocked = true;
       this.pointers.clear();
-      this.reference = null;
+      this.rebase();
     }
     return this.result();
   }

@@ -30,6 +30,7 @@ export type BoardMode = "road" | "settlement" | "city" | "robber" | null;
 type BoardInspection = { id: number; gameId: string };
 const BOARD_ZOOM_STEP = 1.35;
 const PAN_OVERSCAN = 192;
+const TOUCH_LAYER_HOLD_MS = 180;
 
 // Compute the matte paints once so ownership and camera updates can reuse them.
 const ROAD_PAINTS = PLAYER_COLORS.map((base) => {
@@ -208,6 +209,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const cameraFrameRef = useRef<HTMLDivElement>(null);
   const mapLayerRef = useRef<HTMLDivElement>(null);
   const panClip = useRef("");
+  const layerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const infoRef = useRef<HTMLParagraphElement>(null);
   const { board } = game;
   const shoreline = useMemo(() => coastlinePath({ vertices: board.vertices, edges: board.edges }), [board.vertices, board.edges]);
@@ -229,7 +231,29 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     world.current?.removeAttribute("transform");
     svgRef.current?.style.removeProperty("--catan-upright");
   }, [tilted, world, svgRef]);
-  const paintCamera = useCallback((frame: BoardCameraFrame, base: BoardCameraFrame | null) => {
+  const touchLayer = useCallback((state: "prepare" | "retain" | "release", zoom: number) => {
+    if (layerTimer.current !== null) clearTimeout(layerTimer.current);
+    layerTimer.current = null;
+    const layer = mapLayerRef.current;
+    if (!layer) return;
+    if (state === "prepare") {
+      // Prepare the same bounded layer that will move, without starting a
+      // render loop, freezing the scenery or changing any hit targets.
+      layer.style.willChange = "transform";
+      layer.style.clipPath = zoom >= 3 ? panClip.current : "";
+    } else if (layer.style.willChange) {
+      const release = () => {
+        layerTimer.current = null;
+        layer.style.willChange = "";
+        layer.style.clipPath = "";
+      };
+      if (state === "retain") layerTimer.current = setTimeout(release, TOUCH_LAYER_HOLD_MS);
+      else release();
+    }
+  }, []);
+  useLayoutEffect(() => () => touchLayer("release", 0), [touchLayer, tilted, islandVisible]);
+
+  const paintCamera = useCallback((frame: BoardCameraFrame, base: BoardCameraFrame | null, layerOnly: boolean) => {
     const svg = svgRef.current;
     const layer = mapLayerRef.current;
     if (!svg || !layer) return;
@@ -237,7 +261,6 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     // force layout and repaint of every clipped tile on each movement.
     const preview = tilted ? null : base;
     const { viewBox, scale } = preview ?? frame;
-    if (svg.getAttribute("viewBox") !== viewBox) svg.setAttribute("viewBox", viewBox);
     if (preview) {
       const dx = (preview.camera.x - frame.camera.x) * frame.scale;
       const dy = (preview.camera.y - frame.camera.y) * frame.scale;
@@ -251,9 +274,11 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
       layer.style.transform = `translate3d(${dx}px,${dy}px,0) scale(${frame.scale / scale})`;
     } else {
       layer.style.transform = "";
-      layer.style.clipPath = "";
-      svg.style.setProperty("--catan-camera-scale", String(scale));
+      layer.style.clipPath = layer.style.willChange && frame.camera.zoom >= 3 ? panClip.current : "";
     }
+    if (layerOnly) return;
+    if (svg.getAttribute("viewBox") !== viewBox) svg.setAttribute("viewBox", viewBox);
+    if (!preview) svg.style.setProperty("--catan-camera-scale", String(scale));
     const nextZoom = String(frame.camera.zoom);
     if (svg.getAttribute("data-zoom") !== nextZoom) svg.setAttribute("data-zoom", nextZoom);
     if (tilted) {
@@ -264,6 +289,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   }, [svgRef, left, top, width, height, seaViewport, batterySaver, tilted, draw, size, islandFit]);
   const { camera, viewBox, scale, reset, zoomBy, viewportProps, viewportRef, interactionActive } = useBoardCamera(boardBounds, { ...size, islandFit }, {
     onFrame: paintCamera,
+    onTouchLayer: touchLayer,
     coordinateRef: cameraFrameRef, tilted,
   });
   const sea = batterySaver ? { size: Math.max(seaViewport.width, seaViewport.height), x: 0, y: 0 } : seaParallax(boardBounds, seaViewport, camera);
@@ -396,7 +422,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     zoomBy(event.key === "+" ? BOARD_ZOOM_STEP : 1 / BOARD_ZOOM_STEP);
   };
   const navigationHintId = `${artId}-navigation-hint`;
-  const seaSurface = <CatanSeaBackground ref={seaRef} width={seaViewport.width} height={seaViewport.height} size={sea.size} x={sea.x} y={sea.y} active={islandVisible && seaViewport.measured} interacting={interactionActive} ambientEnabled={ambientEnabled} waterEnabled={waterMotionEnabled} />;
+  const seaSurface = <CatanSeaBackground ref={seaRef} width={seaViewport.width} height={seaViewport.height} size={sea.size} x={sea.x} y={sea.y} active={islandVisible && seaViewport.measured} interacting={interactionActive && !batterySaver} ambientEnabled={ambientEnabled} waterEnabled={waterMotionEnabled} />;
   // Only the controls move into the shared toolbar; the camera and map stay mounted.
   const controls = <div className="catan-board-controls">
     {viewControls && <IslandViewButton controls={viewControls} loading={loading} />}
@@ -414,6 +440,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
       style={seaStyle}
       data-catan-frozen={seaTarget === undefined && winterEnabled ? true : undefined}
       data-interacting={interactionActive}
+      data-catan-2d={tilted ? undefined : true}
       {...viewportProps}
       onClick={() => setInspect(null)}
     >
@@ -445,7 +472,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
           const vertex = board.vertices[id];
           return `${robberHex.x + (vertex.x - robberHex.x) * .91},${robberHex.y + (vertex.y - robberHex.y) * .91}`;
         }).join(" ")} vectorEffect="non-scaling-stroke" pointerEvents="none" aria-hidden="true" />
-        {!tilted && <CatanAmbientIsland game={game} artId={artId} viewBox={viewBox} boardBounds={boardBounds} scale={scale} active={islandVisible} interacting={interactionActive} enabled={ambientEnabled} waterEnabled={waterEnabled} winterEnabled={winterEnabled} effectsBusy={effectsBusy} cleanPasture={pastureReady} externalPedestrians previewKind={ambientPreviewKind} previewAtmosphere={ambientPreviewAtmosphere} />}
+        {!tilted && <CatanAmbientIsland game={game} artId={artId} viewBox={viewBox} boardBounds={boardBounds} scale={scale} active={islandVisible} interacting={interactionActive && ambientEnabled} enabled={ambientEnabled} waterEnabled={waterEnabled} winterEnabled={winterEnabled} effectsBusy={effectsBusy} cleanPasture={pastureReady} externalPedestrians previewKind={ambientPreviewKind} previewAtmosphere={ambientPreviewAtmosphere} />}
         <g ref={boardEffectsRef} className="catan-board-effects" pointerEvents="none" aria-hidden="true" />
         <HarborsAndRoads board={board} players={game.players} artId={artId} ports={ports} tilted={tilted} />
         <g ref={rollEffectsRef} className="catan-roll-effects" pointerEvents="none" aria-hidden="true" />

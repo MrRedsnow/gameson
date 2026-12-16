@@ -386,10 +386,81 @@ test("Ein gezielter Tap mit kleinem Fingerzittern bleibt eine Auswahl und verän
   const before = { ...gesture.camera };
   assert.deepEqual(down(gesture, 1, 140, 120).capture, [], "Ein Tap braucht keine explizite Pointer-Erfassung.");
   move(gesture, 1, 144, 123);
+  assert.equal(gesture.previewCamera, null);
   gesture.pointerUp(1);
   assert.deepEqual(gesture.camera, before);
   assert.equal(gesture.interactionActive, false);
   assert.equal(gesture.suppressClick(), false);
+});
+
+test("Die 2D-Touchvorschau folgt ab zwei Pixeln dem Finger und geht bei acht Pixeln nahtlos ins Verschieben über", () => {
+  const gesture = controller();
+  const start = { id: 1, x: 140, y: 120 };
+  const before = gesture.setCamera({ x: 12, y: 18, zoom: 3 }).camera;
+  gesture.pointerDown(start, true);
+  move(gesture, 1, 141.99, 120);
+  assert.equal(gesture.previewCamera, null);
+  for (const dx of [2, 5, 7.99]) {
+    const point = { x: start.x + dx, y: start.y };
+    const result = move(gesture, 1, point.x, point.y);
+    assert.deepEqual(result, { camera: before, capture: [], interactionActive: false });
+    samePoint(worldAt(gesture.previewCamera, point), worldAt(before, start));
+  }
+  move(gesture, 1, 141, 120);
+  assert.equal(gesture.previewCamera, null);
+  move(gesture, 1, 147, 120);
+  const drag = move(gesture, 1, 148, 120);
+  assert.equal(gesture.previewCamera, null);
+  assert.equal(drag.interactionActive, true);
+  assert.deepEqual(drag.capture, [1]);
+  samePoint(worldAt(drag.camera, { x: 148, y: 120 }), worldAt(before, start));
+  gesture.pointerUp(1);
+  assert.equal(gesture.suppressClick(), true);
+});
+
+test("Tap, Abbruch und Fensterwechsel verwerfen die Vorschau und erhalten die Kamera über ein vorübergehendes Zoomlimit", () => {
+  for (const finish of ["pointerUp", "pointerCancel", "lostPointerCapture", "cancelAll"]) {
+    const gesture = controller();
+    const chosen = gesture.setCamera({ x: 60, y: -40, zoom: 5 }).camera;
+    gesture.updateViewport(bounds, { width: 200, height: 150 });
+    const limited = gesture.camera;
+    gesture.pointerDown({ id: 1, x: 100, y: 75 }, true);
+    move(gesture, 1, 104, 78);
+    assert.ok(gesture.previewCamera);
+    gesture[finish](1);
+    assert.equal(gesture.previewCamera, null);
+    assert.deepEqual(gesture.camera, limited);
+    assert.equal(gesture.suppressClick(), finish !== "pointerUp");
+    gesture.updateViewport(bounds, size);
+    assert.deepEqual(gesture.camera, chosen);
+  }
+});
+
+test("Ein zweiter Finger verankert den Pinch direkt auf der sichtbaren Vorschau", () => {
+  const gesture = controller();
+  const start = { id: 1, x: 150, y: 150 };
+  const anchor = worldAt(gesture.camera, start);
+  gesture.pointerDown(start, true);
+  move(gesture, 1, 155, 150);
+  const preview = gesture.previewCamera;
+  const pinch = down(gesture, 2, 255, 150);
+  assert.equal(gesture.previewCamera, null);
+  assert.deepEqual(pinch, { camera: preview, capture: [1, 2], interactionActive: true });
+  move(gesture, 2, 305, 150);
+  near(gesture.camera.zoom, 1.5);
+  samePoint(worldAt(gesture.camera, { x: 155, y: 150 }), anchor);
+});
+
+test("Ein Wechsel der Anzeige verwirft die Vorschau und 3D behält die normale Bewegungsschwelle", () => {
+  const gesture = controller();
+  gesture.pointerDown({ id: 1, x: 100, y: 75 }, true);
+  move(gesture, 1, 105, 75);
+  assert.ok(gesture.previewCamera);
+  gesture.updateViewport(bounds, { width: 300, height: 400 }, true);
+  assert.equal(gesture.previewCamera, null);
+  move(gesture, 1, 110, 75);
+  assert.equal(gesture.previewCamera, null);
+  assert.deepEqual(gesture.camera, fitCamera(bounds));
 });
 
 test("Verschieben sperrt alle Klicks beim Loslassen bis zu einem neuen gezielten Tap", () => {

@@ -22,6 +22,8 @@ function countWaterDraws() {
 async function exerciseCamera(svg) {
   const initialDraws = window.qaWaterDraws;
   const viewport = svg.closest(".catan-board-viewport");
+  const layer = svg.parentElement;
+  const prepared = () => layer.style.willChange === "transform";
   const tiles = svg.querySelectorAll(".catan-hex-border");
   const tile = tiles[Math.floor(tiles.length / 2)];
   const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -32,12 +34,15 @@ async function exerciseCamera(svg) {
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, width: rect.width };
   };
   const start = measure();
-  async function touch(type, dx, dy, pointerId = 1) {
+  function send(type, dx, dy, pointerId = 1) {
     viewport.dispatchEvent(new PointerEvent("pointer" + type, {
       bubbles: true, pointerType: "touch", pointerId, isPrimary: pointerId === 1,
       clientX: Math.round(start.x) + dx, clientY: Math.round(start.y) + dy,
       buttons: type === "down" || type === "move" ? 1 : 0,
     }));
+  }
+  async function touch(type, dx, dy, pointerId = 1) {
+    send(type, dx, dy, pointerId);
     await frame();
   }
   const samples = [];
@@ -48,14 +53,40 @@ async function exerciseCamera(svg) {
       widthError: Math.abs(actual.width - start.width * zoom) });
   }
 
-  await touch("down", 0, 0);
-  await touch("move", 3, -2);
-  check("below threshold", 0, 0, 1, false);
-  await touch("up", 3, -2);
+  // The first movement must already be applied when dispatch returns, even
+  // if the next animation frame is still a full refresh interval away.
+  const idleView = svg.getAttribute("viewBox");
+  const idleSea = document.querySelector(".catan-sea-surface");
+  const buffer = () => [idleSea.width, idleSea.height].join("x");
+  const idleBuffer = buffer();
+  send("down", 0, 0);
+  const warm = { down: prepared() };
+  send("move", 1, 0);
+  check("finger jitter", 0, 0, 1, false);
+  send("move", 2, 0);
+  check("first touch delta", 2, 0, 1, false);
+  await touch("move", 4, -3);
+  check("possible tap", 4, -3, 1, false);
+  const unchanged = svg.getAttribute("viewBox") === idleView && buffer() === idleBuffer;
+  send("up", 4, -3);
   check("tap", 0, 0, 1, false);
+  warm.tap = prepared();
+  await touch("down", 0, 0);
+  send("move", 5, 0);
+  send("cancel", 5, 0);
+  check("cancel preview", 0, 0, 1, false);
+  warm.cancel = prepared();
+  send("down", 0, 0);
+  send("move", 3, 0);
+  window.dispatchEvent(new Event("blur"));
+  check("blur during preview", 0, 0, 1, false);
+  warm.blur = prepared();
 
   await touch("down", 0, 0);
-  await touch("move", 12, 6);
+  send("move", 12, 6);
+  const immediateDrag = Boolean(layer.style.transform);
+  await frame();
+  check("fast drag", 12, 6, 1, true);
   const beforeDrag = window.qaWaterDraws;
   // Both viewBox and CSS transforms on the SVG root can repaint the entire map.
   let writes = 0;
@@ -75,9 +106,12 @@ async function exerciseCamera(svg) {
   check("back from limit", 40, 20, 1, true);
   await touch("up", 40, 20);
   check("release", 40, 20, 1, false);
+  warm.drag = prepared();
 
   // Pan back, then hold the first finger on the tile while spreading the second.
   await touch("down", 40, 20);
+  await new Promise(resolve => setTimeout(resolve, 260));
+  warm.retouch = prepared();
   await touch("move", 24, 12);
   await touch("move", 0, 0);
   await touch("down", 64, 0, 2);
@@ -102,7 +136,6 @@ async function exerciseCamera(svg) {
     viewport.dispatchEvent(new KeyboardEvent("keydown", { key: "+", bubbles: true }));
     await frame();
   }
-  const layer = svg.parentElement;
   const clipped = () => Boolean(layer.style.clipPath);
   const zoom = Number(svg.dataset.zoom);
   await touch("down", 0, 0);
@@ -117,8 +150,10 @@ async function exerciseCamera(svg) {
   const pinch = clipped();
   await touch("up", 40, 0, 2);
   await touch("up", 0, 0);
+  await new Promise(resolve => setTimeout(resolve, 260));
+  warm.idle = prepared();
   const clip = { zoom, short, long, pinch, released: clipped() };
-  return { writes, samples, clip, dragDraws, totalDraws: window.qaWaterDraws - initialDraws };
+  return { writes, samples, unchanged, immediateDrag, warm, clip, dragDraws, totalDraws: window.qaWaterDraws - initialDraws };
 }
 
 try {
@@ -138,9 +173,12 @@ try {
       }
       await expect(view).toHaveAttribute("data-catan-view", mode);
       await expect(board).toHaveAttribute("data-zoom", "1");
-      const { writes, samples, clip, dragDraws, totalDraws } = await board.evaluate(exerciseCamera);
+      const { writes, samples, unchanged, immediateDrag, warm, clip, dragDraws, totalDraws } = await board.evaluate(exerciseCamera);
       const name = `${engine} ${theme} ${mode}`;
       assert.equal(writes, 0, name + " changed the SVG root during dragging");
+      assert.ok(unchanged, name + " resized the water or changed the SVG camera during tap preview");
+      assert.ok(immediateDrag, name + " deferred the first fast movement");
+      assert.deepEqual(warm, { down: true, tap: false, cancel: false, blur: false, drag: true, retouch: true, idle: false }, name);
       assert.deepEqual(clip, { zoom: 6, short: true, long: false, pinch: false, released: false }, name);
       if (mode === "battery") {
         await expect(board.locator("[data-atmosphere-kind], [data-ambient-scene]")).toHaveCount(0);

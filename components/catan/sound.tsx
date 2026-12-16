@@ -72,6 +72,10 @@ export function useCatanSounds(game: CatanView, animationBaseline = 0) {
   useEffect(() => {
     if (!enabled) { stop(); return; }
     const gesture = (event: Event) => {
+      // A cold AudioContext can block the first drag. The trusted release
+      // still unlocks audio in capture phase before a board click plays its cue.
+      if (event.type === "pointerdown" && (event as PointerEvent).pointerType === "touch" &&
+        event.target instanceof Element && event.target.closest("[data-catan-2d]")) return;
       if (event.isTrusted && window.navigator.userActivation?.isActive !== false) void unlock();
     };
     // Capture before board tap and keyboard handlers so the first action can play a cue.

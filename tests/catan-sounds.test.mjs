@@ -260,7 +260,7 @@ async function hookHarness(t, initial, options = {}) {
     localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
   });
   document.defaultView = window;
-  const globals = { document, window, IS_REACT_ACT_ENVIRONMENT: true,
+  const globals = { document, window, Element: HostNode, IS_REACT_ACT_ENVIRONMENT: true,
     requestAnimationFrame(callback) { const id = ++nextFrame; frames.set(id, callback); return id; },
     cancelAnimationFrame(id) { frames.delete(id); },
   };
@@ -279,18 +279,28 @@ async function hookHarness(t, initial, options = {}) {
   return { ...audio, document, frames, render, unmount,
     get current() { return current; },
     async toggle() { await act(async () => { await current.toggle(); await flush(); }); },
-    async gesture() { await act(async () => { document.listeners.get("pointerup")?.forEach((callback) => callback({ isTrusted: true })); await flush(); }); },
+    async gesture(type = "pointerup", props = {}) {
+      await act(async () => {
+        document.listeners.get(type)?.forEach((callback) => callback({ type, isTrusted: true, ...props }));
+        await flush();
+      });
+    },
     async remount(game) { await act(() => reactRoot.render(null)); await render(game); },
     async frame() { await act(async () => { const queued = [...frames.values()]; frames.clear(); queued.forEach((callback) => callback()); await flush(); }); },
     async hide() { await act(() => { document.hidden = true; document.listeners.get("visibilitychange").forEach((callback) => callback()); }); },
   };
 }
 
-test("sound is enabled by default and the first play gesture can also trigger a cue", async (t) => {
+test("the first 2D board touch leaves audio setup until release and can still play a cue", async (t) => {
   const env = await hookHarness(t, view(game()), { holdResume: true });
   assert.equal(env.current.enabled, true);
   assert.equal(env.contexts.length, 0);
-  await env.gesture();
+  const target = env.document.createElement("path");
+  target.closest = selector => selector === "[data-catan-2d]" ? env.document.body : null;
+  await env.gesture("pointerdown", { pointerType: "touch", target });
+  assert.equal(env.contexts.length, 0);
+  await env.gesture("pointerup", { pointerType: "touch", target });
+  assert.equal(env.contexts.length, 1);
   await act(async () => { env.current.preview("wood"); await flush(); });
   assert.equal(env.sources.length, 0);
   await act(async () => { env.resume(); await flush(); });
