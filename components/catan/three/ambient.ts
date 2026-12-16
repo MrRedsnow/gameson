@@ -9,7 +9,8 @@ import {
 import { animal, flock, flyer } from "./ambient-fauna";
 import { flyingFish } from "./ambient-fish";
 import { kraken, krakenSurface } from "./ambient-kraken";
-import { Miniature } from "./ambient-model";
+import { fieldResidents } from "./ambient-land";
+import { contactPatch, Miniature } from "./ambient-model";
 import { penguins } from "./ambient-penguins";
 import { dolphinSurface, marine, monsterSurface, traveler } from "./ambient-travelers";
 import { seaTurtle, turtleSurface } from "./ambient-turtle";
@@ -28,16 +29,10 @@ function contactShadow(group: THREE.Group, kind: AmbientKind, winter: boolean) {
   if (!ice && kind !== "pedestrian" && !isAmbientWildlifeKind(kind)) return;
   const [length, width] = kind === "dog_sled" ? [25, 10] : kind === "ice_sailboat" ? [17, 12]
     : isAmbientWildlifeKind(kind) ? [9, 5] : [5, 3.5];
-  const geometry = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
-  const colors = new THREE.Float32BufferAttribute(new Float32Array(geometry.attributes.position.count * 4).fill(1), 4);
-  for (let i = 1; i < colors.count; i++) colors.setW(i, 0);
-  geometry.setAttribute("color", colors);
-  const material = new THREE.MeshBasicMaterial({ color: winter ? 0x213f65 : 0x24172a, transparent: true, vertexColors: true, depthWrite: false });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.y = ice ? .43 : .09;
-  mesh.scale.set(length, 1, width);
+  const mesh = contactPatch(length, width, winter);
+  if (ice) mesh.position.y = .43;
   group.add(mesh);
-  return material;
+  return mesh.material;
 }
 
 function movingModel(group: THREE.Group, scene: AmbientScene, detailed: boolean, winter: boolean, mobile: boolean, water: boolean, wake?: OceanWake) {
@@ -160,6 +155,7 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
     penguins: { first: [600, 1100], repeat: [35_000, 52_000] },
   });
   const sky = weather(group, game, bounds, detailed, previewAtmosphere, terrainWeather, winter);
+  const residents = fieldResidents(group, game, detailed, winter);
   const create = (kind: AmbientKind, area: AmbientBounds) => {
     // The permanent 3D flock moves independently of the transient wildlife queue.
     if (kind === "sheep") return null;
@@ -169,6 +165,7 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
     // farther forward than the path used by the painted tile.
     const region = kind === "desert_dust" ? { ...area, y: area.y - 65 } : area;
     const details = createAmbientScene(kind, game, region, random);
+    if (details?.hexId !== undefined && residents.occupied(details.hexId)) return null;
     // All four terrain types reserve the sunward edge for walking animals.
     // Keep the existing route planner's choice of field and species.
     if (details?.path && details.hexId !== undefined && isAmbientWildlifeKind(kind)) {
@@ -208,6 +205,7 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
   function setGame(next: CatanView) {
     game = next;
     herd.setBlocked(game.robberHex);
+    residents.setGame(game);
     scheduler.prune(scene => ambientSceneValid(scene, game));
     nextCheck = -1;
   }
@@ -229,9 +227,11 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
         removeScene(actor.root);
         actors.delete(id);
       }
+      residents.choose(seconds, blocked, state.mobile, viewport?.() ?? bounds, scenes);
     }
+    residents.pose(seconds);
     herd.update(seconds, blocked, viewport?.());
-    sky(ms, state.mobile, blocked, waterEnabled);
+    sky(ms, state.mobile, blocked, waterEnabled, game.robberHex);
     terrainWeather?.clearWind();
     if (wake) wake.wakeStrength.value = 0;
     for (const { scene, pose } of actors.values()) {

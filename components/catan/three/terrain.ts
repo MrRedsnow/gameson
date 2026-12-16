@@ -1,7 +1,7 @@
 import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshLambertMaterial, SRGBColorSpace, Uint8BufferAttribute } from "three";
 import type { CatanView, Hex } from "@/lib/catan";
 import { ambientRandom } from "@/lib/catan-ambient";
-import { installWeather } from "./ambient-weather";
+import { installWeather, type TerrainWeather } from "./ambient-weather";
 import { christmasFir, fenceGarland, present } from "./terrain-christmas";
 import { Scenery, ring, turn, type Point } from "./terrain-model";
 
@@ -40,6 +40,7 @@ class Landscape {
   private readonly festive: boolean;
   // Only standing trees and growing crops bend. Timber and tied sheaves stay put.
   vegetationEnd = 0;
+  nugget?: Point;
 
   constructor(
     private readonly mesh: Scenery, private readonly paper: CanvasRenderingContext2D,
@@ -274,6 +275,7 @@ class Landscape {
     for (const [x, z, r] of [[-21 + v * 3, 21, 5.4], [-15, 25, 4.3], [-23, 25, 2.6], [19, 23 + v * 3, 4.5], [25, 19, 3.3]]) {
       this.rock(x * s, z, r, metal, 1.13);
       this.rock((x + 1) * s, z + r * .58, r * .29, [0xd19537, 0xeab147, 0xffda75], .64, r * .41);
+      this.nugget ??= [(x + 1) * s, r * 1.05, z + r * .58];
     }
     this.shrubs(15 * s, 28 + v, 2.42);
   }
@@ -481,6 +483,7 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
   const scenery = new Scenery();
   const vegetation: { id: number; start: number; end: number }[] = [];
   const ridges = new Map<number, { start: number; count: number }>();
+  const nuggets: TerrainWeather["nuggets"] = [];
   const positions: number[] = [], uv: number[] = [];
   tiles.forEach((hex, index) => {
     const left = size * (index % columns), top = size * Math.floor(index / columns);
@@ -506,6 +509,10 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
     const field = new Landscape(scenery, ctx, [game.id, hex.q, hex.r].join("/"), groundVariant(hex), winter, detailed);
     const first = scenery.vertexCount;
     field.decorate(hex);
+    if (field.nugget) {
+      const [x, y, z] = field.nugget;
+      nuggets.push({ hexId: hex.id, x: hex.x + x, y, z: hex.y + z });
+    }
     if (field.vegetationEnd) vegetation.push({ id: hex.id, start: first, end: field.vegetationEnd });
     const start = scenery.vertexCount;
     field.ridge(hex);
@@ -548,6 +555,7 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
   relief.setAttribute("windField", windField);
   const detail = new Mesh(relief, new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
   const weather = installWeather(base.material, detail.material);
+  weather.nuggets.push(...nuggets);
   base.receiveShadow = detail.receiveShadow = detail.castShadow = detailed;
   terrain.add(base, detail);
   // The scenery remains one draw call. Collapse the occupied ridge's triangles

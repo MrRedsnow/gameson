@@ -11,11 +11,14 @@ import { chimneyTop } from "./pieces";
 export function installWeather(ground: THREE.MeshLambertMaterial, relief: THREE.MeshLambertMaterial) {
   const shadows = [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)];
   const gusts = [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()];
+  const breeze = new THREE.Vector3(); // phase, strength, occupied field
+  const nuggets: { hexId: number; x: number; y: number; z: number }[] = [];
   const clearWind = () => { for (const gust of gusts) gust.set(0, 0); };
   for (const material of [ground, relief]) {
     material.onBeforeCompile = shader => {
       shader.uniforms.cloudShadows = { value: shadows };
       shader.uniforms.gusts = { value: gusts };
+      shader.uniforms.breeze = { value: breeze };
       // The trunk/root stays fixed as the tips bend, matching the stagger of
       // the airborne leaves. A zero field number marks immovable scenery.
       shader.vertexShader = `
@@ -23,11 +26,16 @@ export function installWeather(ground: THREE.MeshLambertMaterial, relief: THREE.
         #ifdef USE_COLOR
           attribute float windField;
           uniform vec2 gusts[3];
+          uniform vec3 breeze;
         #endif
       ` + shader.vertexShader.replace("#include <begin_vertex>", `
         #include <begin_vertex>
         #ifdef USE_COLOR
           if (windField > 0.) {
+            if (breeze.y > 0. && windField != breeze.z) {
+              float wave = sin(position.x * .078 + position.z * .046 - breeze.x);
+              transformed.x += wave * breeze.y * position.y * smoothstep(0., 11., position.y);
+            }
             for (int i = 0; i < 3; i++) {
               if (windField == gusts[i].x) transformed.x += gusts[i].y * position.y * position.y;
             }
@@ -52,14 +60,47 @@ export function installWeather(ground: THREE.MeshLambertMaterial, relief: THREE.
     };
   }
   return {
-    shadows, gusts, clearWind, mobile: false,
+    shadows, gusts, clearWind, breeze, nuggets, mobile: false,
     reset() {
       clearWind();
+      breeze.set(0, 0, 0);
       for (const shadow of shadows) shadow.w = 0;
     },
   };
 }
 export type TerrainWeather = ReturnType<typeof installWeather>;
+
+// Put the highlights just above the actual gold seams. The peaks and other
+// scenery still occlude them, and all fields share one small instance buffer.
+function oreGlints(group: THREE.Group, nuggets: TerrainWeather["nuggets"]) {
+  const star = new THREE.Shape();
+  for (let i = 0; i < 8; ++i) {
+    const angle = i * Math.PI / 4, radius = i % 2 ? .18 : 1;
+    const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius;
+    if (i === 0) star.moveTo(x, y); else star.lineTo(x, y);
+  }
+  const mesh = new THREE.InstancedMesh(new THREE.ShapeGeometry(star),
+    new THREE.MeshBasicMaterial({ color: 0xfff6bd, depthWrite: false }), nuggets.length);
+  mesh.name = "ore-glints";
+  mesh.frustumCulled = false;
+  group.add(mesh);
+  const pose = new THREE.Object3D();
+  return (time: number, robber: number) => {
+    mesh.count = 0;
+    for (const point of nuggets) {
+      const phase = (time + point.hexId * 3.17) % 8.5;
+      if (phase > .86 || point.hexId === robber) continue;
+      const size = Math.sin(Math.PI * phase / .86) ** 2;
+      pose.position.set(point.x, point.y, point.z);
+      pose.rotation.set(-.78, 0, .45 * (phase - .43));
+      pose.scale.set(3.2 * size, 4.7 * size, 1);
+      pose.updateMatrix();
+      mesh.setMatrixAt(mesh.count++, pose.matrix);
+    }
+    mesh.visible = mesh.count > 0;
+    if (mesh.visible) mesh.instanceMatrix.needsUpdate = true;
+  };
+}
 
 // Smoke, clouds and drifting particles are clusters of translucent volumes. Each cluster
 // submits one instanced draw, regardless of how many puffs it contains.
@@ -176,6 +217,7 @@ export function weather(group: THREE.Group, game: CatanView, bounds: AmbientBoun
     };
   });
   const surf = winter ? [] : spec.surf.map(wave => breaker(group, wave, detailed));
+  const glints = terrain?.nuggets.length ? oreGlints(group, terrain.nuggets) : null;
   const snow = winter ? snowfall(group, bounds, detailed, random) : null;
   const fog = spec.fog && cluster(group, 0xc8e4ed, 7, detailed);
   if (fog) {
@@ -183,8 +225,12 @@ export function weather(group: THREE.Group, game: CatanView, bounds: AmbientBoun
     fog.mesh.visible = false;
     for (let i = 0; i < 7; i++) fog.place(i, (i - 3) * .1, 0, .35 * Math.sin(i), .16, .22, .45);
   }
-  return (ms: number, mobile: boolean, blocked: boolean, water: boolean) => {
-    if (terrain) terrain.mobile = mobile;
+  return (ms: number, mobile: boolean, blocked: boolean, water: boolean, robber: number) => {
+    if (terrain) {
+      terrain.mobile = mobile;
+      terrain.breeze.set(ms * .00185, winter ? .026 : .038, robber + 1);
+    }
+    glints?.(ms / 1000, robber);
     for (const wave of surf) wave(ms, water);
     snow?.(ms, mobile, blocked);
     for (const cloud of clouds) cloud(ms, mobile);

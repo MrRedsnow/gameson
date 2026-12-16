@@ -34,7 +34,8 @@ function release(group: THREE.Object3D) {
   group.traverse(object => {
     if (object instanceof THREE.InstancedMesh) resources.add(object);
     if (object instanceof THREE.Mesh || object instanceof THREE.Points || object instanceof THREE.Line || object instanceof THREE.Sprite) {
-      resources.add(object.geometry);
+      // A batch owns its geometry and the instance transform textures.
+      resources.add(object instanceof THREE.BatchedMesh ? object : object.geometry);
       for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
         resources.add(material);
         for (const value of Object.values(material)) if (value instanceof THREE.Texture) resources.add(value);

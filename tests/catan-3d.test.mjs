@@ -18,12 +18,13 @@ await build({
     export { makeSea } from "./components/catan/three/sea";
     export { harborLayouts } from "./lib/catan-harbor";
     export { makeAmbient, visibleIsland } from "./components/catan/three/ambient";
+    export { fieldResidents } from "./components/catan/three/ambient-land";
     export { swim, voyage } from "./components/catan/three/voyages";
     export { ambientPathPoint, pointInAmbientBounds, segmentDistance } from "./lib/catan-ambient";
     export { installWeather } from "./components/catan/three/ambient-weather";
     export { makePieces, makeBuildingPreview } from "./components/catan/three/pieces";
     export { buildingTarget } from "./components/catan/three/building-layout";
-    export { Box3, MeshLambertMaterial, Vector3 } from "three";
+    export { Box3, Group, Matrix4, MeshLambertMaterial, Vector3 } from "three";
     export { marine } from "./components/catan/three/ambient-travelers";
     export { flyingFish } from "./components/catan/three/ambient-fish";
     export { kraken } from "./components/catan/three/ambient-kraken";
@@ -40,7 +41,7 @@ const {
   animal, Miniature, AMBIENT_WILDLIFE_SPRITES, MAX_ISLAND_YAW_DEGREES, MIN_BOARD_ZOOM,
   visibleIsland, installWeather, MeshLambertMaterial, AMBIENT_DURATIONS, isAmbientIceActor, isAmbientSeaActor, isAmbientWildlifeKind,
   ambientRandom, ambientHarborExclusions, createAmbientScene, validDolphinPath, validSailboatPath,
-  Box3, marine, flyingFish, kraken, seaTurtle, swim, voyage, ambientPathPoint, pointInAmbientBounds, segmentDistance,
+  Box3, Group, Matrix4, fieldResidents, marine, flyingFish, kraken, seaTurtle, swim, voyage, ambientPathPoint, pointInAmbientBounds, segmentDistance,
 } = createRequire(import.meta.url)(output);
 
 test("Sea meshes follow all three coastlines, calm the water at harbors and keep crests below the board", () => {
@@ -389,6 +390,70 @@ test("Sheep pause on blocked or hidden pastures and stay still with island life 
   }
 });
 
+test("3D residents rotate through their habitats and animate their joints even when standing still", () => {
+  const game = livingBoard();
+  const habitats = { ibex: "ore", owl: "wood", hen: "grain", beaver: "brick", sheepdog: "wool", fennec: "desert" };
+  for (const detailed of [true, false]) for (const winter of [true, false]) {
+    const life = makeAmbient(game, winter, detailed, true);
+    const moving = new Set(), poses = new Map();
+    for (let t = 0; t <= 75; t += .25) {
+      life.update(t);
+      const active = life.group.children.filter(child => child.isBatchedMesh && child.visible);
+      assert.ok(active.length <= (detailed ? 2 : 1));
+      for (const mesh of active) {
+        const { x, z } = mesh.position;
+        const hex = game.board.hexes.find(h => Math.abs(h.x - x) <= 12.01 && Math.abs(h.y - z) <= 38.01);
+        assert.equal(hex?.resource, habitats[mesh.name], mesh.name);
+        assert.notEqual(hex.id, game.robberHex);
+        if (hex.resource !== "desert") assert.ok(z - hex.y > 34);
+        const pose = [];
+        for (let i = 0; i < mesh.instanceCount; i++) {
+          const matrix = new Matrix4();
+          mesh.getMatrixAt(i, matrix);
+          pose.push(...matrix.elements);
+        }
+        assert.ok(pose.length > 16 && pose.every(Number.isFinite));
+        if (x !== hex.x) continue;
+        const first = poses.get(mesh);
+        if (!first) poses.set(mesh, pose);
+        else if (first.some((n, i) => n !== pose[i])) moving.add(mesh.name);
+      }
+    }
+    assert.deepEqual(moving, new Set(Object.keys(habitats)));
+    assert.equal(poses.size, 6, "Each species reuses one rig");
+    life.dispose();
+  }
+});
+
+test("Residents respect visible clearings, mobile limits, other wildlife, construction and robber moves", () => {
+  const game = livingBoard();
+  const group = new Group();
+  const land = fieldResidents(group, game, true, false);
+  const hex = game.board.hexes.find(h => h.resource === "grain");
+  const view = { x: hex.x - 40, y: hex.y, width: 80, height: 75 };
+  land.choose(1, true, true, view, []);
+  land.choose(2, false, true, view, [{ hexId: hex.id }]);
+  assert.equal(group.children.length, 0);
+  land.choose(3, false, true, view, []);
+  assert.ok(land.occupied(hex.id));
+  const hen = group.getObjectByName("hen");
+  const all = { x: -600, y: -600, width: 1200, height: 1200 };
+  land.choose(8, false, true, all, []);
+  assert.deepEqual(group.children.filter(child => child.visible), [hen]);
+  land.setGame({ ...game, robberHex: hex.id });
+  assert.equal(hen.visible, false);
+  const built = structuredClone(game);
+  Object.assign(built.board.vertices[hex.vertices[2]], { owner: "p", building: "city" });
+  land.setGame(built);
+  land.choose(16, false, false, view, []);
+  assert.equal(land.occupied(hex.id), false);
+  land.setGame(game);
+  land.choose(17, false, false, view, []);
+  assert.ok(hen.visible);
+  land.choose(18, false, false, { ...view, x: 1200 }, []);
+  assert.equal(hen.visible, false);
+});
+
 test("The automatic 3D schedule brings the whole living island to both detail levels in season", () => {
   const game = livingBoard();
   const view = visibleIsland({ camera: { x: 0, y: 0 }, width: 992, height: 552 },
@@ -669,17 +734,28 @@ test("Moored boats share a single moving mesh with fixed piers and freeze on win
 test("Wind, snow and the robber react to changes without leaving a stale pose on the board", () => {
   const game = livingBoard();
   const weather = installWeather(new MeshLambertMaterial(), new MeshLambertMaterial());
+  weather.nuggets.push({ hexId: 0, x: 20, y: 5, z: 24 });
   const life = makeAmbient(game, true, false, true, "wind", false, false, weather);
   life.update(0);
+  life.update(.43);
+  const glints = life.group.getObjectByName("ore-glints");
+  assert.equal(glints.count, 1);
+  assert.ok(weather.breeze.y > 0);
   life.update(1);
+  assert.equal(glints.visible, false);
   assert.ok(weather.gusts.some(gust => gust.y > 0));
   const snow = life.group.getObjectByName("snowfall");
   assert.ok(snow.visible && snow.instanceMatrix.array.every(Number.isFinite));
   life.update(11, true);
   assert.ok(!snow.visible && weather.gusts.every(gust => gust.y === 0));
+  life.setGame({ ...game, robberHex: 0 });
+  life.update(17.43);
+  assert.equal(glints.visible, false);
+  assert.equal(weather.breeze.z, 1);
   life.dispose();
   const quiet = makeAmbient(game, true, false, false, undefined, false, false, weather);
   assert.ok(weather.shadows.every(shadow => shadow.w === 0));
+  assert.equal(weather.breeze.y, 0);
   const colors = quiet.group.getObjectByName("sheep").instanceColor.array;
   quiet.setGame({ ...game, robberHex: game.board.hexes.find(hex => hex.resource === "wool").id });
   assert.equal(colors.filter(value => value < 1).length, 4 * 3);

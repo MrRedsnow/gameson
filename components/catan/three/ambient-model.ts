@@ -3,6 +3,19 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 type Point = [number, number, number];
 export const sides = [-1, 1] as const;
+// Keep small feet anchored to the ground even without a shadow map.
+export function contactPatch(length: number, width: number, winter: boolean) {
+  const geometry = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
+  const colors = new THREE.Float32BufferAttribute(new Float32Array(geometry.attributes.position.count * 4).fill(1), 4);
+  for (let i = 1; i < colors.count; i++) colors.setW(i, 0);
+  geometry.setAttribute("color", colors);
+  const material = new THREE.MeshBasicMaterial({ color: winter ? 0x213f65 : 0x24172a, transparent: true, vertexColors: true, depthWrite: false });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.y = .09;
+  mesh.scale.set(length, 1, width);
+  return mesh;
+}
+
 const up = new THREE.Vector3(0, 1, 0);
 const orbs = [new THREE.IcosahedronGeometry(1, 0), new THREE.IcosahedronGeometry(1, 1)];
 
