@@ -102,7 +102,7 @@ tab. When WebGL 2 is unavailable the button cycles between the two 2D views.
 
 Drag the board in any direction. Pinch, scroll or press + and − to zoom.
 The camera lowers from 48° to 40° as you approach the ground. Panning tilts it
-back toward the island center by at most 4° sideways and 2° vertically.
+back toward the island center by at most 5.5° sideways and 2° vertically.
 The WebGL scene and SVG targets share a projection and a single game state.
 The renderer loads on demand. The 36 individual ground textures can be
 regenerated with `node scripts/catan-ground.mjs`.

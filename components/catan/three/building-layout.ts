@@ -22,6 +22,6 @@ export function buildingTarget(x: number, y: number, city: boolean, diameter: nu
   const width = Math.max(city ? 62 : 46, diameter);
   const height = Math.max(top + bottom, diameter);
   const body = { x: x - width / 2, y: y + (bottom - top - height) / 2, width, height };
-  const tower = city ? { x: x - 44, y: y - 5 - 44 * rise, width: 46, height: 7 + 27 * rise } : undefined;
+  const tower = city ? { x: x - 45, y: y - 5 - 44 * rise, width: 47, height: 7 + 27 * rise } : undefined;
   return { body, tower };
 }

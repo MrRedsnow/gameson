@@ -60,8 +60,9 @@ test("3D blickt beim Zoomen tiefer und schwenkt auch am Rand nur leicht zur Inse
     for (const x of [-800, 0, 800]) for (const y of [-600, 0, 600]) {
       const { yaw, elevation } = islandProjection(constrainCamera({ x, y, zoom }, bounds, size), bounds, size);
       assert.equal(Math.sign(yaw), Math.sign(x));
-      assert.ok(Math.abs(degrees(yaw)) <= 4.00001);
+      assert.ok(Math.abs(degrees(yaw)) <= 5.50001);
       assert.ok(Math.abs(degrees(elevation) - angle) <= 2.00001);
+      if (zoom >= 3 && !y) near(degrees(yaw), Math.sign(x) * 5.5);
       if (y) assert.equal(Math.sign(angle - degrees(elevation)), Math.sign(y));
     }
   }

@@ -103,6 +103,7 @@ export function zoomCamera(camera: BoardCamera, bounds: BoardBounds, size: Viewp
 }
 
 const overviewElevation = 48;
+export const MAX_ISLAND_YAW_DEGREES = 5.5;
 
 // Use the space recovered by foreshortening, keeping even the outermost
 // masts in frame. Keep the 2D bounds and camera position across switches.
@@ -129,7 +130,7 @@ export function islandProjection(camera: BoardCamera, bounds: BoardBounds, size:
   const t = Math.min(1, radius);
   const near = clamp((camera.zoom - 1) / 1.75, 0, 1);
   const turn = (.72 + .28 * near) * t * t * (3 - 2 * t) / (radius || 1);
-  const yaw = 4 * x * turn * Math.PI / 180;
+  const yaw = MAX_ISLAND_YAW_DEGREES * x * turn * Math.PI / 180;
   const elevation = (overviewElevation - near * 8 - 2 * y * turn) * Math.PI / 180;
   const cos = Math.cos(yaw), sin = Math.sin(yaw), tilt = Math.sin(elevation);
   const fit = size.islandFit ?? islandOverviewFit(bounds, size);

@@ -13,6 +13,7 @@ const output = resolve(root, `.wrangler/test-artifacts/catan-3d-${process.pid}.c
 await mkdir(dirname(output), { recursive: true });
 await build({
   stdin: { contents: `
+    export { MAX_ISLAND_YAW_DEGREES } from "./lib/catan-camera";
     export { groundVariant, makeTerrain } from "./components/catan/three/terrain";
     export { makeSea } from "./components/catan/three/sea";
     export { harborLayouts } from "./lib/catan-harbor";
@@ -30,7 +31,7 @@ await build({
 after(() => rm(output, { force: true }));
 const {
   groundVariant, makeTerrain, makeSea, harborLayouts, makeAmbient, makePieces, makeBuildingPreview, buildingTarget, Vector3,
-  animal, Miniature, AMBIENT_WILDLIFE_SPRITES,
+  animal, Miniature, AMBIENT_WILDLIFE_SPRITES, MAX_ISLAND_YAW_DEGREES,
   visibleIsland, installWeather, MeshLambertMaterial, AMBIENT_DURATIONS, isAmbientIceActor, isAmbientSeaActor, isAmbientWildlifeKind,
   ambientRandom, ambientHarborExclusions, createAmbientScene, validDolphinPath, validSailboatPath,
 } = createRequire(import.meta.url)(output);
@@ -192,7 +193,7 @@ test("City upgrades read larger at every zoom and the roof and flag stay tappabl
       const mesh = piece.children[0], points = mesh.geometry.attributes.position;
       return Array.from({ length: points.count }, (_, i) => new Vector3().fromBufferAttribute(points, i).applyMatrix4(mesh.matrixWorld));
     });
-    for (const [pitch, turn] of [[48, 0], [38, 0], [50, 0], [40, -4], [40, 4]]) {
+    for (const [pitch, turn] of [[48, 0], [38, 0], [50, 0], [40, -MAX_ISLAND_YAW_DEGREES], [40, MAX_ISLAND_YAW_DEGREES]]) {
       const elevation = pitch * Math.PI / 180, yaw = turn * Math.PI / 180;
       const sin = Math.sin(yaw), cos = Math.cos(yaw);
       const [house, city] = models.map((points, index) => {
@@ -317,7 +318,7 @@ test("The automatic 3D schedule brings the whole living island to both detail le
 
 test("Routes follow the tilted camera at the actor's height and keep a voyage when water changes", () => {
   const camera = { x: 145, y: -127 };
-  const yaw = 4 * Math.PI / 180, elevation = 38 * Math.PI / 180, fit = 1.18;
+  const yaw = MAX_ISLAND_YAW_DEGREES * Math.PI / 180, elevation = 38 * Math.PI / 180, fit = 1.18;
   const frame = { camera, width: 215, height: 160 };
   const view = visibleIsland(frame, { yaw, elevation, fit });
   for (const altitude of [0, 23, 45, 64]) {
