@@ -21,3 +21,7 @@
 @media(max-width:420px) {
   .catan-hand-bar .catan-hand-feedback :is(.catan-hand-gain,.catan-hand-loss) { font-size:.625rem; }
 }
+.catan-resource-flights { position:fixed; inset:0; z-index:80; overflow:hidden; pointer-events:none; user-select:none; }
+.catan-resource-flight { position:absolute; top:0; left:0; display:grid; place-items:center; width:36px; height:36px; border:1px solid #d5f3d9; border-radius:50%; background:radial-gradient(circle at 35% 20%,#457663,#16362e 75%); box-shadow:inset 0 1px 3px #ffffff42,0 3px 10px #02181eb3,0 0 10px #b4ffd059; will-change:transform,opacity; }
+.catan-resource-flight>svg { width:26px; height:26px; filter:drop-shadow(0 1px 1px #0006); }
+.catan-play[data-catan-theme=winter] .catan-resource-flight { border-color:#d6fbff; background:radial-gradient(circle at 35% 20%,#49899d,#15344d 75%); }

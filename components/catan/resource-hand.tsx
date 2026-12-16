@@ -5,8 +5,8 @@ import { WalletCards } from "lucide-react";
 import { RESOURCES, RESOURCE_INFO, emptyResources, resourceCount, type CatanView, type Resource } from "@/lib/catan";
 import { resourceGainBatch, resourceLossBatch, type ResourceGainBatch, type ResourceLossBatch } from "@/lib/catan-resource-gains";
 import { ResourceIcon } from "./resource-icon";
+import { resourceArrivals } from "./resource-flights";
 
-const COUNTER_STEP_MS = 120;
 const HOLD_MS = 4000;
 const FADE_MS = 200;
 
@@ -38,7 +38,8 @@ export function playResourceGain(hand: HTMLElement, previous: CatanView, game: C
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const pops = new Map<HTMLElement, Animation>();
   let frame = 0; let holdTimer = 0; let fadeTimer = 0;
-  let started: number | null = null;
+  let started = 0;
+  let playback: ReturnType<typeof resourceArrivals> | undefined;
   let nextStep = 0;
   let disposed = false; let complete = false;
 
@@ -61,10 +62,15 @@ export function playResourceGain(hand: HTMLElement, previous: CatanView, game: C
     for (const resource of RESOURCES) setCount(cells[resource], final[resource]);
     setCount(totalCell, resourceCount(final));
   };
+  const stopArrivals = () => {
+    cancelAnimationFrame(frame);
+    playback?.dispose();
+    playback = undefined;
+  };
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    cancelAnimationFrame(frame); clearTimeout(holdTimer); clearTimeout(fadeTimer);
+    stopArrivals(); clearTimeout(holdTimer); clearTimeout(fadeTimer);
     pops.forEach((animation) => animation.cancel());
     paintFinal(); resourceCells.forEach(clearGain);
     hand.classList.remove("is-fading"); announcement.textContent = "";
@@ -73,7 +79,7 @@ export function playResourceGain(hand: HTMLElement, previous: CatanView, game: C
   };
   const finish = () => {
     if (disposed || complete) return;
-    complete = true; cancelAnimationFrame(frame); paintFinal();
+    complete = true; stopArrivals(); paintFinal();
     for (const resource of RESOURCES) setGain(cells[resource], batch.gains[resource]);
     announcement.textContent = `Erhalten: ${RESOURCES.filter((resource) => batch.gains[resource]).map((resource) => `${batch.gains[resource]} ${RESOURCE_INFO[resource].label}`).join(", ")}. ${netGain ? `Insgesamt +${netGain}. ` : ""}Neuer Bestand: ${RESOURCES.map((resource) => `${final[resource]} ${RESOURCE_INFO[resource].label}`).join(", ")}.`;
     holdTimer = window.setTimeout(() => {
@@ -101,20 +107,23 @@ export function playResourceGain(hand: HTMLElement, previous: CatanView, game: C
     if (disposed) return;
     // The page-level dice effect mounts after this hand. Waiting until the next
     // frame observes its actual lifecycle, including cancellation and reduced motion.
-    if (started === null) {
+    if (!playback) {
       if (document.documentElement.classList.contains("catan-dice-rolling")) { frame = requestAnimationFrame(tick); return; }
       started = now;
+      playback = resourceArrivals(hand, game.board, cells, batch.steps);
     }
-    const stepsDue = Math.min(batch.steps.length, Math.floor((now - started) / COUNTER_STEP_MS));
-    while (nextStep < stepsDue) {
-      const { resource } = batch.steps[nextStep++];
+    const elapsed = now - started;
+    playback.paint(elapsed);
+    const { arrivals } = playback;
+    while (nextStep < arrivals.length && arrivals[nextStep].at <= elapsed) {
+      const { resource } = arrivals[nextStep++];
       arrived[resource]++;
       display[resource] = Math.min(final[resource], display[resource] + 1);
       setCount(cells[resource], display[resource], true);
       setGain(cells[resource], arrived[resource]);
       setCount(totalCell, resourceCount(display));
     }
-    if (nextStep === batch.steps.length) finish();
+    if (nextStep === arrivals.length) finish();
     else frame = requestAnimationFrame(tick);
   };
   if (motion.matches) finish();

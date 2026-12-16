@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CatanGameUI } from "../../components/catan/game-ui";
 import { CatanDiceOverlay } from "../../components/catan/dice";
+import { ambientRandom } from "../../lib/catan-ambient";
 import { RESOURCES, RESOURCE_INFO, applyCatanAction, catanView, createCatanGame, emptyResources, legalRoads, legalSettlements, resourceCount, type CatanAction, type CatanGame, type Resource, type Resources } from "../../lib/catan";
 
 const seats = ["Anna", "Benjamin Alexander", "Clara", "Dominik Maximilian"].map((name, i) => ({ id: `gain-qa-${i}`, name }));
@@ -47,7 +48,8 @@ function fund(game: CatanGame, playerId: string, resources: Resources) {
 }
 
 export function resourceGainFixture(scenario: Scenario): Fixture {
-  let game = acceptMap(createCatanGame(seats, 12, () => 0), applyCatanAction);
+  const random = ambientRandom("harvest-2841");
+  let game = acceptMap(createCatanGame(seats, 12, max => Math.floor(random() * max)), applyCatanAction);
   const viewer = game.players[0].id;
   const reserved = new Set([CITY_VERTEX, SECOND_VERTEX]);
   for (const id of [...reserved]) for (const edgeId of game.board.vertices[id].edges) {

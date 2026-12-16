@@ -38,6 +38,7 @@ class Node {
   hidden = false;
   textContent = "";
   animations = [];
+  closest() { return null; }
   querySelector(selector) { return this.queries.get(selector) ?? null; }
   animate() { const animation = { cancelled: false, cancel() { this.cancelled = true; } }; this.animations.push(animation); return animation; }
 }
@@ -97,7 +98,7 @@ function start(env, { before = emptyResources(5), gains = { wood: 3 }, losses = 
   const resources = Object.fromEntries(RESOURCES.map((resource) => [resource, before[resource] + received[resource] - (losses[resource] ?? 0)]));
   const steps = RESOURCES.flatMap((resource) => Array.from({ length: received[resource] }, (_, index) => ({ id: `${resource}:${index}`, resource, hexId: origins[resource]?.[index] ?? null, ...(trade && { trade }) })));
   const previous = { me: { id: "a", resources: before } };
-  const current = { me: { id: "a", resources } };
+  const current = { me: { id: "a", resources }, board: env.board };
   const playback = playResourceGain(env.hand, previous, current, { id: "qa", gains: received, steps });
   return { playback, resources };
 }
@@ -143,7 +144,7 @@ test("gains increment every 120ms with cumulative badges only on individual reso
   assert.match(env.announcement.textContent, /Erhalten: 3 Holz/);
 });
 
-test("board receipts wait for the dice lifecycle and update the hand without flights", (t) => {
+test("board receipts without a visible 3D board wait for the dice and count without flights", (t) => {
   const env = environment(t);
   env.document.documentElement.classList.add("catan-dice-rolling");
   start(env, { gains: { wood: 1 }, origins: { wood: [0] } });
@@ -154,6 +155,83 @@ test("board receipts wait for the dice lifecycle and update the hand without fli
   env.frameAt(2329); assert.equal(env.count("wood"), 5);
   env.frameAt(2330); assert.equal(env.count("wood"), 6); assert.equal(env.gain("wood"), "+1");
   assert.equal(env.count("total"), 26);
+});
+
+function showIsland(env) {
+  const matrix = { a: 2, b: .25, c: -.5, d: 1.25, e: 80, f: 200 };
+  env.board = { hexes: [{ x: 40, y: 20 }, { x: 120, y: 60 }] };
+  Object.assign(window, { innerWidth: 480, innerHeight: 640 });
+  const viewport = { getBoundingClientRect: () => ({ left: 10, top: 90, right: 470, bottom: 600 }) };
+  const world = new Node();
+  const ground = new Node();
+  const board = ".catan-board[data-catan-3d]";
+  ground.getScreenCTM = () => matrix;
+  ground.closest = selector => selector === ".catan-board-viewport" ? viewport : selector === board ? world : null;
+  world.queries.set(board + " [data-catan-ground]", ground);
+  env.hand.closest = selector => selector === ".catan-world" ? world : null;
+  const flights = new Set();
+  world.append = layer => { layer.remove = () => flights.clear(); };
+  env.document.createElement = tag => tag === "div" ? {
+    setAttribute() {},
+    append(node) { flights.add(node); node.remove = () => flights.delete(node); },
+  } : { style: {}, append(resource) { this.resource = resource; } };
+  for (const [resource, cell] of Object.entries(env.cells)) cell.queries.set("svg", {
+    cloneNode: () => resource,
+    getBoundingClientRect: () => ({ left: 70, top: 30, width: 20, height: 20 }),
+  });
+  return { matrix, ground, flights: () => Array.from(flights) };
+}
+
+test("3D receipts launch from the projected field after the dice and count each arrival once", t => {
+  const env = environment(t);
+  const { matrix, flights } = showIsland(env);
+  env.document.documentElement.classList.add("catan-dice-rolling");
+  start(env, { gains: { wood: 2, wool: 1 }, origins: { wood: [0, 0], wool: [1] } });
+  env.frameAt(0); env.frameAt(2000);
+  assert.equal(flights().length, 0);
+  env.document.documentElement.classList.remove("catan-dice-rolling");
+  matrix.e += 10;
+  env.frameAt(2100);
+  assert.match(flights()[0].style.transform, /^translate3d\(160px,235px,/);
+  env.frameAt(2160);
+  assert.deepEqual(flights().map(f => f.resource), ["wood", "wool"]);
+  matrix.e += 20;
+  env.frameAt(2240);
+  assert.match(flights()[2].style.transform, /^translate3d\(180px,235px,/);
+  env.frameAt(2799);
+  assert.equal(env.count("total"), 25);
+  env.frameAt(2800);
+  assert.equal(env.gain("wood"), "+1"); assert.equal(flights().length, 2);
+  env.frameAt(2860);
+  assert.equal(env.gain("wool"), "+1"); assert.equal(flights().length, 1);
+  env.frameAt(2940);
+  assert.equal(env.gain("wood"), "+2"); assert.equal(env.count("total"), 28);
+  assert.equal(flights().length, 0); assert.equal(env.frames.size, 0);
+});
+
+test("clipped and unattributed gains use the normal counter while a visible 3D field still flies", t => {
+  const env = environment(t);
+  const { matrix, flights } = showIsland(env);
+  matrix.e += 240;
+  start(env, { gains: { wood: 1, wool: 1, ore: 1 }, origins: { wood: [0], wool: [1] } });
+  env.frameAt(0); env.frameAt(240);
+  assert.deepEqual(flights().map(f => f.resource), ["wood"]);
+  assert.equal(env.gain("wool"), "+1"); assert.equal(env.gain("ore"), "+1");
+  assert.equal(env.gain("wood"), null);
+  env.motion.matches = true; env.motion.emit("change");
+  assert.equal(flights().length, 0); assert.equal(env.count("total"), 28);
+  assert.equal(env.frames.size, 0);
+});
+
+test("leaving 3D removes the flying icons and still settles the hand", t => {
+  const env = environment(t);
+  const { flights, ground } = showIsland(env);
+  start(env, { gains: { wood: 2 }, origins: { wood: [0, 0] } });
+  env.frameAt(0); assert.equal(flights().length, 1);
+  ground.closest = () => null;
+  env.frameAt(50); assert.equal(flights().length, 0);
+  env.frameAt(160); assert.equal(flights().length, 0);
+  env.frameAt(850); assert.equal(env.count("wood"), 7);
 });
 
 test("reduced motion immediately displays final counts and resource badges without a pop", (t) => {
@@ -179,10 +257,14 @@ test("gain badges hold four seconds after the last arrival, then fade and clean 
   assert.equal(env.document.size, 0); assert.equal(env.motion.size, 0); assert.equal(env.timers.size, 0);
 });
 
-test("dispose cancels pending frames, settles counts and removes listeners", (t) => {
-  const env = environment(t); const { playback } = start(env, { gains: { wood: 2 }, origins: { wood: [0, 0] } });
+test("dispose cancels pending frames, settles counts and removes flights and listeners", (t) => {
+  const env = environment(t);
+  const { flights } = showIsland(env);
+  const { playback } = start(env, { gains: { wood: 2 }, origins: { wood: [0, 0] } });
   env.frameAt(0); assert.equal(env.frames.size, 1);
+  assert.equal(flights().length, 1);
   playback.dispose(); playback.dispose();
+  assert.equal(flights().length, 0);
   assert.equal(env.count("wood"), 7); assert.equal(env.count("total"), 27);
   assert.equal(env.frames.size, 0); assert.equal(env.timers.size, 0);
   assert.equal(env.gain("wood"), null); assert.equal(env.document.size, 0); assert.equal(env.motion.size, 0);
