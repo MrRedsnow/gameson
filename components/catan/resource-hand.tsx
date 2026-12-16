@@ -158,7 +158,7 @@ export function playResourceLoss(hand: HTMLElement, batch: ResourceLossBatch) {
   return { dispose };
 }
 
-export function CatanResourceHand({ game, animationBaseline = 0 }: { game: CatanView; animationBaseline?: number }) {
+export function CatanResourceHand({ game, animationBaseline = 0, interactive = false }: { game: CatanView; animationBaseline?: number; interactive?: boolean }) {
   const hand = useRef<HTMLDivElement>(null);
   const seen = useRef(game);
   const playback = useRef<ReturnType<typeof playResourceGain> | null>(null);
@@ -194,12 +194,15 @@ export function CatanResourceHand({ game, animationBaseline = 0 }: { game: Catan
 
   return <div ref={hand} className={`catan-hand-bar ${discardCount > 0 ? "is-alert" : count > 7 ? "is-warn" : ""}`}>
     <div className="catan-hand-strip" role="group" aria-label={`Deine Rohstoffe: ${RESOURCES.map((resource) => `${resources[resource]} ${RESOURCE_INFO[resource].label}`).join(", ")}`}>
-      {RESOURCES.map((resource) => <span key={resource} className="catan-hand-resource" data-catan-resource={resource}><ResourceIcon resource={resource} /><b className="catan-hand-count">{resources[resource]}</b><small>{RESOURCE_INFO[resource].label}</small><span className="catan-hand-feedback"><em className="catan-hand-gain" hidden aria-hidden="true" /><em className="catan-hand-loss" hidden aria-hidden="true" /></span></span>)}
-      <span className="catan-hand-resource catan-hand-total" role="group" aria-label={countLabel + warning}>
+      {RESOURCES.map((resource) => <button key={resource} type="button" disabled={!interactive} className="catan-hand-resource" data-catan-resource={resource}>
+        <ResourceIcon resource={resource} /><b className="catan-hand-count">{resources[resource]}</b><small>{RESOURCE_INFO[resource].label}</small>
+        <span className="catan-hand-feedback"><em className="catan-hand-gain" hidden aria-hidden="true" /><em className="catan-hand-loss" hidden aria-hidden="true" /></span>
+      </button>)}
+      <button type="button" disabled={!interactive} className="catan-hand-resource catan-hand-total" data-catan-resource="cards" aria-label={countLabel + warning}>
         <WalletCards aria-hidden="true" />
         <b className="catan-hand-count">{count}</b>
         <small>Karten</small>
-      </span>
+      </button>
     </div>
     <span className="sr-only" data-catan-gain-announcement role="status" aria-live="polite" aria-atomic="true" />
     <span className="sr-only" data-catan-loss-announcement role="status" aria-live="polite" aria-atomic="true" />

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRightLeft, BookOpen, Castle, Check, Dices, FileBadge, Flag, Hammer, Map as MapIcon, Maximize2, Minimize2, Route, Trophy, Users, Volume2, VolumeX, WifiOff, type LucideIcon } from "lucide-react";
+import { ArrowRightLeft, BookOpen, Castle, Check, Dices, FileBadge, Flag, Hammer, Map as MapIcon, Maximize2, Minimize2, Route, Trophy, Users, VenetianMask, Volume2, VolumeX, WifiOff, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CatanBoard, ResourceIcon, boardAction, type BoardMode } from "./board";
 import { CatanDice } from "./dice";
@@ -16,12 +16,12 @@ import { CatanEventNotice } from "./event-notice";
 import { CatanScoreboard, CatanStatusPlayerStats } from "./scoreboard";
 import { CardsPanel } from "./cards-panel";
 import { OverviewPanel, type OverviewPage } from "./overview-panel";
-import { Screen, type Send } from "./play-primitives";
+import { ResourceAmounts, Screen, type Send } from "./play-primitives";
 import { MapVoteActions } from "./map-vote";
 import { TradePanel } from "./trade-panel";
 import { useIslandFullscreen } from "./use-island-fullscreen";
 import { useFullscreenMenu, type FullscreenMenu } from "./use-fullscreen-menu";
-import { COSTS, MAX_TARGET_POINTS, MIN_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, canAfford, isTradeRecipient, legalCities, legalRoads, legalSettlements, mapVoteProgress, victoryPoints, type CatanView, type Resources } from "@/lib/catan";
+import { COSTS, MAX_TARGET_POINTS, MIN_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, canAfford, cheatResourceLimits, emptyResources, isTradeRecipient, legalCities, legalRoads, legalSettlements, mapVoteProgress, resourceCount, victoryPoints, type CatanView, type Resources } from "@/lib/catan";
 import { DEFAULT_CATAN_MAP_THEME, type CatanMapTheme } from "@/lib/catan-map-theme";
 import { catanTurnStatus } from "@/lib/catan-status";
 import { buildPhaseUnavailable, buildUnavailable, missingResources, type BuildKind } from "@/lib/catan-ux";
@@ -65,12 +65,26 @@ function Cost({ cost, available }: { cost: Partial<Resources>; available?: Resou
     return <span key={r} data-catan-cost={r} title={RESOURCE_INFO[r].label}><ResourceIcon resource={r} /><b className={missing ? "is-missing" : undefined}>{cost[r]}</b><span className="sr-only"> {RESOURCE_INFO[r].label}{missing ? ` benötigt, ${available[r]} vorhanden` : ""}</span></span>;
   })}</span>;
 }
-export type CatanTab = "insel" | "karten" | "bauen" | "handel" | "uebersicht";
+export type CatanTab = "insel" | FullscreenMenu;
 export const CATAN_TABS: { id: CatanTab; label: string; fullLabel?: string; Icon: LucideIcon }[] = [
   { id: "insel", label: "Insel", Icon: MapIcon }, { id: "karten", label: "Entw.", fullLabel: "Entwicklungskarten", Icon: FileBadge },
   { id: "bauen", label: "Bauen", Icon: Hammer }, { id: "handel", label: "Handel", Icon: ArrowRightLeft }, { id: "uebersicht", label: "Übersicht", Icon: Users },
 ];
 const SPECTATOR_TABS = CATAN_TABS.filter(({ id }) => id === "insel" || id === "uebersicht");
+const CHEAT_SEQUENCE = [...RESOURCES, "cards", ...[...RESOURCES].reverse()];
+
+function CheatPanel({ game, busy, send, onClose }: { game: CatanView; busy: boolean; send: Send; onClose: () => void }) {
+  const [resources, setResources] = useState(emptyResources());
+  const available = cheatResourceLimits(game);
+  const confirm = async () => {
+    if (await send({ type: "cheat", resources })) onClose();
+  };
+  return <Screen title="Cheatmenü" headingIcon={<VenetianMask />} onClose={onClose}
+    subtitle="Alle sehen danach „Hat gemogelt“."
+    actions={<Button className="catan-primary" disabled={busy || !resourceCount(resources) || !canAfford(available, resources)} onClick={confirm}>Rohstoffe nehmen</Button>}>
+    <ResourceAmounts label="Aus der Bank" value={resources} maximum={available} onChange={setResources} disabled={busy} />
+  </Screen>;
+}
 
 export function suggestedTab(game: CatanView): CatanTab {
   if (game.phase === "finished") return "uebersicht";
@@ -93,6 +107,9 @@ export function navigationTask(game: CatanView): { key: string; tab: CatanTab } 
 
 export function resolveNavigation(game: CatanView, state: { task: string | null; tab: CatanTab }) {
   const task = navigationTask(game);
+  if (state.tab === "cheat" && game.players[game.currentPlayer].id !== game.me?.id) {
+    return { task: task?.key ?? null, tab: suggestedTab(game) };
+  }
   if (task?.key === state.task || (!task && state.task === null)) return state;
   return { task: task?.key ?? null, tab: task?.tab ?? state.tab };
 }
@@ -143,6 +160,9 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const setOverviewPage = (page: OverviewPage) => setOverviewChoice({ finished: game.phase === "finished", page });
   const voting = game.phase === "map_vote";
   const me = game.me; const active = game.players[game.currentPlayer]; const own = !voting && active.id === me?.id;
+  const handInteractive = own && game.phase !== "finished" && !busy && !offline && Boolean(sendAction);
+  const cheatStep = useRef(0);
+  useLayoutEffect(() => { cheatStep.current = 0; }, [game.id, game.turn, game.setupIndex, handInteractive]);
   const tabs = me ? CATAN_TABS : SPECTATOR_TABS;
   const discardCount = me && game.phase === "discard" ? game.discards[me.id] ?? 0 : 0;
   const needsDiscard = discardCount > 0;
@@ -154,12 +174,12 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   if (buildChoice && chosenBuild === null) setBuildChoice(null);
   const navigation = resolveNavigation(game, choice);
   if (navigation !== choice) setChoice(navigation);
-  const tab = navigation.tab;
+  const tab = navigation.tab === "cheat" ? "insel" : navigation.tab;
   const collapseMenu = useCallback(() => setChoice((current) => ({ ...current, tab: "insel" })), []);
   const fullscreen = useIslandFullscreen(collapseMenu);
   const { expanded } = fullscreen;
   const selectTab = useCallback((next: CatanTab) => setChoice({ task: navigation.task, tab: next }), [navigation.task]);
-  const activeMenu = tab !== "insel" ? tab : null;
+  const activeMenu = navigation.tab === "insel" ? null : navigation.tab;
   if (scoreboardOpen && (activeMenu || voting)) setScoreboardOpen(false);
   const selectMenu = useCallback((next: FullscreenMenu | null) => selectTab(next ?? "insel"), [selectTab]);
   const { bindNav: menuNavRef, bindBoard: menuBoardRef, close: closeMenu, click: clickMenu } = useFullscreenMenu(activeMenu, selectMenu, expanded, navigation.task);
@@ -170,7 +190,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     fullscreenToggleRef.current?.focus({ preventScroll: true });
   }, [expanded]);
   const panelProps = (id: FullscreenMenu) => {
-    const { label, fullLabel } = CATAN_TABS.find((item) => item.id === id)!;
+    const { label, fullLabel } = id === "cheat" ? { label: "Cheatmenü" } : CATAN_TABS.find((item) => item.id === id)!;
     return {
       "data-state": activeMenu === id ? "active" : "inactive",
       "data-catan-menu-panel": id,
@@ -195,6 +215,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     try {
       const accepted = await sendAction(action);
       if (!accepted) sounds.cue("ui_error");
+      else if (action.type === "cheat" && game.phase === "main") { setBuild(null); setSelection(null); }
       else if (action.type === "cancel_trade") sounds.cue("ui_cancel");
       else if (action.type === "accept_trade") {
         const offerTask = `offer:${action.offerId}`;
@@ -306,6 +327,14 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   }, [scoreboardOpen, expanded, activeMenu, closeMenu, fullscreen, sounds]);
   return <div ref={playRef} role="region" aria-label="Catan-Spiel" data-catan-spectator={!me || undefined} data-catan-sequence={game.sequence} data-catan-theme={winterEnabled ? "winter" : undefined} className={`catan-play${voting ? " is-map-vote" : ""}${expanded ? " is-board-expanded" : ""}${activeMenu ? " is-menu-open" : ""}`} onClickCapture={(event) => {
     const control = event.target instanceof Element ? event.target.closest("button, [role='button']") : null;
+    if (handInteractive) {
+      const tile = control?.getAttribute("data-catan-resource");
+      cheatStep.current = tile === CHEAT_SEQUENCE[cheatStep.current] ? cheatStep.current + 1 : tile === CHEAT_SEQUENCE[0] ? 1 : 0;
+      if (cheatStep.current === CHEAT_SEQUENCE.length) {
+        cheatStep.current = 0;
+        selectTab("cheat");
+      }
+    }
     if (control?.getAttribute("data-catan-sound") === "cancel" && !control.hasAttribute("disabled") && control.getAttribute("aria-disabled") !== "true") sounds.cue("ui_cancel");
   }}>
     <div className={`catan-status-bar${own ? " is-yours" : ""}`}>
@@ -345,7 +374,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     </div>
     <div className="catan-world">
     <div ref={setSeaTarget} className="catan-world-sea" data-catan-frozen={winterEnabled || undefined} aria-hidden="true" />
-    {me && (!voting || expanded) && <CatanResourceHand game={game} animationBaseline={animationBaseline} />}
+    {me && (!voting || expanded) && <CatanResourceHand game={game} animationBaseline={animationBaseline} interactive={handInteractive} />}
     {!voting && <CatanEventNotice game={game} animationBaseline={animationBaseline} />}
 
     <div ref={menuBoardRef} className="catan-menu-stage">
@@ -391,7 +420,10 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     <div className="catan-tab-panel is-game-menu" {...panelProps("bauen")}><Screen onClose={() => closeMenu(true)} title="Bauen" subtitle={chosenBuild === "development" ? "Du zahlst die angezeigten Rohstoffe." : chosenBuild ? "Danach auf der Insel platzieren." : "Baukosten und verfügbare Optionen"} headingIcon={<Hammer />} actions={<Button className="catan-primary" disabled={busy || chosenBuild === null} onClick={(event) => { if (chosenBuild) void startBuild(chosenBuild, event.detail === 0); }}><Hammer />Auswählen</Button>}>
       <BuildChoices game={game} busy={busy} selected={chosenBuild} onBuild={(kind) => setBuildChoice({ context: buildContext, kind })} />
     </Screen></div>
-    <div className="catan-tab-panel is-game-menu" {...panelProps("handel")}><TradePanel onClose={() => closeMenu(true)} game={game} send={send} busy={busy} menuOpen={activeMenu === "handel"} /></div></>}
+    <div className="catan-tab-panel is-game-menu" {...panelProps("handel")}><TradePanel onClose={() => closeMenu(true)} game={game} send={send} busy={busy} menuOpen={activeMenu === "handel"} /></div>
+    {activeMenu === "cheat" && <div className="catan-tab-panel is-game-menu" {...panelProps("cheat")}>
+      <CheatPanel game={game} send={send} busy={busy || offline} onClose={() => closeMenu(true)} />
+    </div>}</>}
     <div className="catan-tab-panel is-game-menu" {...panelProps("uebersicht")}><OverviewPanel onClose={() => closeMenu(true)} game={game} page={overviewPage} setPage={setOverviewPage} activity={activity.all} unreadActivity={activity.unread} unread={activity.unread.length} onRead={activity.read} local={local} onHide={onHide ? hideHand : undefined} onRematch={onRematch} lobbyHref={lobbyHref} busy={busy} ambientEnabled={ambient.enabled} onAmbientChange={ambient.setEnabled} waterEnabled={water.enabled} onWaterChange={water.setEnabled} mapThemeOverride={mapTheme.override} defaultMapTheme={defaultMapTheme} onMapThemeChange={mapTheme.setOverride} /></div>
     </div>
     </div>

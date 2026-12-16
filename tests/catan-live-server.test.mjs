@@ -111,6 +111,20 @@ test("four authenticated clients receive confirmed builds immediately with priva
     assert.ok(state.game.notifications.every((notice) => notice.playerId === null || notice.playerId === state.me.id));
   });
   assert.equal(initial[0].state.game.board.vertices[position].owner, null);
+
+  const move = { type: "cheat", resources: { wood: 2, ore: 1 } };
+  const other = seats.find((seat) => seat !== actor);
+  assert.equal((await command(other.session, "move", { move })).status, 400);
+  const taken = await command(actor.session, "move", { move });
+  assert.equal(taken.status, 200);
+  const receipts = await Promise.all(live.map((client) => client.next((message) => message.type === "state" && message.state.lobby.revision === taken.body.state.lobby.revision)));
+  for (const { state: { game } } of receipts) {
+    assert.equal(game.log.at(-1).status.text, "Hat gemogelt.");
+    assert.equal(game.log.at(-1).status.playerId, actorId);
+    assert.equal(game.me.resources.wood, game.me.id === actorId ? 2 : 0);
+    if (game.me.id !== actorId) assert.ok(game.notifications.every((notice) => notice.id <= built.body.state.game.sequence));
+  }
+
   const road = legalRoads(built.body.state.game, actorId, built.body.state.game.setupVertex)[0];
   const street = await command(actor.session, "move", { move: { type: "build", building: "road", position: road } });
   const streets = await Promise.all(live.map((client) => client.next((message) => message.type === "state" && message.state.lobby.revision === street.body.state.lobby.revision)));

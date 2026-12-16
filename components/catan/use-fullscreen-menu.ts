@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
-export type FullscreenMenu = "karten" | "bauen" | "handel" | "uebersicht";
+export type FullscreenMenu = "karten" | "bauen" | "handel" | "uebersicht" | "cheat";
 
 /** Click-only menus keep their contents mounted while the island is explored. */
 export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: FullscreenMenu | null) => void, expanded: boolean, task: string | null) {
@@ -12,11 +12,13 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
   const bindNav = useCallback((element: HTMLElement | null) => { nav.current = element; }, []);
   const bindBoard = useCallback((element: HTMLDivElement | null) => { board.current = element; }, []);
   const panel = useCallback((menu: FullscreenMenu) => nav.current?.closest(".catan-play")?.querySelector<HTMLElement>(`[data-catan-fullscreen-panel="${menu}"]`), []);
+  const trigger = useCallback((menu: string) => menu === "cheat"
+    ? nav.current?.closest(".catan-play")?.querySelector<HTMLButtonElement>('.catan-hand-resource[data-catan-resource="wood"]')
+    : nav.current?.querySelector<HTMLButtonElement>(`[data-catan-menu-trigger="${menu}"]`), []);
   const close = useCallback((restoreFocus = true) => {
-    const trigger = active && nav.current?.querySelector<HTMLButtonElement>(`[data-catan-menu-trigger="${active}"]`);
     select(null);
-    if (restoreFocus && trigger) trigger.focus();
-  }, [active, select]);
+    if (restoreFocus && active) trigger(active)?.focus();
+  }, [active, select, trigger]);
   const click = useCallback((menu: FullscreenMenu) => {
     if (active === menu) close();
     else select(menu);
@@ -28,10 +30,10 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
     if (next && next !== previous) next.focus();
     // A confirmed action can remove the focused button before the menu closes.
     if (!next && previous && (previous.contains(document.activeElement) || document.activeElement === document.body)) {
-      nav.current?.querySelector<HTMLButtonElement>(`[data-catan-menu-trigger="${previous.dataset.catanFullscreenPanel}"]`)?.focus();
+      trigger(previous.dataset.catanFullscreenPanel!)?.focus();
     }
     previousPanel.current = next;
-  }, [active, panel]);
+  }, [active, panel, trigger]);
 
   useEffect(() => {
     if (!active) return;

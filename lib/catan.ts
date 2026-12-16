@@ -88,6 +88,7 @@ export type CatanAction =
   | { type: "resolve_map_tie"; mapId: string; accept: boolean }
   | { type: "build"; building: "road" | "settlement" | "city"; position: number }
   | { type: "roll" } | { type: "end_turn" } | { type: "buy_development" }
+  | { type: "cheat"; resources: Partial<Resources> }
   | { type: "discard"; resources: Partial<Resources> }
   | { type: "move_robber"; hex: number } | { type: "steal"; victimId: string }
   | { type: "bank_trade"; give: Resource; receive: Resource }
@@ -98,6 +99,15 @@ export type CatanAction =
 export function emptyResources(value = 0): Resources { return { wood: value, brick: value, wool: value, grain: value, ore: value }; }
 export function resourceCount(resources: Partial<Resources>) { return RESOURCES.reduce((n, key) => n + (resources[key] ?? 0), 0); }
 export function canAfford(resources: Resources, cost: Partial<Resources>) { return RESOURCES.every((r) => resources[r] >= (cost[r] ?? 0)); }
+export function cheatResourceLimits(game: CatanGame | CatanView): Resources {
+  if (!game.phase.startsWith("setup")) return game.bank;
+  // A second settlement must still be able to collect from up to three adjacent fields.
+  const placed = game.setupIndex + (game.phase === "setup_road" ? 1 : 0);
+  const pending = Math.min(game.players.length, game.players.length * 2 - placed);
+  const available = emptyResources();
+  for (const r of RESOURCES) available[r] = Math.max(0, game.bank[r] - 3 * pending);
+  return available;
+}
 export function isTradeRecipient(offer: TradeOffer | null, playerId: string): boolean {
   return Boolean(offer && offer.fromId !== playerId && (offer.toId === null || offer.toId === playerId) && !offer.declinedBy?.includes(playerId));
 }
@@ -653,6 +663,14 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
         game.discards = Object.fromEntries(game.players.filter((p) => resourceCount(p.resources) > 7).map((p) => [p.id, Math.floor(resourceCount(p.resources) / 2)]));
         game.returnPhase = "main"; game.phase = Object.keys(game.discards).length ? "discard" : "robber";
       } else { produce(game, roll); game.phase = "main"; }
+      break;
+    }
+    case "cheat": {
+      const bag = readResources(action.resources, game.playerTier);
+      assert(resourceCount(bag) > 0, "Wähle mindestens einen Rohstoff.");
+      assert(canAfford(cheatResourceLimits(game), bag), "In der Bank sind nicht genügend Rohstoffe verfügbar.");
+      transfer(game.bank, player.resources, bag);
+      logAction(`${player.name} hat gemogelt.`, "Hat gemogelt.");
       break;
     }
     case "discard": {

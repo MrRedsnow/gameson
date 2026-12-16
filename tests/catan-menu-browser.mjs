@@ -207,6 +207,47 @@ async function assertFullscreenChrome(page, width, height) {
   await expect(roll.getByRole("img", { name: "Würfel: 3 und 3, Summe 6", exact: true })).toBeVisible();
   await expect(roll).toHaveText("");
 }
+async function assertCheatMenu() {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+  page.on("pageerror", (error) => errors.push(error.message));
+  await loadPreview(page);
+  const hand = page.locator(".catan-hand-strip");
+  const sequence = ["Holz", "Lehm", "Wolle", "Getreide", "Erz", "Karten", "Erz", "Getreide", "Wolle", "Lehm", "Holz"];
+  const tap = async (names) => {
+    for (const name of names) await hand.getByText(name, { exact: true }).tap();
+  };
+  const panel = page.getByRole("dialog", { name: "Cheatmenü" });
+  const confirm = panel.getByRole("button", { name: "Rohstoffe nehmen" });
+  const hint = page.locator(".catan-status-hint");
+  const original = await hint.textContent();
+  await tap(sequence.filter((_, index) => index !== 2));
+  await expect(panel).toHaveCount(0);
+  await tap(sequence.slice(0, -1));
+  await expect(panel).toHaveCount(0);
+  await tap(["Holz"]);
+  await expect(panel).toBeFocused();
+  await expect(confirm).toBeDisabled();
+  await panel.getByRole("button", { name: /mehr Lehm/ }).tap();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(hand.locator("button").first()).toBeFocused();
+  await expect(hint).toHaveText(original);
+
+  await page.locator(".catan-fullscreen-toggle").tap();
+  await tap(sequence);
+  await expect(confirm).toBeDisabled();
+  for (const name of ["Holz", "Holz", "Erz"]) await panel.getByRole("button", { name: `Aus der Bank: mehr ${name}` }).tap();
+  await page.screenshot({ path: `${output}cheat-menu.png` });
+  await confirm.tap();
+  await expect(panel).toHaveCount(0);
+  await expect(hand.locator("b")).toHaveText(["7", "5", "5", "5", "6", "28"]);
+  await expect(hint).toHaveText("Hat gemogelt");
+  await qa(page, () => page.getByLabel("Perspektive").selectOption("qa-1"));
+  await expect(hint).toHaveText("Hat gemogelt");
+  await expect(hand.locator("button:disabled")).toHaveCount(6);
+  await expect(page.locator(".catan-event-notice")).toBeHidden();
+  await page.close();
+}
 async function assertTradeEditor() {
   const tradePage = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
   tradePage.on("pageerror", (error) => errors.push(error.message));
@@ -328,6 +369,7 @@ async function assertOneSidedTrades() {
   await page.close();
 }
 try {
+  await assertCheatMenu();
   for (const [width, height] of sizes) {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
     page.on("pageerror", (error) => errors.push(error.message));

@@ -1,7 +1,7 @@
 import { acceptMap, terrainGroups } from "./catan-helpers.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RESOURCES, COSTS, DEFAULT_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, createBoard, createCatanGame, applyCatanAction, legalSettlements, legalRoads, legalCities, pieceCounts, longestRoadLength, victoryPoints, tradeRatio, resourceCount, emptyResources, canAfford, isTradeRecipient, catanView, localActorId, catanResourceCardsPerType } from "../lib/catan.ts";
+import { RESOURCES, COSTS, DEFAULT_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, createBoard, createCatanGame, applyCatanAction, legalSettlements, legalRoads, legalCities, pieceCounts, longestRoadLength, victoryPoints, tradeRatio, resourceCount, emptyResources, canAfford, cheatResourceLimits, isTradeRecipient, catanView, localActorId, catanResourceCardsPerType } from "../lib/catan.ts";
 
 const seats = ["Anna", "Ben", "Clara", "David"].map((name, i) => ({ id: `p${i}`, name }));
 const extendedSeats = [...seats, ...["Eva", "Finn", "Greta", "Hugo"].map((name, i) => ({ id: `p${i + 4}`, name }))];
@@ -275,6 +275,52 @@ test("Bank und Häfen erlauben 4:1, 3:1 und passende 2:1-Tausche", () => {
   fund(g, p.id, { wood: 2 }); g = act(g, { type: "bank_trade", give: "wood", receive: "ore" });
   assert.equal(active(g).resources.wood, 0); assert.equal(active(g).resources.ore, 1); invariant(g);
   assert.throws(() => act(g, { type: "bank_trade", give: "ore", receive: "ore" }), /unterschiedliche/);
+});
+
+test("Cheat überträgt nur die gewählten Bankkarten an die Person am Zug und zeigt allen den Status", () => {
+  const before = started();
+  for (const game of [before, act(before, { type: "roll" }, () => 0)]) {
+    const player = active(game);
+    const next = act(game, { type: "cheat", resources: { wood: 2, grain: 1 } });
+    assert.deepEqual(active(next).resources, { ...player.resources, wood: player.resources.wood + 2, grain: player.resources.grain + 1 });
+    assert.deepEqual(next.bank, { ...game.bank, wood: game.bank.wood - 2, grain: game.bank.grain - 1 });
+    assert.deepEqual(next.players.slice(1), game.players.slice(1));
+    for (const key of ["currentPlayer", "turn", "phase", "dice"]) assert.deepEqual(next[key], game[key], key);
+    invariant(next);
+    for (const viewer of [player.id, game.players[1].id, null]) {
+      const view = catanView(next, viewer);
+      assert.equal(view.log.at(-1).text, `${player.name} hat gemogelt.`);
+      assert.deepEqual(view.log.at(-1).status, { playerId: player.id, turn: game.turn, phase: game.phase, text: "Hat gemogelt." });
+    }
+  }
+});
+
+test("Cheat lehnt fremde Züge, ungültige Mengen und fehlende Bankkarten ohne Teilbuchung ab", () => {
+  const game = fresh(); game.phase = "main"; game.turn = 1;
+  fund(game, game.players[1].id, { wood: game.bank.wood - 1 });
+  const snapshot = structuredClone(game);
+  const action = { type: "cheat", resources: { grain: 1 } };
+  assert.throws(() => applyCatanAction(game, game.players[1].id, action), /am Zug/);
+  assert.throws(() => act(createCatanGame(seats), action), /über die Karte/);
+  assert.throws(() => act({ ...game, phase: "finished" }, action), /beendet/);
+  for (const resources of [{}, { wood: 0 }, { gold: 1 }, { wood: -1 }, { wood: 0.5 }, { wood: "1" }, { wood: 2, grain: 1 }]) {
+    assert.throws(() => act(game, { type: "cheat", resources }), JSON.stringify(resources));
+  }
+  assert.deepEqual(game, snapshot);
+});
+
+test("Auch nach maximaler Entnahme bleiben alle Startrohstoffe für die Gründung verfügbar", () => {
+  let game = fresh();
+  assert.throws(() => act(game, { type: "cheat", resources: game.bank }), /Bank/);
+  while (game.phase.startsWith("setup")) {
+    const resources = cheatResourceLimits(catanView(game, active(game).id));
+    if (resourceCount(resources)) game = act(game, { type: "cheat", resources });
+    const road = game.phase === "setup_road";
+    const positions = road ? legalRoads(game, active(game).id, game.setupVertex) : legalSettlements(game, active(game).id, true);
+    game = act(game, { type: "build", building: road ? "road" : "settlement", position: positions[0] });
+  }
+  assert.equal(game.phase, "roll");
+  invariant(game);
 });
 
 test("Spielerhandel schließt die Person am Zug ein und kann gekontert werden", () => {

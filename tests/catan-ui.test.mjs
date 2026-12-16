@@ -249,12 +249,14 @@ test("die Aktionszeile zeigt die bestätigten Schritte des aktuellen Zugs", () =
   const [actor, victim, observer] = game.players;
   const actionText = (state) => statusRow(ui(state, observer.id)).match(/class="catan-status-hint"[^>]*>([^<]+)<\/span>/)?.[1];
   const act = (action, playerId = actor.id, random = sequence([0])) => { game = applyCatanAction(game, playerId, action, random); };
-  actor.resources = { ...emptyResources(), wood: 7 };
+  actor.resources = { ...emptyResources(), wood: 6 };
   victim.resources = { ...emptyResources(), brick: 1, ore: 1 };
   observer.resources = emptyResources();
   game.board.harbors = [];
 
   assert.equal(actionText(game), "Muss würfeln");
+  act({ type: "cheat", resources: { wood: 1 } });
+  assert.equal(actionText(game), "Hat gemogelt");
   act({ type: "roll" }, actor.id, sequence([2, 3]));
   assert.equal(actionText(game), "Hat eine 7 gewürfelt");
   const hex = game.board.hexes.find((tile) => tile.id !== game.robberHex && tile.vertices.some((id) => game.board.vertices[id].owner === victim.id));
@@ -432,7 +434,7 @@ test("heftet die eigenen Rohstoffe über alle Menübereiche an", () => {
   assert.ok(barStart < firstPanel);
   assert.equal((html.match(/catan-hand-strip/g) ?? []).length, 1);
   assert.doesNotMatch(bar, /catan-hand-meta|>Deine Rohstoffe</);
-  assert.match(bar, /data-catan-resource="ore"[\s\S]*catan-hand-total[^>]*>[\s\S]*lucide-wallet-cards[\s\S]*<b class="catan-hand-count">9<\/b><small>Karten<\/small><\/span>/);
+  assert.match(bar, /data-catan-resource="ore"[\s\S]*catan-hand-total[^>]*>[\s\S]*lucide-wallet-cards[\s\S]*<b class="catan-hand-count">9<\/b><small>Karten<\/small><\/button>/);
   assert.match(bar, /<div\b[^>]*class="catan-hand-strip"[^>]*role="group"[^>]*aria-label="Deine Rohstoffe: 3 Holz, 2 Lehm, 2 Wolle, 1 Getreide, 1 Erz"/);
   assert.doesNotMatch(bar, /<button[^>]*class="catan-hand-strip"/);
   assert.match(html, /<div class="catan-hand-bar is-warn">/);
@@ -723,6 +725,7 @@ test("gewöhnliche Zug- und Phasenwechsel erhalten den gewählten Bereich", () =
   assert.equal(resolveNavigation(catanView(game, active), choice), choice, "Würfeln darf die gewählte Kartenansicht nicht ersetzen.");
   game = applyCatanAction(game, active, { type: "end_turn" });
   assert.equal(resolveNavigation(catanView(game, active), choice), choice, "Das Zugende darf die gewählte Ansicht nicht ersetzen.");
+  assert.equal(resolveNavigation(catanView(game, active), { task: null, tab: "cheat" }).tab, "insel", "Das Cheatmenü schließt beim Zugwechsel.");
   assert.equal(navigationTask(catanView(game, game.players[game.currentPlayer].id)), null);
 });
 

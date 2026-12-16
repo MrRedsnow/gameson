@@ -327,7 +327,7 @@
   .catan-section { padding:14px; }
   .catan-hand-bar { padding:5px; border-radius:11px; }
   .catan-theme .catan-hand-strip { gap:4px; }
-  .catan-hand-strip>span { min-height:36px; gap:3px; padding:3px; font-size:.875rem; }
+  .catan-hand-strip>button { min-height:36px; gap:3px; padding:3px; font-size:.875rem; }
   .catan-hand-strip svg { width:16px; height:16px; }
   .catan-theme .catan-trade-option { padding:12px; gap:10px; }
 }
@@ -680,6 +680,7 @@
 .catan-world-sea { position:absolute; inset:0; z-index:0; overflow:hidden; border-radius:var(--catan-island-radius); background:#254650 url("/catan/sea-v4.jpg") center / cover no-repeat; background-size:var(--catan-sea-size,cover); background-position:calc(50% + var(--catan-sea-x,0px)) calc(50% + var(--catan-sea-y,0px)); pointer-events:none; }
 .catan-world-sea>.catan-sea-surface { z-index:0; }
 .catan-world>.catan-hand-bar { position:relative; z-index:1; width:min(25rem,100%); align-self:center; pointer-events:none; }
+.catan-world .catan-hand-resource:enabled { pointer-events:auto; touch-action:manipulation; cursor:default; }
 .catan-world :is(button,summary,[role=button]) { min-height:44px; }
 .catan-world button:disabled { opacity:1; color:#c1d0d5; }
 .catan-world :is(button,a,summary,input,[role=button]):focus-visible { outline:3px solid #ffe2a0; outline-offset:3px; }
@@ -1018,6 +1019,9 @@
 .catan-world .is-game-menu .catan-player-card>div { border-top:0; }
 .catan-world :is(.is-game-menu,.catan-island-context) :is(.catan-section,.catan-development-card,.catan-rule-section,.catan-activity-item) :is(.catan-trade-preview,.catan-trade-bag,.catan-amount-controls,.catan-resource-hand>div) { border:0; border-top:1px solid var(--catan-glass-inner-edge); border-radius:0; background:transparent; box-shadow:none; }
 .catan-world .is-game-menu .catan-amount-controls { padding:12px; gap:8px; border:1px solid var(--catan-glass-inner-edge); border-radius:var(--catan-glass-inner-radius); background:var(--catan-glass-inner); }
+@media(max-width:360px), (max-height:820px) {
+  .catan-world [data-catan-menu-panel=cheat] .catan-amount-controls { padding:6px; gap:4px; }
+}
 .catan-theme .catan-world .is-game-menu :is(.catan-stepper,.catan-pager,.catan-card-links,.catan-overview-exit) [data-slot=button] { min-height:44px; min-width:44px; border:1px solid var(--catan-glass-inner-edge); border-radius:var(--catan-glass-button-radius); background:var(--catan-glass-inner); color:var(--catan-glass-text); }
 .catan-world .is-game-menu .catan-resource-choices>div { gap:8px; }
 .catan-world .is-game-menu .catan-resource-choices button { border-color:var(--catan-glass-inner-edge); border-radius:var(--catan-glass-inner-radius); background:var(--catan-glass-inner); color:var(--catan-glass-text); }
