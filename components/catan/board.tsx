@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { Anchor, LocateFixed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PLAYER_COLORS, RESOURCE_INFO, type CatanAction, type CatanView, type Hex, type Resource } from "@/lib/catan";
-import { islandOverviewFit, type BoardCameraFrame } from "@/lib/catan-camera";
+import { islandOverviewFit, islandProjection, type BoardCameraFrame } from "@/lib/catan-camera";
 import { pointInPolygon, type AmbientPoint } from "@/lib/catan-geometry";
 import { coastlinePath } from "@/lib/catan-coastline";
 import { seaParallax } from "@/lib/catan-parallax";
@@ -14,6 +14,7 @@ import { HARBOR_BOAT_CLEARANCE, harborLayouts } from "@/lib/catan-harbor";
 import { ResourceIcon } from "./resource-icon";
 import { IslandViewButton, type ViewControls } from "./island-view";
 import { useIslandScene } from "./use-island-scene";
+import { buildingTarget } from "./three/building-layout";
 import { useBoardCamera } from "./use-board-camera";
 import { useConstructionPlayback } from "./use-construction-playback";
 import { CatanSeaBackground, type CatanSeaHandle } from "./sea-background";
@@ -195,12 +196,10 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     onSelect(id);
   };
   const hitRadius = (tilted ? 30 : 24) / scale;
-  const buildingTargets = board.vertices.filter((vertex) => vertex.owner && vertex.building).map((vertex) => {
-    const city = vertex.building === "city";
-    const size = Math.max(tilted ? (city ? 78 : 58) : (city ? 56 : 44), hitRadius * 2);
-    // Include the raised roof and the city tower above the ground anchor.
-    const centerY = vertex.y - (tilted ? (city ? 21 : 14) : 6);
-    return { vertex, x: vertex.x - size / 2, y: centerY - size / 2, centerY, size };
+  const elevation = tilted ? islandProjection(camera, boardBounds, size).elevation : 0;
+  const buildingTargets = board.vertices.filter(vertex => vertex.owner && vertex.building).map(vertex => {
+    const city = vertex.building === "city" || (tilted && mode === "city" && buildingPreview?.id === vertex.id);
+    return { vertex, ...buildingTarget(vertex.x, vertex.y, city, hitRadius * 2, elevation) };
   });
   const placementPoints = choices.map((id) => {
     if (mode === "road") {
@@ -217,11 +216,18 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     return point.matrixTransform(matrix.inverse());
   };
   const inspectBuildingAt = (point: AmbientPoint) => {
-    const hits = buildingTargets.filter((target) => point.x >= target.x && point.x <= target.x + target.size && point.y >= target.y && point.y <= target.y + target.size);
-    if (!hits.length) { setInspect(null); return; }
-    const nearest = hits.reduce((best, target) => Math.hypot(target.vertex.x - point.x, target.centerY - point.y) < Math.hypot(best.vertex.x - point.x, best.centerY - point.y) ? target : best);
-    inspectBuilding(nearest.vertex.id);
-    return nearest.vertex.id;
+    let nearest: number | undefined;
+    let distance = Infinity;
+    for (const { vertex, body, tower } of buildingTargets) {
+      for (const rect of [body, tower]) {
+        if (!rect || point.x < rect.x || point.x > rect.x + rect.width || point.y < rect.y || point.y > rect.y + rect.height) continue;
+        const d = Math.hypot(rect.x + rect.width / 2 - point.x, rect.y + rect.height / 2 - point.y);
+        if (d < distance) { nearest = vertex.id; distance = d; }
+      }
+    }
+    if (nearest === undefined) setInspect(null);
+    else inspectBuilding(nearest);
+    return nearest;
   };
   // Overlapping touch areas resolve to the closest marked place, rather than SVG paint order.
   const activateAt = (point: AmbientPoint, robberTarget?: number) => {
@@ -377,12 +383,13 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         {!tilted && buildingPreview && game.me && (mode === "settlement" || mode === "city") && <g className="catan-building-preview" pointerEvents="none" aria-hidden="true" data-catan-building-preview={buildingPreview.id}>
           <BuildingPiece id={artId} building={mode} colorIndex={game.me.color} x={buildingPreview.x} y={buildingPreview.y} winterEnabled={winterEnabled} />
         </g>}
-        {buildingTargets.map(({ vertex, x, y, size }) => {
+        {buildingTargets.map(({ vertex, body, tower }) => {
           const owner = game.players.find((player) => player.id === vertex.owner)!;
           const label = `${vertex.building === "city" ? "Stadt" : "Siedlung"} · ${owner.name}`;
           return <g key={vertex.id} className="catan-map-target" data-catan-building-target={vertex.id} {...interactive(vertex.id, `Besitzer ansehen: ${label}, Kreuzung ${vertex.id + 1}`, (event) => inspectFromTap(vertex.id, event))} aria-expanded={inspection?.id === vertex.id} aria-controls={infoId}>
-            <rect className="catan-building-hit-area" x={x} y={y} width={size} height={size} fill="transparent" />
-            <rect className="catan-target-focus" x={x} y={y} width={size} height={size} rx="5" fill="none" stroke="#fff5c3" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none" />
+            <rect className="catan-building-hit-area" {...body} fill="transparent" />
+            {tower && <rect className="catan-tower-hit-area" {...tower} fill="transparent" />}
+            <rect className="catan-target-focus" {...body} rx="5" fill="none" stroke="#fff5c3" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none" />
           </g>;
         })}
         {mode === "road" && choices.map((id) => {

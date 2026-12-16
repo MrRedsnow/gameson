@@ -117,8 +117,15 @@ async function play(width,height,tier,theme) {
     });
     await page.touchscreen.tap(roof.x,roof.y);
     await expect(city).toHaveAttribute("aria-pressed","true");
+    await expect(page.locator(".catan-tower-hit-area")).toHaveCount(1);
     await page.getByRole("button",{name:"Bauen bestätigen",exact:true}).click();
-    await expect(page.getByRole("button",{name:/^Besitzer ansehen: Stadt/})).toHaveCount(1);
+    const built = page.getByRole("button",{name:/^Besitzer ansehen: Stadt/});
+    await expect(built).toHaveCount(1);
+    await page.getByRole("button",{name:/^Besitzer ansehen: Siedlung/}).first().press("Enter");
+    await expect(built).toHaveAttribute("aria-expanded","false");
+    const flag = await built.locator(".catan-tower-hit-area").boundingBox();
+    await page.touchscreen.tap(flag.x + flag.width * .4, flag.y + flag.height * .18);
+    await expect(built).toHaveAttribute("aria-expanded","true");
   }
   await fixture(page,"setup");
   await start(page,3);

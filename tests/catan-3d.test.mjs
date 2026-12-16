@@ -17,7 +17,9 @@ await build({
     export { makeSea } from "./components/catan/three/sea";
     export { harborLayouts } from "./lib/catan-harbor";
     export { makeAmbient } from "./components/catan/three/ambient";
-    export { makePieces } from "./components/catan/three/pieces";
+    export { makePieces, makeBuildingPreview } from "./components/catan/three/pieces";
+    export { buildingTarget } from "./components/catan/three/building-layout";
+    export { Vector3 } from "three";
     export { animal } from "./components/catan/three/ambient-fauna";
     export { Miniature } from "./components/catan/three/ambient-model";
     export { AMBIENT_WILDLIFE_SPRITES, ambientRandom, ambientHarborExclusions, createAmbientScene, validDolphinPath, validSailboatPath } from "./lib/catan-ambient";
@@ -26,7 +28,8 @@ await build({
 });
 after(() => rm(output, { force: true }));
 const {
-  groundVariant, makeSea, harborLayouts, makeAmbient, makePieces, animal, Miniature, AMBIENT_WILDLIFE_SPRITES,
+  groundVariant, makeSea, harborLayouts, makeAmbient, makePieces, makeBuildingPreview, buildingTarget, Vector3,
+  animal, Miniature, AMBIENT_WILDLIFE_SPRITES,
   ambientRandom, ambientHarborExclusions, createAmbientScene, validDolphinPath, validSailboatPath,
 } = createRequire(import.meta.url)(output);
 
@@ -113,6 +116,36 @@ test("Each season has three distinct ground images per terrain, with different v
     const { hexes, edges } = createBoard(() => 0, tier);
     for (const { hexes: [a,b] } of edges) if (b !== undefined) {
       assert.notEqual(groundVariant(hexes[a]), groundVariant(hexes[b]));
+    }
+  }
+});
+
+test("City upgrades read larger at every zoom and the roof and flag stay tappable", () => {
+  const game = { board: { vertices: [{ x: 0, y: 0 }] }, me: { color: 0 } };
+  for (const winter of [false, true]) for (const detailed of [false, true]) {
+    const models = ["settlement", "city"].map(kind => {
+      const piece = makeBuildingPreview(game, 0, kind, winter, detailed);
+      piece.updateMatrixWorld();
+      const mesh = piece.children[0], points = mesh.geometry.attributes.position;
+      return Array.from({ length: points.count }, (_, i) => new Vector3().fromBufferAttribute(points, i).applyMatrix4(mesh.matrixWorld));
+    });
+    for (const [pitch, turn] of [[48, 0], [38, 0], [50, 0], [40, -4], [40, 4]]) {
+      const elevation = pitch * Math.PI / 180, yaw = turn * Math.PI / 180;
+      const sin = Math.sin(yaw), cos = Math.cos(yaw);
+      const [house, city] = models.map((points, index) => {
+        const { body, tower } = buildingTarget(0, 0, index === 1, 0, elevation);
+        const xs = [], ys = [];
+        for (const { x, y, z } of points) {
+          // Project each vertex along the camera ray onto the SVG board.
+          const u = x - y * sin / Math.tan(elevation), v = z - y * cos / Math.tan(elevation);
+          assert.ok([body, tower].some(r => r && u >= r.x && u <= r.x+r.width && v >= r.y && v <= r.y+r.height),
+            `Missed building ${index} at ${u}, ${v} (pitch ${pitch}, yaw ${turn})`);
+          xs.push(u * cos - v * sin);
+          ys.push((u * sin + v * cos) * Math.sin(elevation));
+        }
+        return { width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+      });
+      assert.ok(city.width >= house.width * 1.5 && city.height >= house.height * 1.5);
     }
   }
 });

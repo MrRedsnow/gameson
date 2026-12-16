@@ -1,6 +1,7 @@
 import { Color, Group, Mesh, MeshStandardMaterial, Vector3, type BufferGeometry } from "three";
 import { PLAYER_COLORS, type CatanView } from "@/lib/catan";
 import { robberMarkerOffset } from "@/lib/catan-presentation";
+import { buildingScale } from "./building-layout";
 import { harborGeometry } from "./pieces-harbors";
 import { Miniature, type Outline, type Point } from "./pieces-model";
 
@@ -11,7 +12,6 @@ const stone = "#44364a";
 const snow = "#f4f9ff";
 const glow = "#ffdb58";
 const yaw = -Math.PI / 6;
-const buildingScale: Record<Building, Point> = { settlement: [1.56, 1.39, 1.4], city: [1.39, 1.32, 1.33] };
 
 // Keep the seat's hue. Deepen the paint so that the sunlit roofs and roads
 // remain distinct even at overview size, especially against grass and clay.
@@ -36,19 +36,21 @@ function windowRoundel(model: Miniature, x: number, y: number, z: number, radius
 }
 
 function tower(model: Miniature, color: Color, winter: boolean, detailed: boolean) {
-  const x = -7.5;
-  const z = 1.55;
-  model.box("#efc895", [x, 11, z], [10, 19, 10]);
+  // Bring the tower forward and left of the gable. At a south-facing
+  // intersection the tile number sits directly above the street corner.
+  const x = -9.7;
+  const z = 4;
+  const gold = "#ffc449";
+  model.box("#efc895", [x, 12, z], [10, 21, 10]);
   model.box(timber, [x, 15, z], [10.6, 1.2, 10.6]);
-  model.box(timber, [x, 20.2, z], [11.4, 1.2, 11.4]);
+  model.box(timber, [x, 21.8, z], [11.4, 1.2, 11.4]);
+  model.box(gold, [x, 22.65, z], [11.8, .65, 11.8]);
   model.box(timber, [x, 9.5, z + 5], [3.2, 4.8, .5]);
   model.box(glow, [x, 9.5, z + 5.3], [1.7, 3.35, .3]);
-  windowRoundel(model, x, 17.55, z + 5.1, 2.4);
+  windowRoundel(model, x, 18.4, z + 5.1, 2.95);
   if (detailed) {
-    model.beam(timber, [x, 17.55, z+5.35], [x, 18.9, z+5.35], .34);
-    model.beam(timber, [x, 17.55, z+5.35], [x+1, 17, z+5.35], .34);
-  }
-  if (detailed) {
+    model.beam(timber, [x, 18.4, z+5.35], [x, 20, z+5.35], .4);
+    model.beam(timber, [x, 18.4, z+5.35], [x+1.25, 17.7, z+5.35], .4);
     for (const side of [-1, 1]) {
       model.box(stone, [x + side * 4.7, 11, z + 4.7], [1, 17, 1]);
       model.box(timber, [x + 5, 17.7, z + side * 2], [.4, 3.4, 2.2]);
@@ -56,18 +58,19 @@ function tower(model: Miniature, color: Color, winter: boolean, detailed: boolea
     }
   }
   const eaves: Outline = [[-6.7, -6.7], [6.7, -6.7], [6.7, 6.7], [-6.7, 6.7]];
-  model.prism(timber, eaves, 20.5, 21, 1, x, z);
-  model.prism(color, eaves, 21, 30, .06, x, z);
+  model.prism(timber, eaves, 23, 23.8, 1, x, z);
+  model.prism(color, eaves, 23.8, 33, .06, x, z);
   if (detailed) {
-    for (const [level, width] of [[23.4, .8], [25.8, .55]]) {
+    for (const [level, width] of [[26.2, .8], [28.6, .55]]) {
       model.prism(color.clone().multiplyScalar(.86), eaves.map(([u, v]) => [u * width, v * width]), level, level + 2.35, 1 - .3 / width, x, z);
     }
   }
-  if (winter) model.prism(snow, eaves.map(([u, v]) => [u * .5, v * .5]), 26.1, 30.3, .1, x, z);
-  model.round("#d57b30", x, z, 29.5, 36, .58, .48, 6);
-  model.round(glow, x, z, 35.6, 36.7, .83, .55, 6);
-  model.cloth(color, [x, 35.6, z], [x, 30.9, z], [x-5, 31.2, z+1.9], [x-5, 36, z+1.9]);
-  model.cloth(color, [x-5, 36, z+1.9], [x-5, 31.2, z+1.9], [x-9.6, 33.4, z+1.45]);
+  if (winter) model.prism(snow, eaves.map(([u, v]) => [u * .5, v * .5]), 28.9, 33.3, .1, x, z);
+  model.round(timber, x, z, 32, 42, .78, .62, 6);
+  model.round(gold, x, z, 42, 43.4, 1.1, .7, 6);
+  // A broad, folded pennant stays legible at the overview angle.
+  model.cloth(color, [x, 42, z], [x, 34, z], [x-6, 34.8, z+5], [x-6, 42.8, z+5]);
+  model.cloth(color.clone().multiplyScalar(.78), [x-6, 42.8, z+5], [x-6, 34.8, z+5], [x-13, 38, z+6]);
 }
 
 function buildingGeometry(kind: Building, playerColor: string, winter: boolean, detailed: boolean) {
@@ -76,7 +79,7 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
   model.setFrame(0, 0, 0, 0, buildingScale[kind]);
   const color = lacquer(playerColor);
   const trim = color.clone().multiplyScalar(.45);
-  const w = city ? 14.5 : 10.5;
+  const w = city ? 15.5 : 10.5;
   const plinth: Outline = [[-w + 3, -9], [w - 3, -9], [w, -6], [w, 7], [w - 3, 10], [-w + 3, 10], [-w, 7], [-w, -6]];
   model.prism(stone, plinth, -1.6, 1.35);
   model.prism(trim, plinth, 1.35, 2.05);
