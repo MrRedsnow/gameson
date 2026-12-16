@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef } from "react";
 import { WalletCards } from "lucide-react";
-import { RESOURCES, RESOURCE_INFO, emptyResources, resourceCount, type CatanView, type Resource } from "@/lib/catan";
+import { RESOURCES, RESOURCE_INFO, emptyResources, requiredDiscard, resourceCount, type CatanView, type Resource } from "@/lib/catan";
 import { resourceGainBatch, resourceLossBatch, type ResourceGainBatch, type ResourceLossBatch } from "@/lib/catan-resource-gains";
 import { ResourceIcon } from "./resource-icon";
 import { resourceArrivals } from "./resource-flights";
@@ -165,7 +165,7 @@ export function CatanResourceHand({ game, animationBaseline = 0, interactive = f
   const lossPlayback = useRef<ReturnType<typeof playResourceLoss> | null>(null);
   const baseline = useRef(animationBaseline);
   const resources = game.me!.resources; const count = resourceCount(resources);
-  const discardCount = game.phase === "discard" ? game.discards[game.me!.id] ?? 0 : 0;
+  const discardCount = requiredDiscard(game);
   const countLabel = `${count} ${count === 1 ? "Rohstoffkarte" : "Rohstoffkarten"}`;
   const warning = discardCount > 0 ? `. Jetzt ${discardCount} ${discardCount === 1 ? "Karte" : "Karten"} abgeben.`
     : count > 7 ? `. Mehr als sieben Karten: Bei einer 7 musst du ${Math.floor(count / 2)} abgeben.` : "";

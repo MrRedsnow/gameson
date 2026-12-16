@@ -1,7 +1,7 @@
 import { acceptMap, terrainGroups } from "./catan-helpers.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RESOURCES, COSTS, DEFAULT_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, createBoard, createCatanGame, applyCatanAction, catchCatanCheat, settleCatanCheat, legalSettlements, legalRoads, legalCities, pieceCounts, longestRoadLength, victoryPoints, tradeRatio, resourceCount, emptyResources, canAfford, cheatResourceLimits, isTradeRecipient, catanView, localActorId, catanResourceCardsPerType } from "../lib/catan.ts";
+import { RESOURCES, COSTS, DEFAULT_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, createBoard, createCatanGame, applyCatanAction, catchCatanCheat, settleCatanCheat, legalSettlements, legalRoads, legalCities, pieceCounts, longestRoadLength, victoryPoints, tradeRatio, resourceCount, emptyResources, canAfford, cheatCardLimit, cheatResourceLimits, requiredDiscard, isTradeRecipient, catanView, localActorId, catanResourceCardsPerType } from "../lib/catan.ts";
 
 const seats = ["Anna", "Ben", "Clara", "David"].map((name, i) => ({ id: `p${i}`, name }));
 const extendedSeats = [...seats, ...["Eva", "Finn", "Greta", "Hugo"].map((name, i) => ({ id: `p${i + 4}`, name }))];
@@ -279,8 +279,30 @@ test("Bank und Häfen erlauben 4:1, 3:1 und passende 2:1-Tausche", () => {
 
 const cheat = { type: "cheat", resources: { wood: 2, grain: 1 } };
 
+test("Das Mogellimit gilt für die gesamte Auswahl und zählt nur Rohstoffkarten auf der Hand", () => {
+  const game = started();
+  card(game, "knight"); card(game, "victory");
+  for (const [hand, limit] of [[0, 1], [1, 1], [2, 1], [3, 1], [4, 2], [5, 2], [6, 3], [24, 3]]) {
+    const player = active(game);
+    fund(game, player.id, { ore: Math.floor(hand / 2), wool: Math.ceil(hand / 2) });
+    assert.equal(cheatCardLimit(player.resources), limit, `${hand} Rohstoffkarten`);
+    for (const resources of [{ wood: limit + 1 }, { wood: limit, grain: 1 }]) {
+      assert.throws(() => act(game, { type: "cheat", resources }), /Mogeln/);
+    }
+    const pending = act(game, { type: "cheat", resources: { wood: limit } });
+    const { expiresAt } = pending.pendingCheat;
+    assert.deepEqual(settleCatanCheat(pending, expiresAt - 1).players, game.players);
+    const settled = settleCatanCheat(pending, expiresAt);
+    assert.equal(active(settled).resources.wood, limit);
+    assert.equal(resourceCount(active(settled).resources), hand + limit);
+    assert.deepEqual(active(settled).development, player.development);
+    invariant(settled);
+  }
+});
+
 test("Mogeln vor und nach dem Würfeln zeigt nur den Status und bucht nach zehn Sekunden genau einmal", () => {
   const before = started();
+  fund(before, active(before).id, { wool: 3, ore: 3 });
   for (const game of [before, act(before, { type: "roll" }, () => 0)]) {
     const player = active(game);
     const pending = applyCatanAction(game, player.id, cheat, rng(), 1000);
@@ -302,6 +324,7 @@ test("Mogeln vor und nach dem Würfeln zeigt nur den Status und bucht nach zehn 
     const next = settleCatanCheat(pending, expiresAt);
     assert.deepEqual(pending, snapshot);
     assert.ok(!next.pendingCheat);
+    assert.ok(!next.cheatPenalty);
     assert.equal(next.log.at(-1).status, undefined);
     assert.deepEqual(active(next).resources, { ...player.resources, wood: player.resources.wood + 2, grain: player.resources.grain + 1 });
     assert.deepEqual(next.bank, { ...game.bank, wood: game.bank.wood - 2, grain: game.bank.grain - 1 });
@@ -316,6 +339,7 @@ test("Mogeln vor und nach dem Würfeln zeigt nur den Status und bucht nach zehn 
 test("Mitspieler und lokaler Einspruch verhindern die Gutschrift und zeigen allen die versuchten Rohstoffe", () => {
   const game = started();
   const player = active(game);
+  fund(game, player.id, { wool: 3, ore: 3 });
   const pending = applyCatanAction(game, player.id, cheat, rng(), 1000);
   const { id, expiresAt } = pending.pendingCheat;
   const action = { type: "catch_cheat", attemptId: id };
@@ -324,6 +348,7 @@ test("Mitspieler und lokaler Einspruch verhindern die Gutschrift und zeigen alle
       ? catchCatanCheat(pending, id, null, expiresAt - 1)
       : applyCatanAction(pending, actor, action, rng(), expiresAt - 1);
     assert.ok(!caught.pendingCheat);
+    assert.deepEqual(caught.cheatPenalty, { attemptId: id, playerId: player.id, count: 6 });
     assert.deepEqual(caught.players, game.players);
     assert.deepEqual(caught.bank, game.bank);
     assert.equal(caught.currentPlayer, game.currentPlayer);
@@ -337,20 +362,113 @@ test("Mitspieler und lokaler Einspruch verhindern die Gutschrift und zeigen alle
       assert.equal(notice.actionId, id);
       assert.equal(notice.playerId, null);
       assert.ok(notice.title);
-      assert.equal(notice.message, `${player.name} wollte 2 Holz und 1 Getreide nehmen und geht leer aus.`);
+      assert.equal(notice.message, `${player.name} wollte 2 Holz und 1 Getreide nehmen und muss jetzt 6 eigene Karten abgeben.`);
       assert.equal(notice.resources, undefined);
     }
     const snapshot = structuredClone(caught);
     assert.throws(() => applyCatanAction(caught, game.players[3].id, action, rng(), expiresAt - 1), /vorbei/);
     assert.deepEqual(settleCatanCheat(caught, expiresAt), snapshot);
-    assert.equal(applyCatanAction(caught, player.id, { type: "roll" }, () => 0, expiresAt - 1).phase, "main");
-    invariant(caught);
+    assert.throws(() => act(caught, { type: "roll" }), /Strafe/);
+    const paid = act(caught, { type: "pay_cheat_penalty", attemptId: id, resources: player.resources });
+    assert.deepEqual(active(paid).resources, emptyResources());
+    assert.equal(act(paid, { type: "roll" }, () => 0).phase, "main");
+    invariant(paid);
   }
+});
+
+test("Nur der Ertappte wählt genau die doppelte Kartenzahl aus seiner Hand und erhält einen privaten Beleg", () => {
+  const game = act(started(), { type: "roll" }, () => 0);
+  const [player, other] = game.players;
+  fund(game, player.id, { brick: 3, wool: 2, ore: 1 });
+  const offered = act(game, { type: "offer_trade", toId: other.id, give: { wool: 2 }, receive: {} });
+  assert.equal(localActorId(offered), other.id);
+  const pending = act(offered, { type: "cheat", resources: { wood: 1, grain: 1 } });
+  const attemptId = pending.pendingCheat.id;
+  const pay = { type: "pay_cheat_penalty", attemptId, resources: { brick: 1, wool: 2, ore: 1 } };
+  assert.throws(() => act(pending, pay), /Sekunden/);
+  const caught = applyCatanAction(pending, other.id, { type: "catch_cheat", attemptId });
+  assert.deepEqual(caught.cheatPenalty, { attemptId, playerId: player.id, count: 4 });
+  assert.equal(localActorId(caught), player.id);
+  const snapshot = structuredClone(caught);
+  assert.throws(() => applyCatanAction(caught, other.id, pay), /Strafe/);
+  assert.throws(() => act(caught, { ...pay, attemptId: attemptId + 1 }), /nicht mehr offen/);
+  assert.throws(() => act(caught, { type: "end_turn" }), /Strafe/);
+  assert.throws(() => act(caught, cheat), /Strafe/);
+  for (const resources of [{}, { brick: 3 }, { brick: 3, wool: 2 }, { brick: 4 }, { ore: -1, brick: 3, wool: 2 }]) {
+    assert.throws(() => act(caught, { ...pay, resources }), JSON.stringify(resources));
+  }
+  const paid = act(caught, pay);
+  assert.deepEqual(caught, snapshot);
+  assert.ok(!paid.cheatPenalty);
+  assert.equal(paid.trade, null, "Die angebotene Wolle wurde als Strafe abgegeben.");
+  assert.equal(paid.phase, game.phase);
+  assert.deepEqual(active(paid).resources, { ...emptyResources(), brick: 2 });
+  assert.deepEqual(paid.players.slice(1), game.players.slice(1));
+  assert.deepEqual(paid.bank, { ...game.bank, brick: game.bank.brick + 1, wool: game.bank.wool + 2, ore: game.bank.ore + 1 });
+  for (const viewer of [player.id, other.id, null]) {
+    const receipts = catanView(paid, viewer).notifications.filter((n) => n.id > caught.sequence && n.kind === "resources");
+    assert.equal(receipts.length, viewer === player.id ? 1 : 0);
+    if (viewer === player.id) {
+      assert.equal(receipts[0].tone, "loss");
+      assert.deepEqual(receipts[0].resources, { ...emptyResources(), ...pay.resources });
+    }
+  }
+  assert.throws(() => act(paid, pay), /nicht mehr offen/);
+  assert.equal(active(act(paid, { type: "end_turn" })).id, other.id);
+  invariant(paid);
+});
+
+test("Bei weniger als zwei Rohstoffkarten kostet ein aufgedeckter Versuch höchstens die vorhandene Hand", () => {
+  for (const hand of [0, 1, 2]) {
+    const game = started();
+    const [player, other] = game.players;
+    fund(game, player.id, { ore: hand });
+    card(game, "knight");
+    const pending = act(game, { type: "cheat", resources: { wood: 1 } });
+    const attemptId = pending.pendingCheat.id;
+    const caught = applyCatanAction(pending, other.id, { type: "catch_cheat", attemptId });
+    assert.deepEqual(caught.players, game.players);
+    assert.equal(caught.cheatPenalty?.count ?? 0, hand);
+    if (hand === 0) assert.ok(!caught.cheatPenalty);
+    const paid = hand ? act(caught, { type: "pay_cheat_penalty", attemptId, resources: { ore: hand } }) : caught;
+    assert.deepEqual(active(paid).resources, emptyResources());
+    assert.deepEqual(active(paid).development, player.development);
+    assert.equal(act(paid, { type: "roll" }, () => 0).phase, "main");
+    invariant(paid);
+  }
+});
+
+test("Bei einer 7 bleiben die regulären Abgaben nach der Mogelstrafe erfüllbar", () => {
+  const game = started();
+  const [player, other] = game.players;
+  fund(game, player.id, { wool: 8 });
+  fund(game, other.id, { ore: 8 });
+  let die = 0;
+  const rolled = act(game, { type: "roll" }, () => die++ ? 3 : 2);
+  assert.deepEqual(rolled.discards, { [player.id]: 4, [other.id]: 4 });
+  const pending = act(rolled, cheat);
+  const attemptId = pending.pendingCheat.id;
+  const caught = applyCatanAction(pending, other.id, { type: "catch_cheat", attemptId });
+  const discard = { type: "discard", resources: { ore: 4 } };
+  assert.equal(requiredDiscard(catanView(caught, player.id)), 6);
+  assert.equal(requiredDiscard(catanView(caught, other.id)), 0);
+  assert.equal(requiredDiscard(catanView(caught, null)), 0);
+  assert.throws(() => applyCatanAction(caught, other.id, discard), /Strafe/);
+  const paid = act(caught, { type: "pay_cheat_penalty", attemptId, resources: { wool: 6 } });
+  assert.equal(paid.phase, "discard");
+  assert.deepEqual(paid.discards, { [player.id]: 2, [other.id]: 4 });
+  assert.equal(requiredDiscard(catanView(paid, player.id)), 2);
+  assert.equal(requiredDiscard(catanView(paid, other.id)), 4);
+  const discarded = act(paid, { type: "discard", resources: { wool: 2 } });
+  const ready = applyCatanAction(discarded, other.id, discard);
+  assert.equal(ready.phase, "robber");
+  invariant(ready);
 });
 
 test("Nur Mitspieler dürfen den aktuellen Mogelversuch vor Ablauf der Frist aufdecken", () => {
   const game = started();
   const [player, other] = game.players;
+  fund(game, player.id, { ore: 12 });
   const pending = applyCatanAction(game, player.id, cheat, rng(), 1000);
   const { id, expiresAt } = pending.pendingCheat;
   const action = { type: "catch_cheat", attemptId: id };
@@ -366,7 +484,8 @@ test("Nur Mitspieler dürfen den aktuellen Mogelversuch vor Ablauf der Frist auf
   assert.deepEqual(pending, snapshot);
 
   const caught = applyCatanAction(pending, other.id, action, rng(), 2000);
-  const retry = applyCatanAction(caught, player.id, cheat, rng(), 3000);
+  const paid = act(caught, { type: "pay_cheat_penalty", attemptId: id, resources: { ore: 6 } });
+  const retry = applyCatanAction(paid, player.id, cheat, rng(), 3000);
   assert.notEqual(retry.pendingCheat.id, id);
   assert.throws(() => applyCatanAction(retry, other.id, action, rng(), 4000), /vorbei/);
 });
@@ -374,6 +493,7 @@ test("Nur Mitspieler dürfen den aktuellen Mogelversuch vor Ablauf der Frist auf
 test("Während der Einspruchsfrist sind auch weitere Mogelversuche, Zugende und fremde Handelsangebote gesperrt", () => {
   const game = act(started(), { type: "roll" }, () => 0);
   const [player, other] = game.players;
+  fund(game, player.id, { wool: 3, ore: 3 });
   fund(game, other.id, { ore: 1 });
   const offer = { type: "offer_trade", toId: player.id, give: { ore: 1 }, receive: {} };
   assert.ok(applyCatanAction(game, other.id, offer).trade);
@@ -389,13 +509,15 @@ test("Während der Einspruchsfrist sind auch weitere Mogelversuche, Zugende und 
 
 test("Cheat lehnt fremde Züge, ungültige Mengen und fehlende Bankkarten ohne Teilbuchung ab", () => {
   const game = fresh(); game.phase = "main"; game.turn = 1;
+  fund(game, active(game).id, { wool: 3, ore: 3 });
   fund(game, game.players[1].id, { wood: game.bank.wood - 1 });
   const snapshot = structuredClone(game);
   const action = { type: "cheat", resources: { grain: 1 } };
   assert.throws(() => applyCatanAction(game, game.players[1].id, action), /am Zug/);
   assert.throws(() => act(createCatanGame(seats), action), /über die Karte/);
   assert.throws(() => act({ ...game, phase: "finished" }, action), /beendet/);
-  for (const resources of [{}, { wood: 0 }, { gold: 1 }, { wood: -1 }, { wood: 0.5 }, { wood: "1" }, { wood: 2, grain: 1 }]) {
+  assert.throws(() => act(game, cheat), /Bank/);
+  for (const resources of [{}, { wood: 0 }, { gold: 1 }, { wood: -1 }, { wood: 0.5 }, { wood: "1" }]) {
     assert.throws(() => act(game, { type: "cheat", resources }), JSON.stringify(resources));
   }
   assert.deepEqual(game, snapshot);
@@ -403,12 +525,18 @@ test("Cheat lehnt fremde Züge, ungültige Mengen und fehlende Bankkarten ohne T
 
 test("Auch nach maximaler Entnahme bleiben alle Startrohstoffe für die Gründung verfügbar", () => {
   let game = fresh();
-  assert.throws(() => act(game, { type: "cheat", resources: game.bank }), /Bank/);
+  fund(game, active(game).id, { wood: 6 });
+  assert.throws(() => act(game, { type: "cheat", resources: { wood: 2 } }), /Bank/);
   while (game.phase.startsWith("setup")) {
-    const resources = cheatResourceLimits(catanView(game, active(game).id));
-    if (resourceCount(resources)) {
-      const pending = act(game, { type: "cheat", resources });
-      game = settleCatanCheat(pending, pending.pendingCheat.expiresAt);
+    const available = cheatResourceLimits(catanView(game, active(game).id));
+    for (const resource of RESOURCES) {
+      let remaining = available[resource];
+      while (remaining > 0) {
+        const amount = Math.min(remaining, cheatCardLimit(active(game).resources));
+        const pending = act(game, { type: "cheat", resources: { [resource]: amount } });
+        game = settleCatanCheat(pending, pending.pendingCheat.expiresAt);
+        remaining -= amount;
+      }
     }
     const road = game.phase === "setup_road";
     const positions = road ? legalRoads(game, active(game).id, game.setupVertex) : legalSettlements(game, active(game).id, true);

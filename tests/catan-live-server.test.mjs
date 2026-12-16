@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import test, { after } from "node:test";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
-import { legalRoads, legalSettlements } from "../lib/catan.ts";
+import { applyCatanAction, emptyResources, legalRoads, legalSettlements } from "../lib/catan.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = resolve(root, `.wrangler/test-artifacts/catan-live-server-${process.pid}.mjs`);
@@ -114,17 +114,34 @@ test("four clients receive builds, public cheat reports and automatic settlement
 
   const statesAt = (revision, timeout) => Promise.all(live.map((client) =>
     client.next((message) => message.type === "state" && message.state.lobby.revision === revision, timeout)));
+  // Finish setup with legal moves, then fund the penalty and one road from the bank.
+  const saved = await seededDatabase.prepare("SELECT game FROM catan_lobbies WHERE id = ?").bind(a.session.lobbyId).first();
+  let base = JSON.parse(saved.game);
+  while (base.phase.startsWith("setup")) {
+    const playerId = base.players[base.currentPlayer].id;
+    const road = base.phase === "setup_road";
+    const positions = road ? legalRoads(base, playerId, base.setupVertex) : legalSettlements(base, playerId, true);
+    base = applyCatanAction(base, playerId, { type: "build", building: road ? "road" : "settlement", position: positions[0] });
+  }
+  base = applyCatanAction(base, actorId, { type: "roll" }, () => 0);
+  const player = base.players[base.currentPlayer];
+  const hand = { ...emptyResources(), wool: 6, wood: 1, brick: 1 };
+  for (const resource of Object.keys(hand)) base.bank[resource] += player.resources[resource] - hand[resource];
+  player.resources = hand;
+  await seededDatabase.prepare("UPDATE catan_lobbies SET game = ? WHERE id = ?").bind(JSON.stringify(base), a.session.lobbyId).run();
+  const before = await Promise.all(seats.map(async ({ session }) => (await get(session)).body.game));
   const move = { type: "cheat", resources: { wood: 2, grain: 1 } };
   const other = seats.find((seat) => seat !== actor);
+  assert.equal((await command(actor.session, "move", { move: { type: "cheat", resources: { wood: 4 } } })).status, 400);
   assert.equal((await command(other.session, "move", { move })).status, 400);
   const attempt = await command(actor.session, "move", { move });
   assert.equal(attempt.status, 200);
   const { id, expiresAt } = attempt.body.state.game.pendingCheat;
   const pending = await statesAt(attempt.body.state.lobby.revision);
   for (const { state: { game } } of [...pending, attempt.body]) {
-    const previous = updates.find(({ state }) => state.game.me.id === game.me.id).state.game;
+    const previous = before.find((prior) => prior.me.id === game.me.id);
     assert.deepEqual(game.pendingCheat, { id, expiresAt, playerId: actorId });
-    assert.equal(game.log.at(-1).text, `${built.body.state.game.me.name} hat gemogelt.`);
+    assert.equal(game.log.at(-1).text, `${player.name} hat gemogelt.`);
     assert.equal(game.log.at(-1).status.text, "Hat gemogelt.");
     assert.equal(game.log.at(-1).status.playerId, actorId);
     assert.deepEqual(game.bank, previous.bank);
@@ -142,17 +159,41 @@ test("four clients receive builds, public cheat reports and automatic settlement
   const reports = await statesAt(revision + 1);
   reports.forEach(({ state: { game } }, index) => {
     assert.ok(!game.pendingCheat);
-    assert.deepEqual(game.bank, built.body.state.game.bank);
-    assert.deepEqual(game.players, built.body.state.game.players);
-    assert.deepEqual(game.me.resources, updates[index].state.game.me.resources);
-    const notices = game.notifications.filter((notice) => notice.id > built.body.state.game.sequence);
+    assert.deepEqual(game.cheatPenalty, { attemptId: id, playerId: actorId, count: 6 });
+    assert.deepEqual(game.bank, base.bank);
+    assert.deepEqual(game.players, before[index].players);
+    assert.deepEqual(game.me.resources, before[index].me.resources);
+    const notices = game.notifications.filter((notice) => notice.id > base.sequence);
     assert.equal(notices.length, 1);
     assert.equal(notices[0].kind, "cheat_caught");
     assert.equal(notices[0].actionId, id);
     assert.equal(notices[0].playerId, null);
-    assert.ok(notices[0].message.includes(built.body.state.game.me.name));
+    assert.ok(notices[0].message.includes(player.name));
     assert.match(notices[0].message, /2 Holz/);
     assert.match(notices[0].message, /1 Getreide/);
+    assert.match(notices[0].message, /6 eigene Karten/);
+  });
+
+  const payment = { type: "pay_cheat_penalty", attemptId: id, resources: { wool: 6 } };
+  assert.equal((await command(other.session, "move", { move: payment })).status, 400);
+  assert.equal((await command(actor.session, "move", { move: { type: "end_turn" } })).status, 400);
+  assert.equal((await command(actor.session, "move", { move: { ...payment, resources: { wool: 5 } } })).status, 400);
+  const paid = await command(actor.session, "move", { move: payment });
+  assert.equal(paid.status, 200);
+  const payments = await statesAt(revision + 2);
+  payments.forEach(({ state: { game } }, index) => {
+    assert.equal(game.cheatPenalty, undefined);
+    assert.equal(game.phase, "main");
+    assert.deepEqual(game.bank, { ...base.bank, wool: base.bank.wool + 6 });
+    const mine = game.me.id === actorId;
+    assert.deepEqual(game.me.resources, mine ? { ...hand, wool: 0 } : before[index].me.resources);
+    const losses = game.notifications.filter((notice) => notice.id > reports[index].state.game.sequence);
+    assert.equal(losses.length, mine ? 1 : 0);
+    if (mine) {
+      assert.equal(losses[0].tone, "loss");
+      assert.equal(losses[0].playerId, actorId);
+      assert.equal(losses[0].resources.wool, 6);
+    }
   });
 
   const retry = await command(actor.session, "move", { move: { type: "cheat", resources: { ore: 1 } } });
@@ -162,8 +203,8 @@ test("four clients receive builds, public cheat reports and automatic settlement
   const waiting = await statesAt(lobby.revision);
   waiting.forEach(({ state: { game } }, index) => {
     assert.equal(game.pendingCheat.resources, undefined);
-    assert.deepEqual(game.me.resources, updates[index].state.game.me.resources);
-    assert.deepEqual(game.bank, built.body.state.game.bank);
+    assert.deepEqual(game.me.resources, payments[index].state.game.me.resources);
+    assert.deepEqual(game.bank, payments[index].state.game.bank);
   });
   // No HTTP reads or further commands may be needed to trigger the live alarm.
   const receipts = await statesAt(lobby.revision + 1, 15000);
@@ -172,8 +213,8 @@ test("four clients receive builds, public cheat reports and automatic settlement
     assert.ok(!game.pendingCheat);
     assert.deepEqual(game.bank, { ...second.bank, ore: second.bank.ore - 1 });
     const mine = game.me.id === actorId;
-    const before = updates[index].state.game.me.resources;
-    assert.deepEqual(game.me.resources, mine ? { ...before, ore: before.ore + 1 } : before);
+    const previous = payments[index].state.game.me.resources;
+    assert.deepEqual(game.me.resources, mine ? { ...previous, ore: previous.ore + 1 } : previous);
     const gains = game.notifications.filter((notice) => notice.id > second.sequence);
     assert.equal(gains.length, mine ? 1 : 0);
     if (mine) {
@@ -187,7 +228,7 @@ test("four clients receive builds, public cheat reports and automatic settlement
   assert.equal(refreshed.body.lobby.revision, lobby.revision + 1);
   assert.equal(refreshed.body.game.me.resources.ore, 1);
 
-  const road = legalRoads(built.body.state.game, actorId, built.body.state.game.setupVertex)[0];
+  const road = legalRoads(base, actorId)[0];
   const street = await command(actor.session, "move", { move: { type: "build", building: "road", position: road } });
   const streets = await statesAt(street.body.state.lobby.revision);
   streets.forEach(({ state }) => assert.equal(state.game.board.edges[road].owner, actorId));

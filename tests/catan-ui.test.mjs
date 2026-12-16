@@ -262,6 +262,30 @@ test("nur Mitspielende oder die Gruppe am gemeinsamen Gerät können den Mogelve
   assert.doesNotMatch(statusRow(ui(caught, reporter.id)), /catan-catch-cheat/);
 });
 
+test("die Mogelstrafe öffnet nur beim Ertappten die Abgabe und bleibt nach dem Schließen erreichbar", () => {
+  const game = foundedGame();
+  const [actor, reporter] = game.players;
+  actor.resources = { ...emptyResources(), brick: 3, wool: 2 };
+  const pending = applyCatanAction(game, actor.id, { type: "cheat", resources: { wood: 1, ore: 1 } });
+  const attemptId = pending.pendingCheat.id;
+  const caught = applyCatanAction(pending, reporter.id, { type: "catch_cheat", attemptId });
+  const view = catanView(caught, actor.id);
+  const html = ui(caught, actor.id);
+  assert.equal(suggestedTab(view), "karten");
+  assert.match(menu(html, "karten"), /Strafe fürs Mogeln[\s\S]*1 Holz und 1 Erz[\s\S]*4 eigene Karten/);
+  assert.doesNotMatch(menu(html, "karten"), /Eine 7 wurde gewürfelt/);
+  assert.match(html, /5 Rohstoffkarten\. Jetzt 4 Karten abgeben\./);
+  assert.match(html, />4 Karten abgeben<\/button>/);
+  assert.doesNotMatch(ui(caught, reporter.id), /Abgabe bestätigen/);
+  const task = resolveNavigation(view, { task: null, tab: "insel" });
+  assert.equal(task.tab, "karten");
+  const closed = { ...task, tab: "insel" };
+  assert.equal(resolveNavigation(view, closed), closed);
+  const paid = applyCatanAction(caught, actor.id, { type: "pay_cheat_penalty", attemptId, resources: { brick: 2, wool: 2 } });
+  assert.equal(resolveNavigation(catanView(paid, actor.id), task).tab, "insel");
+  assert.match(ui(paid, actor.id), /catan-roll-button/);
+});
+
 test("die Aktionszeile zeigt die bestätigten Schritte des aktuellen Zugs", () => {
   let game = foundedGame();
   const [actor, victim, observer] = game.players;
@@ -752,7 +776,7 @@ test("gewöhnliche Zug- und Phasenwechsel erhalten den gewählten Bereich", () =
   assert.equal(resolveNavigation(catanView(game, active), choice), choice, "Würfeln darf die gewählte Kartenansicht nicht ersetzen.");
   game = applyCatanAction(game, active, { type: "end_turn" });
   assert.equal(resolveNavigation(catanView(game, active), choice), choice, "Das Zugende darf die gewählte Ansicht nicht ersetzen.");
-  assert.equal(resolveNavigation(catanView(game, active), { task: null, tab: "cheat" }).tab, "insel", "Das Cheatmenü schließt beim Zugwechsel.");
+  assert.equal(resolveNavigation(catanView(game, active), { task: null, tab: "cheat" }).tab, "insel", "Das Mogelmenü schließt beim Zugwechsel.");
   assert.equal(navigationTask(catanView(game, game.players[game.currentPlayer].id)), null);
 });
 

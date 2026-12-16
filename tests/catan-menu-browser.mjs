@@ -212,44 +212,56 @@ async function assertCheatMenu() {
   page.on("pageerror", (error) => errors.push(error.message));
   await loadPreview(page);
   const hand = page.locator(".catan-hand-strip");
-  const sequence = ["Holz", "Lehm", "Wolle", "Getreide", "Erz", "Karten", "Erz", "Getreide", "Wolle", "Lehm", "Holz"];
-  const tap = async (names) => {
-    for (const name of names) await hand.getByText(name, { exact: true }).tap();
+  const cards = hand.locator(".catan-hand-total");
+  const counter = page.locator("[data-catan-status-player-hand] svg");
+  const tapCards = async (count = 5, target = cards) => {
+    for (let i = 0; i < count; i++) await target.tap();
   };
-  const panel = page.getByRole("dialog", { name: "Cheatmenü" });
-  const confirm = panel.getByRole("button", { name: "Rohstoffe nehmen" });
+  const panel = page.getByRole("dialog", { name: "Mogeln", exact: true });
+  const confirm = panel.getByRole("button", { name: "Mogeln", exact: true });
+  const more = (name) => panel.getByRole("button", { name: `Aus der Bank: mehr ${name}`, exact: true });
   const hint = page.locator(".catan-status-hint");
   const original = await hint.textContent();
-  await tap(sequence.filter((_, index) => index !== 2));
+  const oldSequence = ["Holz", "Lehm", "Wolle", "Getreide", "Erz", "Karten", "Erz", "Getreide", "Wolle", "Lehm", "Holz"];
+  for (const name of oldSequence) await hand.getByText(name, { exact: true }).tap();
   await expect(panel).toHaveCount(0);
-  await tap(sequence.slice(0, -1));
+  await tapCards(4);
   await expect(panel).toHaveCount(0);
-  await tap(["Holz"]);
+  await hand.getByText("Holz", { exact: true }).tap();
+  await tapCards(4);
+  await expect(panel).toHaveCount(0);
+  await cards.getByText("Karten", { exact: true }).tap();
   await expect(panel).toBeFocused();
   await expect(confirm).toBeDisabled();
-  await panel.getByRole("button", { name: /mehr Lehm/ }).tap();
+  await expect(panel).toContainText("10 Sekunden");
+  await expect(panel).toContainText("doppelt so viele Karten");
+  await expect(panel).toContainText("maximal 3");
+  await page.screenshot({ path: `${output}mogeln-start.png` });
+  await more("Lehm").tap();
+  await expect(panel).toContainText("2 eigene Karten");
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
-  await expect(hand.locator("button").first()).toBeFocused();
+  await expect(cards).toBeFocused();
   await expect(hint).toHaveText(original);
 
-  // The card count beside the name uses the same symbol as the sixth tile.
   // Simulate mobile browsers that skip the compatibility click after a tap.
-  const icons = hand.locator("button > svg");
-  for (let i = 0; i < 5; i++) await icons.nth(i).tap();
+  await tapCards(4, counter);
+  await expect(panel).toHaveCount(0);
   await page.evaluate(() => window.addEventListener("click", event => event.stopPropagation(), { capture: true, once: true }));
-  await page.locator("[data-catan-status-player-hand] svg").tap();
-  for (let i = 4; i >= 0; i--) await hand.locator("button > b").nth(i).tap();
+  await counter.tap();
   await expect(panel).toBeVisible();
   await page.keyboard.press("Escape");
-  for (const name of sequence) await hand.locator("button").filter({ hasText: name }).press("Enter");
+  await expect(cards).toBeFocused();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Enter");
   await expect(panel).toBeVisible();
   await page.keyboard.press("Escape");
 
   await page.locator(".catan-fullscreen-toggle").tap();
-  await tap(sequence);
+  await tapCards();
   await expect(confirm).toBeDisabled();
-  for (const name of ["Holz", "Holz", "Erz"]) await panel.getByRole("button", { name: `Aus der Bank: mehr ${name}` }).tap();
+  for (const name of ["Holz", "Holz", "Erz"]) await more(name).tap();
+  await expect(panel).toContainText("6 eigene Karten");
+  await expect(more("Lehm")).toBeDisabled();
   await page.screenshot({ path: `${output}cheat-menu.png` });
   await confirm.tap();
   await expect(panel).toHaveCount(0);
@@ -260,14 +272,14 @@ async function assertCheatMenu() {
   await expect(report).toHaveCount(0);
   await qa(page, () => page.getByLabel("Perspektive").selectOption("qa-1"));
   await visibleInViewport(report, 390, 844);
-  await expect(hand.locator("button:disabled")).toHaveCount(6);
+  await expect(cards).toBeDisabled();
   await expect(page.locator(".catan-event-notice")).toBeHidden();
   await page.screenshot({ path: `${output}cheat-status.png` });
   await report.tap();
   await expect(report).toHaveCount(0);
   const notice = page.locator(".catan-cheat-notice [role=alert]");
   await expect(notice).toContainText("Benjamin Alexander hat Anna beim Mogeln erwischt!");
-  await expect(notice).toContainText("Anna wollte 2 Holz und 1 Erz nehmen und geht leer aus.");
+  await expect(notice).toContainText("Anna wollte 2 Holz und 1 Erz nehmen und muss jetzt 6 eigene Karten abgeben.");
   await page.screenshot({ path: `${output}cheat-caught.png` });
   await page.getByRole("button", { name: "Meldung schließen", exact: true }).tap();
   await expect(notice).toHaveCount(0);
@@ -275,14 +287,49 @@ async function assertCheatMenu() {
   await expect(hand.locator("b")).toHaveText(unchanged);
   await expect(notice).toHaveCount(0);
 
-  await tap(sequence);
-  await panel.getByRole("button", { name: /mehr Erz/ }).tap();
+  const discard = page.getByRole("dialog", { name: "Rohstoffe abgeben", exact: true });
+  const submit = discard.getByRole("button", { name: "Abgabe bestätigen", exact: true });
+  await expect(discard).toBeVisible();
+  await expect(discard.getByRole("alert")).toContainText("2 Holz und 1 Erz");
+  await page.screenshot({ path: `${output}mogeln-abgabe.png` });
+  for (let i = 0; i < 5; i++) await discard.getByRole("button", { name: "Abgeben: mehr Lehm" }).tap();
+  await expect(submit).toBeDisabled();
+  await discard.getByRole("button", { name: "Abgeben: mehr Wolle" }).tap();
+  await submit.tap();
+  await expect(discard).toHaveCount(0);
+  const afterPenalty = ["5", "0", "4", "5", "5", "19"];
+  await expect(hand.locator("b")).toHaveText(afterPenalty);
+
+  await tapCards();
+  await more("Erz").tap();
   await confirm.tap();
   await expect(hint).toHaveText("Hat gemogelt");
-  await expect(hand.locator("b")).toHaveText(unchanged);
-  await expect(hand.locator("b")).toHaveText(["5", "5", "5", "5", "6", "26"], { timeout: 13000 });
+  await expect(hand.locator("b")).toHaveText(afterPenalty);
+  await expect(hand.locator("b")).toHaveText(["5", "0", "4", "5", "6", "20"], { timeout: 13000 });
   await expect(hint).toHaveText(original);
-  await expect(hand.locator("button:enabled")).toHaveCount(6);
+  await expect(cards).toBeEnabled();
+
+  await page.getByRole("button", { name: "Zug beenden", exact: true }).tap();
+  await expect(cards).toBeDisabled();
+  await tapCards(5, counter);
+  await expect(panel).toHaveCount(0);
+  await qa(page, () => page.getByLabel("Perspektive").selectOption("qa-1"));
+  await expect(cards.locator("b")).toHaveText("5");
+  await tapCards();
+  await more("Holz").tap();
+  await more("Lehm").tap();
+  await expect(panel).toContainText("4 eigene Karten");
+  await expect(more("Erz")).toBeDisabled();
+  await expect(confirm).toBeEnabled();
+  await page.keyboard.press("Escape");
+
+  await scenario(page, "poor");
+  await expect(cards.locator("b")).toHaveText("0");
+  await tapCards();
+  await expect(panel).toContainText("Bei leerer Hand entfällt die Strafe");
+  await more("Holz").tap();
+  await expect(more("Lehm")).toBeDisabled();
+  await expect(confirm).toBeEnabled();
   await page.close();
 }
 async function assertTradeEditor() {

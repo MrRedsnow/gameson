@@ -13,7 +13,7 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
   const bindBoard = useCallback((element: HTMLDivElement | null) => { board.current = element; }, []);
   const panel = useCallback((menu: FullscreenMenu) => nav.current?.closest(".catan-play")?.querySelector<HTMLElement>(`[data-catan-fullscreen-panel="${menu}"]`), []);
   const trigger = useCallback((menu: string) => menu === "cheat"
-    ? nav.current?.closest(".catan-play")?.querySelector<HTMLButtonElement>('.catan-hand-resource[data-catan-resource="wood"]')
+    ? nav.current?.closest(".catan-play")?.querySelector<HTMLButtonElement>('.catan-hand-resource[data-catan-resource="cards"]')
     : nav.current?.querySelector<HTMLButtonElement>(`[data-catan-menu-trigger="${menu}"]`), []);
   const close = useCallback((restoreFocus = true) => {
     select(null);

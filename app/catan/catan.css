@@ -1024,9 +1024,13 @@
 .catan-world .is-game-menu .catan-player-card>div { border-top:0; }
 .catan-world :is(.is-game-menu,.catan-island-context) :is(.catan-section,.catan-development-card,.catan-rule-section,.catan-activity-item) :is(.catan-trade-preview,.catan-trade-bag,.catan-amount-controls,.catan-resource-hand>div) { border:0; border-top:1px solid var(--catan-glass-inner-edge); border-radius:0; background:transparent; box-shadow:none; }
 .catan-world .is-game-menu .catan-amount-controls { padding:12px; gap:8px; border:1px solid var(--catan-glass-inner-edge); border-radius:var(--catan-glass-inner-radius); background:var(--catan-glass-inner); }
-@media(max-width:360px), (max-height:820px) {
-  .catan-world [data-catan-menu-panel=cheat] .catan-amount-controls { padding:6px; gap:4px; }
-}
+.catan-world .is-game-menu:has(.catan-mogeln-rules) { --catan-glass-alpha:.92; }
+.catan-world .catan-mogeln-rules { display:grid; gap:4px; font-size:.875rem; line-height:1.35; color:var(--catan-glass-text); overflow-wrap:anywhere; }
+.catan-mogeln-rules strong, .catan-mogeln-warning { color:#ffe2a0; font-weight:600; }
+.catan-mogeln-warning { flex-basis:100%; text-align:center; font-size:.875rem; line-height:1.35; }
+.catan-world .is-game-menu .catan-mogeln-rules + .catan-resource-amounts { gap:6px; }
+.catan-world .is-game-menu .catan-mogeln-rules + .catan-resource-amounts .catan-amount-controls { padding:6px; gap:4px; }
+.catan-world .catan-mogeln-rules + .catan-resource-amounts .catan-stepper button:disabled { opacity:.45; }
 .catan-theme .catan-world .is-game-menu :is(.catan-stepper,.catan-pager,.catan-card-links,.catan-overview-exit) [data-slot=button] { min-height:44px; min-width:44px; border:1px solid var(--catan-glass-inner-edge); border-radius:var(--catan-glass-button-radius); background:var(--catan-glass-inner); color:var(--catan-glass-text); }
 .catan-world .is-game-menu .catan-resource-choices>div { gap:8px; }
 .catan-world .is-game-menu .catan-resource-choices button { border-color:var(--catan-glass-inner-edge); border-radius:var(--catan-glass-inner-radius); background:var(--catan-glass-inner); color:var(--catan-glass-text); }

@@ -148,7 +148,14 @@ test("concurrent HTTP refreshes settle an expired attempt once if the live alarm
   await voteTogether(participants, started, () => true);
   const { game } = confirmed(await get(host.session));
   const actor = participants.find((person) => person.state.me.id === game.players[game.currentPlayer].id);
+  assert.equal((await command(actor.session, "move", { move: { type: "cheat", resources: { wood: 2 } } })).status, 400);
   const move = { type: "cheat", resources: { wood: 1 } };
+  const first = confirmed(await command(actor.session, "move", { move })).state.game;
+  const other = participants.find((person) => person !== actor);
+  const report = { type: "catch_cheat", attemptId: first.pendingCheat.id };
+  const caught = confirmed(await command(other.session, "move", { move: report })).state.game;
+  assert.equal(caught.cheatPenalty, undefined, "An empty hand requires no payment.");
+  assert.deepEqual(caught.bank, game.bank);
   const attempt = confirmed(await command(actor.session, "move", { move })).state;
   assert.equal(attempt.game.pendingCheat.resources, undefined);
   assert.deepEqual(attempt.game.bank, game.bank);

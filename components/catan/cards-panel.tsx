@@ -3,15 +3,23 @@
 import { useState, type ReactNode } from "react";
 import { CirclePlay, FileBadge, WalletCards } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DEVELOPMENT_INFO, RESOURCE_INFO, canAfford, emptyResources, resourceCount, type CatanView, type Development, type Resource } from "@/lib/catan";
+import { DEVELOPMENT_INFO, RESOURCE_INFO, canAfford, emptyResources, requiredDiscard, resourceCount, type CatanView, type Development, type Resource } from "@/lib/catan";
 import { developmentGroups } from "@/lib/catan-ux";
 import { DEVELOPMENT_ICONS } from "./development-icons";
 import { ResourceAmounts, ResourceChoices, Screen, type Send } from "./play-primitives";
 
 export function Discard({ game, send, busy, onClose }: { game: CatanView; send: Send; busy: boolean; onClose?: () => void }) {
-  const [bag, setBag] = useState(emptyResources()); const needed = game.discards[game.me!.id];
-  return <Screen onClose={onClose} title="Rohstoffe abgeben" eyebrow="Eine 7 wurde gewürfelt" headingIcon={<WalletCards />} className="catan-discard" actions={<Button className="catan-primary" disabled={busy || resourceCount(bag) !== needed || !canAfford(game.me!.resources, bag)} onClick={() => void send({ type: "discard", resources: bag })}>Abgabe bestätigen</Button>}>
-    <p className="catan-inline-hint">Wähle genau <strong>{needed}</strong> Rohstoffe. Entwicklungskarten bleiben bei dir.</p>
+  const [bag, setBag] = useState(emptyResources());
+  const needed = requiredDiscard(game);
+  const penalty = game.cheatPenalty;
+  const notice = penalty && game.notifications?.find((entry) => entry.kind === "cheat_caught" && entry.actionId === penalty.attemptId);
+  const confirm = () => send(penalty
+    ? { type: "pay_cheat_penalty", attemptId: penalty.attemptId, resources: bag }
+    : { type: "discard", resources: bag });
+  return <Screen onClose={onClose} title="Rohstoffe abgeben" eyebrow={penalty ? "Strafe fürs Mogeln" : "Eine 7 wurde gewürfelt"} headingIcon={<WalletCards />} className="catan-discard"
+    actions={<Button className="catan-primary" disabled={busy || resourceCount(bag) !== needed || !canAfford(game.me!.resources, bag)} onClick={confirm}>Abgabe bestätigen</Button>}>
+    {notice ? <div className="catan-mogeln-rules" role="alert"><strong>{notice.title}</strong><p>{notice.message}</p></div>
+      : <p className="catan-inline-hint">Wähle genau <strong>{needed}</strong> {needed === 1 ? "Rohstoffkarte" : "Rohstoffkarten"}. Entwicklungskarten bleiben bei dir.</p>}
     <ResourceAmounts label="Abgeben" value={bag} maximum={game.me!.resources} limit={needed} onChange={setBag} disabled={busy} />
   </Screen>;
 }
@@ -46,6 +54,6 @@ function DevelopmentCards({ game, busy, send, turnActions, onClose }: { game: Ca
 
 export function CardsPanel({ game, busy, send, turnActions, onClose }: { game: CatanView; busy: boolean; send: Send; turnActions?: ReactNode; onClose?: () => void }) {
   const me = game.me!;
-  if (game.phase === "discard" && game.discards[me.id] > 0) return <Discard onClose={onClose} key={`${game.turn}-${me.id}`} game={game} busy={busy} send={send} />;
+  if (requiredDiscard(game)) return <Discard onClose={onClose} key={`${game.turn}-${me.id}-${game.cheatPenalty?.attemptId ?? "seven"}`} game={game} busy={busy} send={send} />;
   return <DevelopmentCards onClose={onClose} game={game} busy={busy} send={send} turnActions={turnActions} />;
 }

@@ -5,6 +5,8 @@
 export const RESOURCES = ["wood", "brick", "wool", "grain", "ore"] as const;
 export const RESOURCE_CARDS_PER_TYPE = 19;
 export const CHEAT_WINDOW_MS = 10_000;
+export const MAX_CHEAT_CARDS = 3;
+const CHEAT_PENALTY_FACTOR = 2;
 export type Resource = typeof RESOURCES[number];
 export type Resources = Record<Resource, number>;
 export const RESOURCE_INFO: Record<Resource, { label: string; terrain: string; color: string; symbol: string }> = {
@@ -81,6 +83,7 @@ export type CatanGame = {
   discards: Record<string, number>; victims: string[]; longestRoad: string | null; largestArmy: string | null;
   trade: TradeOffer | null; winner: string | null; log: CatanLogEntry[]; sequence: number;
   pendingCheat?: { id: number; playerId: string; expiresAt: number; resources: Resources };
+  cheatPenalty?: { attemptId: number; playerId: string; count: number };
   // Optional for saved games created before notifications were introduced.
   notifications?: CatanNotification[];
   // Absent in older saved games and after a map has been accepted.
@@ -93,6 +96,7 @@ export type CatanAction =
   | { type: "roll" } | { type: "end_turn" } | { type: "buy_development" }
   | { type: "cheat"; resources: Partial<Resources> }
   | { type: "catch_cheat"; attemptId: number }
+  | { type: "pay_cheat_penalty"; attemptId: number; resources: Partial<Resources> }
   | { type: "discard"; resources: Partial<Resources> }
   | { type: "move_robber"; hex: number } | { type: "steal"; victimId: string }
   | { type: "bank_trade"; give: Resource; receive: Resource }
@@ -103,6 +107,17 @@ export type CatanAction =
 export function emptyResources(value = 0): Resources { return { wood: value, brick: value, wool: value, grain: value, ore: value }; }
 export function resourceCount(resources: Partial<Resources>) { return RESOURCES.reduce((n, key) => n + (resources[key] ?? 0), 0); }
 export function canAfford(resources: Resources, cost: Partial<Resources>) { return RESOURCES.every((r) => resources[r] >= (cost[r] ?? 0)); }
+export function cheatCardLimit(resources: Resources): number {
+  return Math.max(1, Math.min(MAX_CHEAT_CARDS, Math.floor(resourceCount(resources) / CHEAT_PENALTY_FACTOR)));
+}
+export function cheatPenaltyCount(resources: Resources, attempted: number): number {
+  return Math.min(resourceCount(resources), attempted * CHEAT_PENALTY_FACTOR);
+}
+export function requiredDiscard(game: CatanView): number {
+  if (!game.me) return 0;
+  if (game.cheatPenalty) return game.cheatPenalty.playerId === game.me.id ? game.cheatPenalty.count : 0;
+  return game.phase === "discard" ? game.discards[game.me.id] ?? 0 : 0;
+}
 export function cheatResourceLimits(game: CatanGame | CatanView): Resources {
   if (!game.phase.startsWith("setup")) return game.bank;
   // A second settlement must still be able to collect from up to three adjacent fields.
@@ -522,6 +537,7 @@ function recordNotifications(before: CatanGame, game: CatanGame, actorId: string
       add({ playerId: null, kind: "roll", tone: "info", title: "Würfelwurf", message: `${actor.name} würfelt ${game.dice![0] + game.dice![1]}.`, roll: { turn: game.turn, dice: [...game.dice!], robberHex: before.robberHex } });
       break;
     case "discard": source = "Räuber · Abgabe"; message = "Eine 7 wurde gewürfelt. Du gibst die Hälfte deiner Rohstoffkarten ab."; break;
+    case "pay_cheat_penalty": source = "Strafe fürs Mogeln"; message = "Du hast die gewählten Rohstoffkarten an die Bank zurückgegeben."; break;
     case "steal": source = "Räuber · Diebstahl"; message = `${actor.name} stiehlt ${game.players.find((p) => p.id === action.victimId)!.name} eine Rohstoffkarte.`; break;
     case "bank_trade":
       trade = { type: "bank" };
@@ -607,7 +623,11 @@ export function catchCatanCheat(original: CatanGame, attemptId: number, reporter
   const amounts = RESOURCES.filter((r) => attempt.resources[r]).map((r) => `${attempt.resources[r]} ${RESOURCE_INFO[r].label}`);
   const selection = new Intl.ListFormat("de").format(amounts);
   const title = reporter ? `${reporter.name} hat ${player.name} beim Mogeln erwischt!` : "Beim Mogeln erwischt!";
-  const message = `${player.name} wollte ${selection} nehmen und geht leer aus.`;
+  const count = cheatPenaltyCount(player.resources, resourceCount(attempt.resources));
+  if (count) game.cheatPenalty = { attemptId, playerId: player.id, count };
+  const message = count
+    ? `${player.name} wollte ${selection} nehmen und muss jetzt ${count === 1 ? "die letzte eigene Karte" : `${count} eigene Karten`} abgeben.`
+    : `${player.name} wollte ${selection} nehmen, bekommt aber nichts. Bei leerer Hand entfällt die Strafe.`;
   addLog(game, `${title} ${message}`);
   (game.notifications ??= []).push({ id: ++game.sequence, actionId: attempt.id, playerId: null, kind: "cheat_caught", tone: "info", title, message });
   game.notifications = game.notifications.slice(-256);
@@ -623,6 +643,9 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
     return catchCatanCheat(original, action.attemptId, actorId, now);
   }
   assert(!original.pendingCheat, "Warte, bis die zehn Sekunden vorbei sind.");
+  if (original.cheatPenalty) {
+    assert(action.type === "pay_cheat_penalty" && actorId === original.cheatPenalty.playerId, "Zuerst muss die Strafe fürs Mogeln bezahlt werden.");
+  }
   const game = structuredClone(original); const player = game.players.find((p) => p.id === actorId);
   assert(player, "Du bist nicht Teil dieser Partie.");
   if (action.type === "map_vote" || action.type === "resolve_map_tie") {
@@ -711,10 +734,31 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
     }
     case "cheat": {
       const bag = readResources(action.resources, game.playerTier);
-      assert(resourceCount(bag) > 0, "Wähle mindestens einen Rohstoff.");
+      const count = resourceCount(bag);
+      assert(count > 0, "Wähle mindestens einen Rohstoff.");
+      const limit = cheatCardLimit(player.resources);
+      assert(count <= limit, `Beim Mogeln kannst du gerade höchstens ${limit === 1 ? "eine Karte" : `${limit} Karten`} wählen.`);
       assert(canAfford(cheatResourceLimits(game), bag), "In der Bank sind nicht genügend Rohstoffe verfügbar.");
       logAction(`${player.name} hat gemogelt.`, "Hat gemogelt.");
       game.pendingCheat = { id: game.sequence, playerId: actorId, expiresAt: now + CHEAT_WINDOW_MS, resources: bag };
+      break;
+    }
+    case "pay_cheat_penalty": {
+      const penalty = game.cheatPenalty;
+      assert(penalty && penalty.attemptId === action.attemptId, "Diese Strafe ist nicht mehr offen.");
+      const bag = readResources(action.resources, game.playerTier);
+      const cards = penalty.count === 1 ? "1 Rohstoffkarte" : `${penalty.count} Rohstoffkarten`;
+      assert(resourceCount(bag) === penalty.count, `Gib genau ${cards} ab.`);
+      transfer(player.resources, game.bank, bag);
+      delete game.cheatPenalty;
+      // The penalty can leave fewer cards than an outstanding seven or an open offer requires.
+      if (game.discards[actorId]) {
+        game.discards[actorId] = Math.min(game.discards[actorId], resourceCount(player.resources));
+        if (!game.discards[actorId]) delete game.discards[actorId];
+        if (!Object.keys(game.discards).length) game.phase = "robber";
+      }
+      if (game.trade?.fromId === actorId && !canAfford(player.resources, game.trade.give)) game.trade = null;
+      addLog(game, `${player.name} gibt fürs Mogeln ${cards} ab.`);
       break;
     }
     case "discard": {
@@ -858,7 +902,8 @@ export function catanView(game: CatanGame, viewerId: string | null): CatanView {
     me: viewerId === null ? null : structuredClone(players.find((p) => p.id === viewerId) ?? null),
   };
 }
-export function localActorId(game: Pick<CatanGame, "phase" | "players" | "discards" | "trade" | "currentPlayer" | "mapVote">): string {
+export function localActorId(game: Pick<CatanGame, "phase" | "players" | "discards" | "trade" | "currentPlayer" | "mapVote" | "cheatPenalty">): string {
+  if (game.cheatPenalty) return game.cheatPenalty.playerId;
   if (game.phase === "map_vote" && game.mapVote) {
     return [...mapVoteProgress(game).pending].sort((a, b) => a.color - b.color)[0]?.id ?? game.mapVote.hostPlayerId;
   }
