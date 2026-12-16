@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Board } from "@/lib/catan";
 import { ambientRandom } from "@/lib/catan-ambient";
 import { harborLayouts } from "@/lib/catan-harbor";
+import { oceanFragment, oceanTexture, oceanVertex } from "./ocean";
 import { boatHeading } from "./pieces-harbors";
 
 const shelf = 128;
@@ -201,14 +202,28 @@ const fragmentShader = common + `
 
 export function makeSea(board: Board, winter: boolean, detailed: boolean) {
   const { map, span } = coastField(board, detailed);
+  const waves = detailed && !winter ? oceanTexture() : null;
   const phase = { value: 0 };
   const material = new THREE.ShaderMaterial({
-    uniforms: { time: phase, coast: { value: map }, span: { value: span } },
+    lights: !!waves,
+    uniforms: {
+      time: phase, coast: { value: map }, span: { value: span },
+      ...(waves && { waves: { value: waves }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights) }),
+    },
     defines: winter ? { ICE: 1 } : {},
-    vertexShader, fragmentShader,
+    vertexShader: waves ? common + oceanVertex : vertexShader,
+    fragmentShader: waves ? common + oceanFragment : fragmentShader,
   });
-  material.addEventListener("dispose", () => map.dispose());
+  material.addEventListener("dispose", () => {
+    map.dispose();
+    waves?.dispose();
+  });
   const surface = new THREE.Mesh(seaBed(span, detailed, winter), material);
   surface.name = winter ? "pack-ice" : "ocean";
+  if (waves) {
+    surface.receiveShadow = true;
+    // Let the opaque island fill depth before shading the surrounding sea.
+    surface.renderOrder = 1;
+  }
   return { surface, phase };
 }

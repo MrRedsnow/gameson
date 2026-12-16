@@ -91,8 +91,9 @@ control cycles through four views. Players and spectators choose independently.
 Both 3D views use the lobby's Classic or Winter design unless the device has
 a personal override. In Overview, **Lebendige Insel** and **Bewegtes Wasser**
 control the two 3D animations independently. The sea stays frozen in winter.
-In 3D, the sea is a triangulated surface. Its waves flatten at the docks,
-with turquoise shallows and foam following the island's actual coastline.
+In detailed 3D, wind waves reflect the sky and sunlight. The shallows show
+refracted light on the sand and shadows from boats and piers. Simplified 3D
+keeps the faceted waves. Both views follow the island's actual coastline.
 Dense evergreen woods and bright open sheep pastures distinguish wood from
 wool. A gap in a forest or mountain ridge opens for the robber and closes
 when the piece moves on.

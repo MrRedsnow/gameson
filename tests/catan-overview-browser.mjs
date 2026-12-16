@@ -196,6 +196,14 @@ async function preferences(page) {
   await water.check();
   await closeMenu.click();
   await assertView(page, "detailed", false, true);
+  // Only the water is moving. It must pause and resume with the device's
+  // motion preference without changing the saved water setting.
+  await expect.poll(sceneDraws).toBeGreaterThan(await sceneDraws());
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await assertIdle();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect.poll(sceneDraws).toBeGreaterThan(await sceneDraws());
+  assert.deepEqual(await stored(), ["false", "true"]);
   await openOverview(page);
   await island.check();
   await closeMenu.click();

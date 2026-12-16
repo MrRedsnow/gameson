@@ -40,9 +40,19 @@ test("Sea meshes follow all three coastlines, calm the water at harbors and keep
       const counts = [true, false].map(detailed => {
         const { surface, phase } = makeSea(board, winter, detailed);
         const { geometry, material } = surface;
-        const { coast, span, time } = material.uniforms;
+        const { coast, span, time, waves } = material.uniforms;
         assert.equal(time, phase);
         assert.equal(Boolean(material.defines.ICE), winter);
+        assert.equal(Boolean(waves?.value.isDataTexture), detailed && !winter);
+        assert.equal(surface.receiveShadow, detailed && !winter);
+        if (waves) {
+          assert.ok(waves.value.generateMipmaps);
+          const pixels = waves.value.image.data;
+          for (let channel = 0; channel < 4; channel++) {
+            assert.ok(pixels.some((value, i) => i % 4 === channel && value > 160));
+            assert.ok(pixels.some((value, i) => i % 4 === channel && value < 60));
+          }
+        }
         assert.ok(geometry.attributes.position.array.every(Number.isFinite));
         geometry.computeBoundingBox();
         assert.ok(geometry.boundingBox.max.y > geometry.boundingBox.min.y);
@@ -56,11 +66,13 @@ test("Sea meshes follow all three coastlines, calm the water at harbors and keep
           assert.ok(sample(boat, 1) < 40);
         }
         assert.equal(data[0], 255, "Open water must reach its full depth.");
-        let disposed = false;
-        coast.value.addEventListener("dispose", () => { disposed = true; });
+        const textures = waves ? [coast.value, waves.value] : [coast.value];
+        const disposed = [];
+        for (const texture of textures) texture.addEventListener("dispose", () => disposed.push(texture));
         material.dispose();
         geometry.dispose();
-        assert.ok(disposed, "Changing views also releases the coastline texture.");
+        assert.equal(disposed.length, textures.length);
+        for (const texture of textures) assert.ok(disposed.includes(texture), "Changing views releases all ocean textures.");
         return geometry.index.count;
       });
       assert.ok(counts[0] > counts[1] && counts[1] > 1000);
