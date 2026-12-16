@@ -214,7 +214,7 @@ export function makeBuildingPreview(game: CatanView, vertexId: number, kind: Bui
   return anchor("building-preview", geometry, paint(), vertex.x, vertex.y, yaw);
 }
 
-export function makePieces(game: CatanView, winter: boolean, detailed: boolean): Group {
+export function makePieces(game: CatanView, winter: boolean, detailed: boolean) {
   const { board, players } = game;
   const pieces = new Group();
   const material = paint();
@@ -243,6 +243,18 @@ export function makePieces(game: CatanView, winter: boolean, detailed: boolean):
   }
   const robber = board.hexes[game.robberHex];
   pieces.add(anchor("robber", robberGeometry(winter, detailed), material, robber.x, robber.y + robberMarkerOffset(robber.number), -.25));
-  if (board.harbors.length) pieces.add(anchor("harbors", harborGeometry(board, winter, detailed), material, 0, 0));
-  return pieces;
+  let swell: number[] | undefined;
+  if (board.harbors.length) {
+    const harbors = new Mesh(harborGeometry(board, winter, detailed), material);
+    harbors.name = "harbors";
+    harbors.castShadow = harbors.receiveShadow = true;
+    swell = harbors.morphTargetInfluences;
+    pieces.add(harbors);
+  }
+  function updateHarbors(seconds: number | null) {
+    if (!swell) return;
+    swell[0] = seconds === null ? 0 : Math.sin(seconds * 1.06);
+    swell[1] = seconds === null ? 0 : Math.cos(seconds * 1.06);
+  }
+  return Object.assign(pieces, { updateHarbors });
 }

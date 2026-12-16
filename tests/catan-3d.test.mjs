@@ -16,13 +16,14 @@ await build({
     export { groundVariant } from "./components/catan/three/terrain";
     export { makeSea } from "./components/catan/three/sea";
     export { harborLayouts } from "./lib/catan-harbor";
-    export { makeAmbient } from "./components/catan/three/ambient";
+    export { makeAmbient, visibleIsland } from "./components/catan/three/ambient";
+    export { installWeather } from "./components/catan/three/ambient-weather";
     export { makePieces, makeBuildingPreview } from "./components/catan/three/pieces";
     export { buildingTarget } from "./components/catan/three/building-layout";
-    export { Vector3 } from "three";
+    export { MeshLambertMaterial, Vector3 } from "three";
     export { animal } from "./components/catan/three/ambient-fauna";
     export { Miniature } from "./components/catan/three/ambient-model";
-    export { AMBIENT_WILDLIFE_SPRITES, ambientRandom, ambientHarborExclusions, createAmbientScene, validDolphinPath, validSailboatPath } from "./lib/catan-ambient";
+    export { AMBIENT_DURATIONS, AMBIENT_WILDLIFE_SPRITES, ambientRandom, ambientHarborExclusions, createAmbientScene, isAmbientIceActor, isAmbientSeaActor, isAmbientWildlifeKind, validDolphinPath, validSailboatPath } from "./lib/catan-ambient";
   `, resolveDir: root, loader: "ts" },
   absWorkingDir: root, bundle: true, platform: "node", format: "cjs", outfile: output, logLevel: "silent",
 });
@@ -30,6 +31,7 @@ after(() => rm(output, { force: true }));
 const {
   groundVariant, makeSea, harborLayouts, makeAmbient, makePieces, makeBuildingPreview, buildingTarget, Vector3,
   animal, Miniature, AMBIENT_WILDLIFE_SPRITES,
+  visibleIsland, installWeather, MeshLambertMaterial, AMBIENT_DURATIONS, isAmbientIceActor, isAmbientSeaActor, isAmbientWildlifeKind,
   ambientRandom, ambientHarborExclusions, createAmbientScene, validDolphinPath, validSailboatPath,
 } = createRequire(import.meta.url)(output);
 
@@ -208,4 +210,148 @@ test("Every existing wildlife species has an articulated, finite 3D model in bot
       assert.ok(part.matrixWorld.elements.every(Number.isFinite), species);
     }
   }
+});
+
+function livingBoard() {
+  const board = createBoard(() => 0, "3-4");
+  const player = { id: "p", color: 1 };
+  const road = board.edges[0];
+  road.owner = player.id;
+  Object.assign(board.vertices[road.a], { owner: player.id, building: "settlement" });
+  return { id: "atmosphere-preview", board, players: [player], robberHex: board.hexes.find(h => h.resource === "ore").id };
+}
+
+test("The automatic 3D schedule brings the whole living island to both detail levels in season", () => {
+  const game = livingBoard();
+  const view = visibleIsland({ camera: { x: 0, y: 0 }, width: 992, height: 552 },
+    { yaw: 0, elevation: 48 * Math.PI / 180, fit: 1 });
+  for (const winter of [false, true]) for (const detailed of [false, true]) {
+    const life = makeAmbient(game, winter, detailed, true);
+    const seen = new Set();
+    const moving = new Set();
+    const first = new Map();
+    const flock = life.group.getObjectByName("sheep");
+    const still = flock.instanceMatrix.array.slice();
+    assert.equal(Boolean(life.group.getObjectByName("snowfall")), winter);
+    assert.equal(Boolean(life.group.getObjectByName("surf")), !winter);
+    assert.ok(life.group.getObjectByName("cloud"));
+    // Advance the actual queue, including the alternating rare encounters.
+    for (let t = 0; t <= 600; t += .5) {
+      life.update(t, false, view);
+      const active = life.group.children.filter(child => child.isGroup);
+      assert.ok(active.filter(actor => actor.name !== "wind").length <= 3);
+      for (const actor of active) {
+        const name = actor.name;
+        if (moving.has(name)) continue;
+        seen.add(name);
+        if (name === "sheep") {
+          if (flock.instanceMatrix.array.some((value, i) => value !== still[i])) moving.add(name);
+          continue;
+        }
+        actor.updateMatrixWorld();
+        const mesh = actor.getObjectByProperty("isMesh", true);
+        assert.ok(mesh?.geometry.attributes.position.count, name);
+        const pose = mesh.isInstancedMesh ? mesh.instanceMatrix.array : mesh.matrixWorld.elements;
+        assert.ok(pose.every(Number.isFinite), name);
+        if (!first.has(name)) first.set(name, pose.slice());
+        else if (pose.some((v, i) => first.get(name)[i] !== v)) moving.add(name);
+      }
+    }
+    const expected = Object.keys(AMBIENT_DURATIONS).filter(kind =>
+      !isAmbientWildlifeKind(kind) && !(winter ? isAmbientSeaActor(kind) : isAmbientIceActor(kind)));
+    for (const kind of expected) assert.ok(moving.has(kind), kind);
+    for (const name of seen) assert.ok(!(winter ? isAmbientSeaActor(name) : isAmbientIceActor(name)), name);
+    for (const species of Object.keys(AMBIENT_WILDLIFE_SPRITES)) assert.ok(moving.has(species), species);
+    life.dispose();
+  }
+});
+
+test("Routes follow the tilted camera at the actor's height and keep a voyage when water changes", () => {
+  const camera = { x: 145, y: -127 };
+  const yaw = 4 * Math.PI / 180, elevation = 38 * Math.PI / 180, fit = 1.18;
+  const frame = { camera, width: 215, height: 160 };
+  const view = visibleIsland(frame, { yaw, elevation, fit });
+  for (const altitude of [0, 23, 45, 64]) {
+    const area = view(altitude);
+    assert.equal(area.harborView, "3d");
+    for (const x of [area.x, area.x + area.width]) for (const y of [area.y, area.y + area.height]) {
+      const dx = x - camera.x, dy = y - camera.y;
+      const u = dx * Math.cos(yaw) - dy * Math.sin(yaw);
+      const v = (dx * Math.sin(yaw) + dy * Math.cos(yaw)) * Math.sin(elevation) - altitude * Math.cos(elevation);
+      assert.ok(Math.abs(u * fit) <= frame.width / 2 && Math.abs(v * fit) <= frame.height / 2);
+    }
+  }
+  const game = livingBoard();
+  const life = makeAmbient(game, false, true, true, "pirate_ship");
+  life.update(0, false, view);
+  assert.ok(!life.group.getObjectByName("pirate_ship"), "No offshore voyage over a land-only viewport");
+  life.dispose();
+
+  const sea = makeAmbient(game, false, true, true, "pirate_ship");
+  sea.update(0);
+  sea.update(1);
+  const ship = () => sea.group.getObjectByName("pirate_ship");
+  const position = ship().position.clone();
+  const parts = () => ship().getObjectsByProperty("isMesh", true).length;
+  const sailing = parts();
+  sea.setWater(false);
+  sea.update(1, false, view);
+  assert.deepEqual(ship().position, position);
+  assert.ok(parts() < sailing);
+  sea.update(2, false, view);
+  assert.ok(ship().position.distanceTo(position) > 0);
+  sea.setWater(true);
+  sea.update(4);
+  assert.equal(parts(), sailing);
+  const surf = sea.group.children.filter(child => child.name === "surf");
+  assert.ok(surf.some(wave => wave.visible));
+  sea.setWater(false);
+  sea.update(4);
+  assert.ok(surf.every(wave => !wave.visible));
+  sea.dispose();
+});
+
+test("Moored boats share a single moving mesh with fixed piers and freeze on winter ice", () => {
+  const game = livingBoard();
+  for (const detailed of [false, true]) for (const winter of [false, true]) {
+    const pieces = makePieces(game, winter, detailed);
+    const mesh = pieces.getObjectByName("harbors");
+    pieces.updateHarbors(1);
+    if (winter) {
+      assert.equal(mesh.morphTargetInfluences, undefined);
+      continue;
+    }
+    for (const delta of mesh.geometry.morphAttributes.position) {
+      assert.ok(delta.array.every(Number.isFinite));
+      assert.ok(delta.array.slice(0, 36 * 3).every(value => value === 0), "The pier stays fixed");
+      assert.ok(delta.array.some(value => Math.abs(value) > 1), "The masts sway");
+    }
+    const phase = mesh.morphTargetInfluences.slice();
+    pieces.updateHarbors(3);
+    assert.notDeepEqual(mesh.morphTargetInfluences, phase);
+    pieces.updateHarbors(null);
+    assert.deepEqual(mesh.morphTargetInfluences, [0, 0]);
+  }
+});
+
+test("Wind, snow and the robber react to changes without leaving a stale pose on the board", () => {
+  const game = livingBoard();
+  const weather = installWeather(new MeshLambertMaterial(), new MeshLambertMaterial());
+  const life = makeAmbient(game, true, false, true, "wind", false, false, weather);
+  life.update(0);
+  life.update(1);
+  assert.ok(weather.gusts.some(gust => gust.y > 0));
+  const snow = life.group.getObjectByName("snowfall");
+  assert.ok(snow.visible && snow.instanceMatrix.array.every(Number.isFinite));
+  life.update(11, true);
+  assert.ok(!snow.visible && weather.gusts.every(gust => gust.y === 0));
+  life.dispose();
+  const quiet = makeAmbient(game, true, false, false, undefined, false, false, weather);
+  assert.ok(weather.shadows.every(shadow => shadow.w === 0));
+  const colors = quiet.group.getObjectByName("sheep").instanceColor.array;
+  quiet.setGame({ ...game, robberHex: game.board.hexes.find(hex => hex.resource === "wool").id });
+  assert.equal(colors.filter(value => value < 1).length, 4 * 3);
+  quiet.setGame(game);
+  assert.ok(colors.every(value => value === 1));
+  quiet.dispose();
 });

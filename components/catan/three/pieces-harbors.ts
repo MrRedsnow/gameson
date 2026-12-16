@@ -1,3 +1,4 @@
+import { BufferAttribute } from "three";
 import type { Board, Resource } from "@/lib/catan";
 import { harborLayouts, type HarborLayout } from "@/lib/catan-harbor";
 import { Miniature, type Outline, type Point } from "./pieces-model";
@@ -89,7 +90,7 @@ function ship(model: Miniature, stripe: string, facing: number, winter: boolean,
 /** Project the shared collision-free harbor layout onto the island and sea levels. */
 export function harborGeometry(board: Board, winter: boolean, detailed: boolean) {
   const model = new Miniature();
-  for (const [index, layout] of harborLayouts(board, "3d").entries()) {
+  const vessels = harborLayouts(board, "3d").map((layout, index) => {
     const { coast, angle, boat } = layout;
     const { resource } = board.harbors[index];
     model.setFrame(coast.x, 0, coast.y, -angle * Math.PI / 180, [1, 1.45, 1.43]);
@@ -98,13 +99,44 @@ export function harborGeometry(board: Board, winter: boolean, detailed: boolean)
 
     const heading = boatHeading(layout);
     model.setFrame(boat.x, -4, boat.y, heading, [1.55, 1.46, 1.69]);
+    const hull = model.vertexCount;
     ship(model, stripes[resource], Math.sign(Math.cos(heading)), winter, detailed);
 
     const bow = model.world([14, 6.2, 0]);
     model.setFrame();
+    const mooring = model.vertexCount;
     const sag: Point = [(start[0] + bow[0]) / 2, -1.65, (start[2] + bow[2]) / 2];
     model.beam(rope, start, sag, .88);
     model.beam(rope, sag, bow, .88);
-  }
-  return model.geometry();
+    return { hull, mooring, end: model.vertexCount, start, bow, boat };
+  });
+  const geometry = model.geometry();
+  if (winter) return geometry;
+
+  // Two relative poses let all the boats rock out of phase in one draw.
+  // Piers stay fixed. Each mooring follows the bow only at its free end.
+  const positions = geometry.attributes.position;
+  geometry.morphTargetsRelative = true;
+  geometry.morphAttributes.position = [0, Math.PI / 2].map(offset => {
+    const delta = new BufferAttribute(new Float32Array(positions.count * 3), 3);
+    for (const { hull, mooring, end, start, bow, boat } of vessels) {
+      const phase = offset + boat.x * .034 + boat.y * .057;
+      const lift = .86 * Math.sin(phase);
+      const pitch = .039 * Math.cos(phase);
+      const roll = .064 * Math.sin(phase + .75);
+      const dx = bow[0] - start[0], dz = bow[2] - start[2];
+      for (let i = hull; i < end; i++) {
+        let x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i), weight = 1;
+        if (i >= mooring) {
+          weight = Math.max(0, Math.min(1, ((x - start[0]) * dx + (z - start[2]) * dz) / (dx * dx + dz * dz)));
+          [x, y, z] = bow;
+        }
+        // Small rotations around the waterline keep the hull immersed.
+        delta.setXYZ(i, -pitch * (y + 4) * weight,
+          (lift + pitch * (x - boat.x) - roll * (z - boat.y)) * weight, roll * (y + 4) * weight);
+      }
+    }
+    return delta;
+  });
+  return geometry;
 }

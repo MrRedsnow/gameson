@@ -5,7 +5,7 @@ import type { BoardCameraFrame, islandProjection } from "@/lib/catan-camera";
 import { constructionBatch, CONSTRUCTION_BUILDING_MS, CONSTRUCTION_ROAD_MS } from "@/lib/catan-construction";
 import { catanPresentationBatch, robberMarkerOffset } from "@/lib/catan-presentation";
 import { BOARD_ROBBER_TRAVEL_MS } from "../board-effects";
-import { makeAmbient } from "./ambient";
+import { makeAmbient, visibleIsland } from "./ambient";
 import { makeBuildingPreview, makePieces } from "./pieces";
 import { makeTerrain } from "./terrain";
 import { makeSea } from "./sea";
@@ -88,9 +88,10 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
   world.add(sun, new THREE.HemisphereLight(winter ? 0xd8ecff : 0xfff9f2, winter ? 0x9caee3 : 0x9b839f, 1.74));
 
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let parts: THREE.Group | undefined;
+  let parts: ReturnType<typeof makePieces> | undefined;
   let preview: THREE.Group | undefined;
   let life: ReturnType<typeof makeAmbient> | undefined;
+  let viewport: ReturnType<typeof visibleIsland> | undefined;
   let snapshot: SceneState | undefined;
   let signature = "";
   let stopped = false, positioned = false, frame = 0, last = 0, elapsed = 0;
@@ -138,9 +139,10 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     last = now;
     if (animated) {
       elapsed += delta;
-      if (snapshot.ambient) life?.update(elapsed, effects.length > 0);
+      if (snapshot.ambient) life?.update(elapsed, effects.length > 0, viewport);
       if (snapshot.water) sea.phase.value += delta * 1.3;
     }
+    parts?.updateHarbors(animated && snapshot.ambient && snapshot.water ? elapsed : null);
     if (effects.length || (snapshot.ambient && now - shadowTime > 200)) {
       renderer.shadowMap.needsUpdate = detailed;
       shadowTime = now;
@@ -188,27 +190,37 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
       renderer.shadowMap.needsUpdate = detailed;
       dirty = true;
     }
-    if (motionChanged || !before || state.ambient !== before.ambient || state.water !== before.water ||
+    if (motionChanged || !before || state.ambient !== before.ambient ||
       state.previewKind !== before.previewKind || state.previewAtmosphere !== before.previewAtmosphere) {
       if (life) { life.dispose(); release(life.group); }
-      life = makeAmbient(state.game,winter,detailed,state.ambient && !motion.matches,state.previewKind,state.previewAtmosphere,state.water);
+      life = makeAmbient(state.game,winter,detailed,state.ambient && !motion.matches,state.previewKind,state.previewAtmosphere,state.water,ground.weather);
       world.add(life.group);
       elapsed = 0;
       renderer.shadowMap.needsUpdate = detailed;
       dirty = true;
-    } else if (changed) life?.setGame(state.game);
+    } else {
+      if (changed) life?.setGame(state.game);
+      if (state.water !== before.water) {
+        life?.setWater(state.water);
+        renderer.shadowMap.needsUpdate = detailed;
+        dirty = true;
+      }
+    }
     dirty ||= state.visible !== before?.visible;
   }
-  function paint({ camera: focus, scale }: BoardCameraFrame, { yaw, elevation, fit }: ReturnType<typeof islandProjection>, layout: SceneFrame) {
+  function paint(boardFrame: BoardCameraFrame, projection: ReturnType<typeof islandProjection>, layout: SceneFrame) {
+    const { camera: focus, scale } = boardFrame;
+    const { yaw, elevation, fit } = projection;
     const { width, height, centerX, centerY } = layout;
     if (width <= 0 || height <= 0 || stopped) return;
     // Leave labels in the full-resolution SVG even on a low-density canvas.
     const ratio = Math.min(devicePixelRatio || 1, detailed ? 2 : 1, Math.sqrt((detailed ? 3400000 : 950000)/(width*height)));
     const w = Math.max(1,Math.round(width*ratio)), h = Math.max(1,Math.round(height*ratio));
     // Board clocks and network polling can re-render the UI without changing the scene.
-    const view = [w,h,width,height,centerX,centerY,scale,fit,yaw,elevation,focus.x,focus.y].join("/");
+    const view = [w,h,width,height,centerX,centerY,boardFrame.width,boardFrame.height,scale,fit,yaw,elevation,focus.x,focus.y].join("/");
     if (lastView === view && !dirty) return;
     lastView = view;
+    viewport = visibleIsland(boardFrame, projection);
     if (canvas.width !== w || canvas.height !== h) renderer.setSize(w,h,false);
     const unit = scale * fit;
     camera.left = -centerX/unit;

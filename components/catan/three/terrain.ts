@@ -1,6 +1,7 @@
-import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshLambertMaterial, SRGBColorSpace } from "three";
+import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshLambertMaterial, SRGBColorSpace, Uint8BufferAttribute } from "three";
 import type { CatanView, Hex } from "@/lib/catan";
 import { ambientRandom } from "@/lib/catan-ambient";
+import { installWeather } from "./ambient-weather";
 import { Scenery, ring, turn, type Point } from "./terrain-model";
 
 export function groundVariant({ q, r }: Pick<Hex, "q" | "r">) {
@@ -35,6 +36,8 @@ const straw = [0xffb211, 0xffdf46, 0xf89a0e, 0xffbf22, 0xffed86];
 class Landscape {
   private readonly sign: number;
   private readonly variation: number;
+  // Only standing trees and growing crops bend. Timber and tied sheaves stay put.
+  vegetationEnd = 0;
 
   constructor(
     private readonly mesh: Scenery, private readonly paper: CanvasRenderingContext2D,
@@ -197,13 +200,14 @@ class Landscape {
       if (broadleaves.includes(i)) this.oak(u, v, Math.min(h, clearance / .41));
       else this.fir(u, v, Math.min(h, clearance / .32), i);
     });
-    const [logX, logZ] = [[20, 22], [18, 24], [22, 19]][this.variant];
-    this.logs(-logX * this.sign, logZ + 1.35 * this.variation);
     if (this.variant === 1) this.fir(22 * this.sign, 21, 28 + this.variation * 3, 20);
     else this.oak(21 * this.sign, 23, 24 + this.variation);
     if (this.variant !== 2) this.shrubs(-28 * this.sign, 14, 3.2);
     else this.fir(-15 * this.sign, 28, 17, 14);
     this.shrubs(23 * this.sign, 22, 3.8);
+    this.vegetationEnd = this.mesh.vertexCount;
+    const [logX, logZ] = [[20, 22], [18, 24], [22, 19]][this.variant];
+    this.logs(-logX * this.sign, logZ + 1.35 * this.variation);
     this.shrubs(18 * this.sign, 30, 3.2);
     this.shrubs(-24 * this.sign, -9, 3.45);
     this.shrubs(32 * this.sign, -11, 3.22);
@@ -374,6 +378,7 @@ class Landscape {
         this.mesh.face([x1, h, z1], [x1 + .41, h + .52, z1 + .85], [x1 + 1.31, h + 1.61, z1], 0xffe888);
       }
     }
+    this.vegetationEnd = this.mesh.vertexCount;
     const s = this.sign, x = this.variant === 2 ? 29 : 23, z = this.variant === 2 ? 7 : 20;
     this.sheaf(x * s, z, 1);
     this.sheaf((x - 7) * s, z + 4 + this.variation, 0);
@@ -458,6 +463,7 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("Keine Zeichenfläche für die Landschaft verfügbar.");
   const scenery = new Scenery();
+  const vegetation: { id: number; start: number; end: number }[] = [];
   const ridges = new Map<number, { start: number; count: number }>();
   const positions: number[] = [], uv: number[] = [];
   tiles.forEach((hex, index) => {
@@ -477,7 +483,9 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
     scenery.x = hex.x;
     scenery.z = hex.y;
     const field = new Landscape(scenery, ctx, [game.id, hex.q, hex.r].join("/"), groundVariant(hex), winter, detailed);
+    const first = scenery.vertexCount;
     field.decorate(hex);
+    if (field.vegetationEnd) vegetation.push({ id: hex.id, start: first, end: field.vegetationEnd });
     const start = scenery.vertexCount;
     field.ridge(hex);
     if (scenery.vertexCount > start) ridges.set(hex.id, { start, count: scenery.vertexCount - start });
@@ -514,7 +522,11 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
   geometry.computeVertexNormals();
   const base = new Mesh(geometry, new MeshLambertMaterial({ map: texture }));
   const { geometry: relief, points } = scenery.finish();
+  const windField = new Uint8BufferAttribute(points.count, 1);
+  for (const { id, start, end } of vegetation) windField.array.fill(id + 1, start, end);
+  relief.setAttribute("windField", windField);
   const detail = new Mesh(relief, new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
+  const weather = installWeather(base.material, detail.material);
   base.receiveShadow = detail.receiveShadow = detail.castShadow = detailed;
   terrain.add(base, detail);
   // The scenery remains one draw call. Collapse the occupied ridge's triangles
@@ -537,5 +549,5 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
     points.needsUpdate = true;
   }
   setRobber(game.robberHex);
-  return Object.assign(terrain, { setRobber });
+  return Object.assign(terrain, { setRobber, weather });
 }

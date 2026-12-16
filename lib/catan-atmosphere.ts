@@ -63,7 +63,7 @@ export function createAtmosphere(board: Board, bounds: AmbientBounds, seed: stri
       width,
     };
   }) as [CloudSpec, CloudSpec];
-  const harbors = ambientHarborExclusions(board);
+  const harbors = ambientHarborExclusions(board, bounds.harborView);
   const coast = board.edges.filter((edge) => edge.hexes.length === 1).map((edge) => {
     const a = board.vertices[edge.a]; const b = board.vertices[edge.b];
     const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
