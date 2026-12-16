@@ -3,11 +3,16 @@ import type { CatanView } from "@/lib/catan";
 import type { BoardCameraFrame, islandProjection } from "@/lib/catan-camera";
 import {
   AMBIENT_WALK_REST, AmbientSchedule, ambientPathPoint, ambientRandom, ambientSceneValid, createAmbientScene,
-  isAmbientIceActor, isAmbientSeaActor, isAmbientSeaCreatureKind, isAmbientWildlifeKind, pointInAmbientBounds, type AmbientBounds, type AmbientKind, type AmbientScene,
+  isAmbientIceActor, isAmbientSeaActor, isAmbientSeaCreatureKind, isAmbientWildlifeKind, isIslandEncounter,
+  pointInAmbientBounds, type AmbientBounds, type AmbientKind, type AmbientScene,
 } from "@/lib/catan-ambient";
 import { animal, flock, flyer } from "./ambient-fauna";
+import { flyingFish } from "./ambient-fish";
+import { kraken, krakenSurface } from "./ambient-kraken";
 import { Miniature } from "./ambient-model";
+import { penguins } from "./ambient-penguins";
 import { dolphinSurface, marine, monsterSurface, traveler } from "./ambient-travelers";
+import { seaTurtle, turtleSurface } from "./ambient-turtle";
 import { fieldEffect, weather, type TerrainWeather } from "./ambient-weather";
 import type { OceanWake } from "./sea";
 import { SAILBOAT_SCALE, swim, voyage } from "./voyages";
@@ -18,6 +23,7 @@ const flightHeight = (kind: AmbientKind) => kind === "forest_bird" ? 64 : kind =
 // A soft contact shadow grounds small feet and runners on the ice and
 // remains visible in the lightweight renderer without a shadow map.
 function contactShadow(group: THREE.Group, kind: AmbientKind, winter: boolean) {
+  if (kind === "penguins") return; // Individual shadows follow each pair of feet.
   const ice = isAmbientIceActor(kind);
   if (!ice && kind !== "pedestrian" && !isAmbientWildlifeKind(kind)) return;
   const [length, width] = kind === "dog_sled" ? [25, 10] : kind === "ice_sailboat" ? [17, 12]
@@ -40,6 +46,10 @@ function movingModel(group: THREE.Group, scene: AmbientScene, detailed: boolean,
   if (wildlifeSpecies) animal(model, wildlifeSpecies, winter);
   else if (kind === "pedestrian") traveler(model, winter);
   else if (kind === "butterfly" || kind === "forest_bird" || kind === "gull") flyer(model, kind, mobile, winter);
+  else if (kind === "penguins") penguins(model);
+  else if (kind === "sea_turtle") seaTurtle(model, water);
+  else if (kind === "kraken") kraken(model, water);
+  else if (kind === "flying_fish") flyingFish(model, water);
   else if (kind === "sailboat" || kind === "pirate_ship" || kind === "dolphin" || kind === "leviathan" || kind === "sea_serpent" || isAmbientIceActor(kind)) {
     marine(model, kind, water, scene.heading);
   }
@@ -69,12 +79,16 @@ function movingModel(group: THREE.Group, scene: AmbientScene, detailed: boolean,
     group.position.set(point.x, height, point.y);
     model.pose(Math.min(t, duration), kind === "pedestrian" ? movement : p);
     model.material.opacity = Math.min(1, t * 2.5, (1 - p) * scene.duration / 400);
-    if (wake && water && isAmbientSeaActor(kind)) {
+    // The fish have separate splashes at each point of re-entry.
+    if (wake && water && isAmbientSeaActor(kind) && kind !== "flying_fish") {
       // Express water samples in local coordinates using the smoothed yaw.
-      const scale = kind === "sailboat" ? SAILBOAT_SCALE : kind === "dolphin" ? .51 : 1;
+      const scale = kind === "sailboat" ? SAILBOAT_SCALE : kind === "dolphin" ? .51
+        : kind === "sea_turtle" ? .58 : kind === "kraken" ? .78 : 1;
       wake.wakePose.value.set(point.x, point.y, Math.cos(group.rotation.y) / scale, -Math.sin(group.rotation.y) / scale);
       wake.wakeStrength.value = model.material.opacity;
       if (kind === "dolphin") wake.swimmer.value.set(15, dolphinSurface(p));
+      else if (kind === "sea_turtle") wake.swimmer.value.set(26, turtleSurface(p) * .75);
+      else if (kind === "kraken") wake.swimmer.value.set(30, krakenSurface(p));
       else if (isAmbientSeaCreatureKind(kind)) wake.swimmer.value.set(kind === "leviathan" ? 18 : 10, monsterSurface(p));
       else wake.swimmer.value.set(0, 0);
     }
@@ -140,13 +154,17 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
     sailboat: { first: [18_000, 25_000], repeat: [43_000, 60_000] },
     dolphin: { first: [4_000, 7_000], repeat: [20_000, 30_000] },
     leviathan: monsters, sea_serpent: monsters,
+    flying_fish: { first: [13_000, 18_000], repeat: [54_000, 78_000] },
+    sea_turtle: { first: [16_000, 23_000], repeat: [65_000, 95_000] },
+    kraken: { first: [27_000, 38_000], repeat: [72_000, 108_000] },
+    penguins: { first: [600, 1100], repeat: [35_000, 52_000] },
   });
   const sky = weather(group, game, bounds, detailed, previewAtmosphere, terrainWeather, winter);
   const create = (kind: AmbientKind, area: AmbientBounds) => {
     // The permanent 3D flock moves independently of the transient wildlife queue.
     if (kind === "sheep") return null;
     if (kind === "pirate_ship" || kind === "sailboat") return voyage(board, area, kind === "pirate_ship", random);
-    if (kind === "dolphin" || isAmbientSeaCreatureKind(kind)) return swim(board, area, kind, random);
+    if (kind === "dolphin" || isAmbientSeaCreatureKind(kind) || isIslandEncounter(kind)) return swim(board, area, kind, random);
     // The 3D desert has a ridge at the back. Its dust rises 65 units
     // farther forward than the path used by the painted tile.
     const region = kind === "desert_dust" ? { ...area, y: area.y - 65 } : area;

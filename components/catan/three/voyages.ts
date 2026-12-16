@@ -1,7 +1,7 @@
 import type { Board } from "@/lib/catan";
 import {
   ambientHarborExclusions, ambientSailboatHeading, pointInAmbientBounds,
-  type AmbientBounds, type AmbientPoint, type SeaCreatureKind,
+  type AmbientBounds, type AmbientPoint, type IslandEncounter, type SeaCreatureKind,
 } from "@/lib/catan-ambient";
 
 // Relative hull size, rounded up to clear the rigging on both tacks.
@@ -12,8 +12,17 @@ export const SAILBOAT_SCALE = .62;
 type Passage = {
   margin: number; top: number; beam: number; height: number; minLength: number; maxLength: number;
 };
-const dolphin: Passage = { margin: 38, top: 65, beam: 35, height: 55, minLength: 85, maxLength: 224 };
-const monster: Passage = { margin: 50, top: 78, beam: 42, height: 66, minLength: 70, maxLength: 280 };
+type WildlifePassage = Passage & { speed: number; minimumSeconds: number };
+const monster = { margin: 50, top: 78, beam: 42, height: 66, minLength: 60, maxLength: 240, speed: 20, minimumSeconds: 9 };
+type CoastalWildlife = "dolphin" | SeaCreatureKind | IslandEncounter;
+const encounters: Record<CoastalWildlife, WildlifePassage> = {
+  dolphin: { margin: 38, top: 65, beam: 35, height: 55, minLength: 85, maxLength: 224, speed: 28, minimumSeconds: 6 },
+  leviathan: monster, sea_serpent: monster,
+  sea_turtle: { margin: 38, top: 50, beam: 36, height: 41, minLength: 74, maxLength: 168, speed: 14, minimumSeconds: 10 },
+  flying_fish: { margin: 47, top: 65, beam: 40, height: 56, minLength: 86, maxLength: 256, speed: 32, minimumSeconds: 6 },
+  kraken: { margin: 43, top: 70, beam: 41, height: 58, minLength: 65, maxLength: 156, speed: 13, minimumSeconds: 9 },
+  penguins: { margin: 47, top: 64, beam: 37, height: 52, minLength: 84, maxLength: 204, speed: 17, minimumSeconds: 9 },
+};
 
 // Clip a course to one axis of the visible sea. Coordinates along the
 // course are distances from its closest point to the island centre.
@@ -90,15 +99,17 @@ export function voyage(board: Board, bounds: AmbientBounds, pirate: boolean, ran
   }, random, false);
   if (!course) return null;
   const { path, length } = course;
-  const duration = Math.round(1000 * length / (pirate ? 18 : 20));
+  // Keep the full offshore course on wide displays without tying up the
+  // shared passage for half a minute while the next animal waits.
+  const duration = Math.min(pirate ? 18_000 : 14_000, Math.round(1000 * length / (pirate ? 18 : 20)));
   return { path, pathKind: "bezier" as const, heading: ambientSailboatHeading(path), duration };
 }
 
-export function swim(board: Board, bounds: AmbientBounds, kind: "dolphin" | SeaCreatureKind, random: () => number) {
-  const jumping = kind === "dolphin";
-  const course = pickCourse(board, bounds, jumping ? dolphin : monster, random, true);
+export function swim(board: Board, bounds: AmbientBounds, kind: CoastalWildlife, random: () => number) {
+  const passage = encounters[kind];
+  const course = pickCourse(board, bounds, passage, random, true);
   if (!course) return null;
   // Leave time for the leaps and dives even in narrow stretches of water.
-  const seconds = jumping ? Math.max(6, course.length / 28) : Math.max(9, course.length / 20);
+  const seconds = Math.max(passage.minimumSeconds, course.length / passage.speed);
   return { path: course.path, pathKind: "bezier" as const, duration: Math.round(seconds * 1000) };
 }

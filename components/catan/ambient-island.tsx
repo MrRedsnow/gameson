@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  AMBIENT_DOLPHIN_SIZE, AMBIENT_ICE_ACTOR_SIZES, AMBIENT_PIRATE_SHIP_SIZE, AMBIENT_PIRATE_SHIP_WAKE, AMBIENT_SAILBOAT_SIZE, AMBIENT_SAILBOAT_WAKE, AMBIENT_WALK_REST, AMBIENT_WILDLIFE_BOB, AMBIENT_WILDLIFE_SPRITES, AmbientSchedule, ambientBounds, ambientHarborExclusions, ambientPathPoint, ambientRandom, ambientSceneValid, ambientSheep, ambientShipWakeAnchor, createAmbientScene, isAmbientIceActor, isAmbientSeaActor, isAmbientSeaCreatureKind, isAmbientWildlifeKind, preloadBoardImages,
+  AMBIENT_DOLPHIN_SIZE, AMBIENT_ICE_ACTOR_SIZES, AMBIENT_PIRATE_SHIP_SIZE, AMBIENT_PIRATE_SHIP_WAKE, AMBIENT_SAILBOAT_SIZE, AMBIENT_SAILBOAT_WAKE, AMBIENT_WALK_REST, AMBIENT_WILDLIFE_BOB, AMBIENT_WILDLIFE_SPRITES, AmbientSchedule, ambientBounds, ambientHarborExclusions, ambientPathPoint, ambientRandom, ambientSceneValid, ambientSheep, ambientShipWakeAnchor, createAmbientScene, isAmbientIceActor, isAmbientSeaActor, isAmbientSeaCreatureKind, isAmbientWildlifeKind, isIslandEncounter, preloadBoardImages,
   type AmbientGame, type AmbientKind, type AmbientScene, type WildlifeSpecies,
 } from "@/lib/catan-ambient";
 import { AtmosphereClock, createAtmosphere, preloadAtmosphereArtwork, type AtmosphereSpec } from "@/lib/catan-atmosphere";
@@ -76,6 +76,7 @@ function IceActor({ artId, id, kind, path }: { artId: string; id: string; kind: 
 }
 
 function Scene({ game, artId, scene, winterAtlases }: { game: AmbientGame; artId: string; scene: AmbientScene; winterAtlases?: WinterAtlases }) {
+  if (isIslandEncounter(scene.kind)) return null;
   if (isAmbientIceActor(scene.kind)) return <IceActor artId={artId} id={scene.id} kind={scene.kind} path={scene.path} />;
   if (scene.kind === "wind") return <g className="catan-ambient-wind-scene" data-ambient-scene={scene.id} data-ambient-kind="wind"><Wind game={game} artId={artId} scene={scene} /></g>;
   if (scene.kind === "smoke") return <g data-ambient-scene={scene.id} data-ambient-kind="smoke" className="catan-ambient-smoke" transform={`translate(${scene.point!.x} ${scene.point!.y})`}>
