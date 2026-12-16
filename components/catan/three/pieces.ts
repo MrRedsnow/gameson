@@ -187,18 +187,21 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
 
 function roadGeometry(playerColor: string, detailed: boolean) {
   const model = new Miniature();
+  const halfWidth = 3.75;
+  const rim = .35;
+  const surfaceWidth = 2 * (halfWidth - 2 * rim);
   // The pointed ends meet on the three 120° bisectors at a junction.
   const path = (r: number): Outline => [[0, 0], [r / Math.sqrt(3), -r], [54 - r / Math.sqrt(3), -r], [54, 0], [54 - r / Math.sqrt(3), r], [r / Math.sqrt(3), r]];
   const paint = lacquer(playerColor);
   const seam = paint.clone().multiplyScalar(.42);
-  model.prism("#43253a", path(5), -1.3, 1);
-  model.prism(seam, path(4.55), 1, 2.15);
-  model.prism(paint, path(4.12), 2.15, 2.65);
+  model.prism("#43253a", path(halfWidth), -1.3, 1);
+  model.prism(seam, path(halfWidth - rim), 1, 2.15);
+  model.prism(paint, path(surfaceWidth / 2), 2.15, 2.65);
   if (detailed) {
     const lip = paint.clone().lerp(new Color("#fff9d8"), .28);
     for (let i = 1; i < 5; i++) {
-      model.box(seam, [54 * i / 5, 2.65, 0], [.48, .1, 8.25]);
-      model.box(lip, [54 * i / 5 + .55, 2.65, 0], [.53, .1, 7.6]);
+      model.box(seam, [54 * i / 5, 2.65, 0], [.48, .1, surfaceWidth]);
+      model.box(lip, [54 * i / 5 + .55, 2.65, 0], [.53, .1, surfaceWidth - .5]);
     }
   }
   return model.geometry();
