@@ -192,6 +192,7 @@ export class BoardGestureController {
     this.cameraReference = { camera: this.camera, bounds: { ...bounds }, size: { ...size } };
   }
 
+  get hasInput() { return this.pointers.size > 0; }
   get interactionActive() { return this.pointers.size > 0 && this.gestureSuppressed; }
 
   // Preview touch movement without changing the saved camera or consuming a tap.

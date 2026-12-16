@@ -16,6 +16,8 @@ await mkdir(output, { recursive:true });
 const panel = (page, id) => page.locator(`[data-catan-menu-panel="${id}"]`);
 const trigger = (page, id) => page.locator(`[data-catan-menu-trigger="${id}"]`);
 const observe = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+const sharedSurface = (page) => page.locator('.catan-board-viewport[data-renderer="webgl"] canvas.catan-map-canvas');
+const mapReady = (page) => expect(sharedSurface(page)).toHaveCSS("opacity", "1", { timeout: 15000 });
 
 async function protectedSnapshot(page) {
   return page.locator(".catan-play").evaluate((play) => {
@@ -50,16 +52,29 @@ async function capture(page, name) {
 }
 
 async function auditWorld(page, activeMenu = null) {
+  await mapReady(page);
   const result = await page.locator(".catan-world").evaluate((world) => {
     const rect = (element) => { if (!element) return null; const box = element.getBoundingClientRect(); return {left:box.left,top:box.top,right:box.right,bottom:box.bottom,width:box.width,height:box.height}; };
     const sea = world.querySelector(".catan-world-sea");
+    const surface = world.querySelector("canvas.catan-map-canvas");
     const active = world.querySelector('.is-game-menu[data-state="active"]');
     const disabledControls = [...(active?.querySelectorAll('button:disabled,[aria-disabled="true"],.is-unavailable') ?? [])];
     const otherDisabledControls = disabledControls.filter((element) => !element.matches(".catan-bank-selection .catan-resource-choices button:disabled, .catan-trade-minus:disabled"));
-    return { sea:rect(sea), world:rect(world), hand:rect(world.querySelector(".catan-hand-bar")), stage:rect(world.querySelector(".catan-menu-stage")), dock:rect(world.querySelector(".catan-island-dock")), canvases:world.querySelectorAll(".catan-sea-surface").length, canvasInHost:Boolean(sea.querySelector(".catan-sea-surface")), seaPointerEvents:getComputedStyle(sea).pointerEvents, viewportBackground:getComputedStyle(world.querySelector(".catan-board-viewport")).backgroundImage, active:active && {opacity:getComputedStyle(active).opacity,radius:getComputedStyle(active).borderTopLeftRadius,filter:getComputedStyle(active).backdropFilter,background:getComputedStyle(active).backgroundColor,border:getComputedStyle(active).borderTopColor,innerFilters:[...active.querySelectorAll(".catan-screen-body *")].map((element) => getComputedStyle(element).backdropFilter)}, disabledOpacity:otherDisabledControls.map((element) => getComputedStyle(element).opacity) };
+    return {
+      sea:rect(sea), surface:rect(surface), world:rect(world), hand:rect(world.querySelector(".catan-hand-bar")),
+      stage:rect(world.querySelector(".catan-menu-stage")), dock:rect(world.querySelector(".catan-island-dock")),
+      canvases:world.querySelectorAll(".catan-map-canvas,.catan-sea-surface").length,
+      surfacePointerEvents:getComputedStyle(surface).pointerEvents, seaPointerEvents:getComputedStyle(sea).pointerEvents,
+      viewportBackground:getComputedStyle(world.querySelector(".catan-board-viewport")).backgroundImage,
+      active:active && {opacity:getComputedStyle(active).opacity,radius:getComputedStyle(active).borderTopLeftRadius,filter:getComputedStyle(active).backdropFilter,background:getComputedStyle(active).backgroundColor,border:getComputedStyle(active).borderTopColor,innerFilters:[...active.querySelectorAll(".catan-screen-body *")].map((element) => getComputedStyle(element).backdropFilter)},
+      disabledOpacity:otherDisabledControls.map((element) => getComputedStyle(element).opacity),
+    };
   });
-  assert.equal(result.canvases, 1, "World must keep one sea canvas");
-  assert.equal(result.canvasInHost, true, "Sea canvas belongs to the shared background host");
+  assert.equal(result.canvases, 1, "Sea and board share a single WebGL surface");
+  for (const edge of ["left", "right", "top", "bottom"]) {
+    assert.ok(Math.abs(result.surface[edge] - result.sea[edge]) <= 1, `WebGL and backdrop must share the ${edge} edge`);
+  }
+  assert.equal(result.surfacePointerEvents, "none", "The shared WebGL surface must not intercept input");
   assert.equal(result.seaPointerEvents, "none", "Decorative sea must not intercept input");
   assert.equal(result.viewportBackground, "none", "Map must not paint another opaque sea layer");
   for (const [name, rect] of Object.entries({world:result.world,hand:result.hand,stage:result.stage,dock:result.dock})) {
@@ -80,11 +95,14 @@ async function auditWorld(page, activeMenu = null) {
 }
 
 async function rememberWorld(page) {
-  await page.evaluate(() => { window.glassWorld = {board:document.querySelector(".catan-board"),hand:document.querySelector(".catan-hand-bar"),sea:document.querySelector(".catan-sea-surface")}; });
+  await page.evaluate(() => {
+    window.glassWorld = [".catan-board", ".catan-hand-bar", ".catan-world-sea", ".catan-map-canvas"]
+      .map(selector => [selector, document.querySelector(selector)]);
+  });
 }
 
 async function assertPersistentWorld(page, camera, canvasBox) {
-  assert.ok(await page.evaluate(() => Object.entries(window.glassWorld).every(([name,element]) => element === document.querySelector(name === "board" ? ".catan-board" : name === "hand" ? ".catan-hand-bar" : ".catan-sea-surface"))), "Board, resources and sea must retain their DOM instances");
+  assert.ok(await page.evaluate(() => window.glassWorld.every(([selector, element]) => element && element === document.querySelector(selector))), "Board, resources and sea must retain their DOM instances");
   assert.equal(await page.locator(".catan-board").getAttribute("viewBox"), camera.viewBox, "Opening menus must preserve the panned camera");
   assert.equal(await page.locator(".catan-board").getAttribute("data-zoom"), camera.zoom, "Opening menus must preserve zoom");
   assert.deepEqual(await page.locator(".catan-island-canvas").boundingBox(), canvasBox, "Opening menus must not resize the map");
@@ -94,6 +112,7 @@ async function preparePage(width, height, reducedMotion = "reduce") {
   const page = await browser.newPage({viewport:{width,height},reducedMotion});
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(baseURL.href); await expect(page.locator(".catan-board")).toBeVisible(); await page.evaluate(() => document.fonts.ready);
+  await mapReady(page);
   await expect(page.locator(".catan-nav .sr-only").first()).toHaveCSS("position","absolute");
   return page;
 }
@@ -193,6 +212,9 @@ try {
   await trade.getByRole("button",{name:"Holz: Minus",exact:true}).click();
   await trade.getByRole("button",{name:"Erz: Plus",exact:true}).click();
   await trigger(page,"karten").click(); await trigger(page,"handel").click();
+  // Reopening Handel returns to the choices. Reopen the same draft to check its amounts.
+  await trade.getByRole("button",{name:/^Mitspielende/}).click();
+  await trade.getByRole("button",{name:/^An alle schicken/}).click();
   await expect(trade.getByRole("heading",{name:"Angebot an alle",exact:true})).toBeVisible();
   const loss = trade.getByLabel("Holz: Tauschmenge",{exact:true});
   const gain = trade.getByLabel("Erz: Tauschmenge",{exact:true});
@@ -268,8 +290,8 @@ try {
   await page.close();
 
   const fallback = await preparePage(390,844,"no-preference");
-  await expect(fallback.locator(".catan-world-sea")).toHaveAttribute("data-catan-sea-ready","true");
-  assert.equal(await fallback.locator(".catan-sea-surface").evaluate((element) => getComputedStyle(element).opacity),"1","Active renderer paints the shared sea");
+  await expect(fallback.locator(".catan-board")).toHaveAttribute("data-catan-water-enabled","true");
+  await sharedSurface(fallback).evaluate(canvas => { window.activeSea = canvas; });
   const world = await fallback.locator(".catan-world").boundingBox(); const hand = await fallback.locator(".catan-hand-bar").boundingBox();
   const seaClip = {x:world.x + 1,y:hand.y + hand.height + 10,width:8,height:64};
   const seaFrame = await fallback.screenshot({clip:seaClip});
@@ -301,7 +323,7 @@ try {
   await expect(total.locator(".catan-hand-feedback")).toHaveCount(0);
   assert.equal(await fallback.evaluate(() => window.finishTradeObservation()), false, "A trade updates the hand without launching resource icons");
   await expect(activeTrade).toBeVisible();
-  assert.equal(await fallback.locator(".catan-world-sea").getAttribute("data-catan-sea-ready"),"true","Confirmed loss/gain feedback retains the active sea");
+  assert.ok(await sharedSurface(fallback).evaluate(canvas => canvas === window.activeSea), "Confirmed loss/gain feedback retains the active sea");
   await auditWorld(fallback,"handel"); await capture(fallback,"390x844-glass-active-gain-loss");
   await trigger(fallback,"bauen").click();
   await fallback.addStyleTag({content:'.catan-world { --catan-glass-background:#0c303f!important; } .catan-world .is-game-menu { --catan-glass-background:#071e2a!important; } .catan-world :is(.is-game-menu,.catan-island-dock) { backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }'});

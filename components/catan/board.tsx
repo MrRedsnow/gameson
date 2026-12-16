@@ -8,16 +8,16 @@ import { PLAYER_COLORS, RESOURCE_INFO, type CatanAction, type CatanView, type He
 import { islandOverviewFit, islandProjection, type BoardCameraFrame } from "@/lib/catan-camera";
 import { pointInPolygon, type AmbientPoint } from "@/lib/catan-geometry";
 import { coastlinePath } from "@/lib/catan-coastline";
-import { seaParallax } from "@/lib/catan-parallax";
-import { BuildingPiece, CATAN_ROBBER_ARTWORK, CATAN_TERRAIN_ARTWORK, HarborIllustration, HarborSeaClip, Landscape, LandscapeDefinitions, RobberPiece } from "./landscape";
+import { BuildingPiece, CATAN_ROBBER_ARTWORK, CATAN_TERRAIN_ARTWORK, HarborIllustration, HarborSeaClip, Landscape, LandscapeDefinitions, ROAD_PAINTS, RobberPiece } from "./landscape";
 import { HARBOR_BOAT_CLEARANCE, harborLayouts } from "@/lib/catan-harbor";
 import { ResourceIcon } from "./resource-icon";
 import { IslandViewButton, type ViewControls } from "./island-view";
 import { useIslandScene } from "./use-island-scene";
 import { buildingTarget } from "./three/building-layout";
+import { useMap } from "./map/use-map";
 import { useBoardCamera } from "./use-board-camera";
 import { useConstructionPlayback } from "./use-construction-playback";
-import { CatanSeaBackground, type CatanSeaHandle } from "./sea-background";
+import { CatanSeaBackground } from "./sea-background";
 import { harborOwners } from "./board-effects";
 import { useBoardEffects } from "./use-board-effects";
 import { CatanAmbientIsland } from "./ambient-island";
@@ -32,16 +32,6 @@ const BOARD_ZOOM_STEP = 1.35;
 const PAN_OVERSCAN = 192;
 const TOUCH_LAYER_HOLD_MS = 180;
 
-// Compute the matte paints once so ownership and camera updates can reuse them.
-const ROAD_PAINTS = PLAYER_COLORS.map((base) => {
-  const tint = (target: string, amount: number) => `#${[1, 3, 5].map((offset) => Math.round(
-    parseInt(base.slice(offset, offset + 2), 16) * (1 - amount) + parseInt(target.slice(offset, offset + 2), 16) * amount,
-  ).toString(16).padStart(2, "0")).join("")}`;
-  return { base, light: tint("#fff1d7", .16), shade: tint("#263c37", .14) };
-});
-
-// Keep the original SVG, its paint order and its interactive targets. Camera-only
-// renders can reuse the geometry and unchanged artwork without a second bitmap.
 function boardGeometry(board: CatanView["board"]) {
   const ports = harborLayouts(board);
   // Shared edges form one continuous seam, so neighboring hexes never double its opacity.
@@ -171,9 +161,9 @@ const HexNumber = memo(function HexNumber({ artId, hex, blocked = false, tilted 
   </> : null;
 });
 
-export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, onInspect, fullscreen = false, islandVisible = true, animationBaseline = 0, ambientEnabled: ambientChoice = true, waterEnabled: waterChoice = true, winterEnabled = false, viewControls, seaTarget, controlsTarget, ambientPreviewKind, ambientPreviewAtmosphere = false }: {
+export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, onInspect, fullscreen = false, menuOpen = false, islandVisible = true, animationBaseline = 0, ambientEnabled: ambientChoice = true, waterEnabled: waterChoice = true, winterEnabled = false, viewControls, seaTarget, controlsTarget, ambientPreviewKind, ambientPreviewAtmosphere = false }: {
   game: CatanView; mode: BoardMode; choices: number[]; selected: number | null;
-  onSelect: (id: number) => void; disabled: boolean; onInspect?: (resource: Resource) => void; fullscreen?: boolean; islandVisible?: boolean; animationBaseline?: number; ambientEnabled?: boolean; waterEnabled?: boolean; seaTarget?: HTMLElement | null; controlsTarget?: HTMLElement | null;
+  onSelect: (id: number) => void; disabled: boolean; onInspect?: (resource: Resource) => void; fullscreen?: boolean; menuOpen?: boolean; islandVisible?: boolean; animationBaseline?: number; ambientEnabled?: boolean; waterEnabled?: boolean; seaTarget?: HTMLElement | null; controlsTarget?: HTMLElement | null;
   viewControls?: ViewControls; ambientPreviewKind?: AmbientKind; ambientPreviewAtmosphere?: boolean; winterEnabled?: boolean;
 }) {
   const artId = `catan-${useId().replace(/:/g, "")}`;
@@ -184,12 +174,22 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     preview: !disabled && game.me && (mode === "settlement" || mode === "city") && selected !== null && choices.includes(selected)
       ? { id: selected, kind: mode } : null,
   }, winterEnabled);
-  const batterySaver = viewControls ? !tilted && viewControls.view !== "map" : !ambientChoice && !waterChoice;
-  const ambientEnabled = !viewControls || tilted ? ambientChoice : !batterySaver;
-  const waterEnabled = !viewControls || tilted ? waterChoice : !batterySaver;
+  const { board } = game;
+  const shoreline = useMemo(() => coastlinePath({ vertices: board.vertices, edges: board.edges }), [board.vertices, board.edges]);
+  const geometry = useMemo(() => boardGeometry(board), [board]);
+  const { boardBounds, seamPath, ports, polygons } = geometry;
+  const batteryChoice = viewControls ? viewControls.view !== "map" : !ambientChoice && !waterChoice;
+  const ambientEnabled = !viewControls || tilted ? ambientChoice : !batteryChoice;
+  const waterEnabled = !viewControls || tilted ? waterChoice : !batteryChoice;
   const waterMotionEnabled = waterEnabled && !winterEnabled;
-  const { svgRef, effectsRef } = useConstructionPlayback(game, islandVisible && !batterySaver && !tilted, animationBaseline);
-  const { boardEffectsRef, rollEffectsRef, effectsBusy } = useBoardEffects(svgRef, game, islandVisible, animationBaseline, !batterySaver);
+  const { active: webgl, canvas, mark, input, paint: paintMap, measure: measureMap } = useMap({
+    game, bounds: boardBounds, ports, mode, disabled, choices, selected, winter: winterEnabled,
+    ambient: ambientEnabled, water: waterMotionEnabled, previewKind: ambientPreviewKind,
+    previewAtmosphere: ambientPreviewAtmosphere, baseline: animationBaseline, visible: islandVisible, menuOpen,
+  }, tilted);
+  const batterySaver = !tilted && (batteryChoice || !webgl);
+  const { svgRef, effectsRef } = useConstructionPlayback(game, islandVisible && !batterySaver && !tilted, animationBaseline, !webgl);
+  const { boardEffectsRef, rollEffectsRef, effectsBusy } = useBoardEffects(svgRef, game, islandVisible, animationBaseline, !batterySaver, !webgl);
   const [classicPastureReady, setClassicPastureReady] = useState(false);
   const [winterTerrainReady, setWinterTerrainReady] = useState(false);
   const [winterPastureReady, setWinterPastureReady] = useState(false);
@@ -210,14 +210,11 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const [size, setSize] = useState({ width: 360, height: 300, measured: false });
   const [worldSize, setWorldSize] = useState({ width: 360, height: 300, measured: false });
   const [inspect, setInspect] = useState<BoardInspection | null>(null);
-  const seaRef = useRef<CatanSeaHandle>(null);
   const cameraFrameRef = useRef<HTMLDivElement>(null);
   const mapLayerRef = useRef<HTMLDivElement>(null);
   const panClip = useRef("");
   const layerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const infoRef = useRef<HTMLParagraphElement>(null);
-  const { board } = game;
-  const shoreline = useMemo(() => coastlinePath({ vertices: board.vertices, edges: board.edges }), [board.vertices, board.edges]);
   const inspection = inspect?.gameId === game.id ? inspect : null;
   const inspectedBuilding = inspection ? board.vertices[inspection.id] : null;
   const inspectedOwner = game.players.find((player) => player.id === inspectedBuilding?.owner);
@@ -225,8 +222,6 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const buildingPreview = !disabled && game.me && (mode === "settlement" || mode === "city") && selected !== null && choices.includes(selected) ? board.vertices[selected] : null;
   const robberHex = board.hexes[game.robberHex];
   const selectedHex = mode === "robber" && selected !== null && choices.includes(selected) ? board.hexes[selected] : null;
-  const geometry = useMemo(() => boardGeometry(board), [board]);
-  const { boardBounds, seamPath, ports, polygons } = geometry;
   const { x: left, y: top, width, height } = boardBounds;
   const islandFit = tilted ? islandOverviewFit(boardBounds, size, harborLayouts(board, "3d").map(port => port.boat)) : undefined;
   // The painted sea covers the shared world; the SVG keeps its own input viewport.
@@ -256,13 +251,17 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
       else release();
     }
   }, []);
-  useLayoutEffect(() => () => touchLayer("release", 0), [touchLayer, tilted, islandVisible]);
+  useLayoutEffect(() => () => touchLayer("release", 0), [touchLayer, tilted, islandVisible, webgl]);
 
   const paintCamera = useCallback((frame: BoardCameraFrame, base: BoardCameraFrame | null, layerOnly: boolean) => {
+    if (!tilted) {
+      paintMap(frame, !!base);
+      if (webgl) return;
+    }
     const svg = svgRef.current;
     const layer = mapLayerRef.current;
     if (!svg || !layer) return;
-    // Transform an HTML layer: changing even the root SVG's CSS transform can
+    // SVG fallback only. Transform an HTML layer: changing even the root SVG's CSS transform can
     // force layout and repaint of every clipped tile on each movement.
     const preview = tilted ? null : base;
     const { viewBox, scale } = preview ?? frame;
@@ -288,17 +287,13 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     if (svg.getAttribute("data-zoom") !== nextZoom) svg.setAttribute("data-zoom", nextZoom);
     if (tilted) {
       draw(svg, frame, { x: left, y: top, width, height }, { ...size, islandFit });
-    } else if (!batterySaver) {
-      seaRef.current?.setCameraLayout(seaParallax({ x: left, y: top, width, height }, seaViewport, frame.camera));
     }
-  }, [svgRef, left, top, width, height, seaViewport, batterySaver, tilted, draw, size, islandFit]);
+  }, [svgRef, left, top, width, height, tilted, draw, size, islandFit, webgl, paintMap]);
   const { camera, viewBox, scale, reset, zoomBy, viewportProps, viewportRef, interactionActive } = useBoardCamera(boardBounds, { ...size, islandFit }, {
     onFrame: paintCamera,
-    onTouchLayer: touchLayer,
+    onTouchLayer: webgl ? undefined : touchLayer, input,
     coordinateRef: cameraFrameRef, tilted,
   });
-  const sea = batterySaver ? { size: Math.max(seaViewport.width, seaViewport.height), x: 0, y: 0 } : seaParallax(boardBounds, seaViewport, camera);
-  const seaStyle = size.measured ? { "--catan-sea-size": `${sea.size}px`, "--catan-sea-x": `${sea.x}px`, "--catan-sea-y": `${sea.y}px` } as CSSProperties : undefined;
   useLayoutEffect(() => {
     const cameraFrame = cameraFrameRef.current;
     if (!cameraFrame) return;
@@ -310,6 +305,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
       panClip.current = `inset(${margins.map(d => `${-Math.ceil(Math.max(0, d)) - PAN_OVERSCAN - 1}px`).join(" ")})`;
       if (mapLayerRef.current?.style.clipPath) mapLayerRef.current.style.clipPath = panClip.current;
       measureScene(rect);
+      measureMap(rect, viewport);
       const { width, height } = rect;
       if (width && height) setSize((previous) => previous.measured && previous.width === width && previous.height === height ? previous : { width, height, measured: true });
       if (seaTarget) {
@@ -321,7 +317,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     if (seaTarget) observer.observe(seaTarget);
     if (cameraFrame.parentElement) observer.observe(cameraFrame.parentElement);
     return () => observer.disconnect();
-  }, [seaTarget, measureScene, fullscreen]);
+  }, [seaTarget, measureScene, measureMap, fullscreen]);
   useLayoutEffect(() => {
     const node = viewportRef.current;
     const info = infoRef.current;
@@ -362,6 +358,11 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     return { id, x: point.x, y: point.y };
   });
   const tapPoint = (event: React.MouseEvent<SVGGElement>) => {
+    if (webgl && event.currentTarget.ownerSVGElement) {
+      const area = event.currentTarget.ownerSVGElement.getBoundingClientRect();
+      return { x: camera.x + (event.clientX - area.left - area.width / 2) / scale,
+        y: camera.y + (event.clientY - area.top - area.height / 2) / scale };
+    }
     const svg = event.currentTarget.ownerSVGElement; const matrix = event.currentTarget.getScreenCTM();
     if (!svg || !matrix) return null;
     const point = svg.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
@@ -420,6 +421,13 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     onClick: (event: React.MouseEvent<SVGGElement>) => { if (!disabled) { event.stopPropagation(); if (run) run(event); else activateFromTap(id, event); } },
     onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!disabled) { if (run) run(null); else activateFromTap(id, null); } } },
   });
+  const highlight = (kind: "field" | "placement" | "building", id: number) => ({
+    "data-map-kind": kind, "data-map-id": id,
+    onFocus: (e: React.FocusEvent) => { if (e.currentTarget.matches(":focus-visible")) mark({ kind, id, focus: true }, true); },
+    onBlur: () => mark(null, true),
+    onPointerEnter: (e: React.PointerEvent) => { if (e.pointerType === "mouse" && !e.buttons) mark({ kind, id, focus: false }, false); },
+    onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType === "mouse" && !e.buttons) mark(null, false); },
+  });
   const handleViewportKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key !== "+" && event.key !== "-") return;
@@ -427,7 +435,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     zoomBy(event.key === "+" ? BOARD_ZOOM_STEP : 1 / BOARD_ZOOM_STEP);
   };
   const navigationHintId = `${artId}-navigation-hint`;
-  const seaSurface = <CatanSeaBackground ref={seaRef} width={seaViewport.width} height={seaViewport.height} size={sea.size} x={sea.x} y={sea.y} active={islandVisible && seaViewport.measured} interacting={interactionActive && !batterySaver} ambientEnabled={ambientEnabled} waterEnabled={waterMotionEnabled} />;
+  const seaSurface = <CatanSeaBackground width={seaViewport.width} height={seaViewport.height} size={Math.max(seaViewport.width, seaViewport.height)} x={0} y={0} active={islandVisible && seaViewport.measured} ambientEnabled={false} waterEnabled={false} />;
   // Only the controls move into the shared toolbar; the camera and map stay mounted.
   const controls = <div className="catan-board-controls">
     {viewControls && <IslandViewButton controls={viewControls} loading={loading} />}
@@ -442,21 +450,23 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
       aria-describedby={navigationHintId}
       aria-keyshortcuts="Plus -"
       onKeyDown={handleViewportKey}
-      style={seaStyle}
       data-catan-frozen={seaTarget === undefined && winterEnabled ? true : undefined}
+      data-renderer={tilted ? "3d" : webgl ? "webgl" : "svg"}
       data-interacting={interactionActive}
       data-catan-2d={tilted ? undefined : true}
       {...viewportProps}
       onClick={() => setInspect(null)}
     >
-      {!tilted && (seaTarget ? createPortal(seaSurface, seaTarget) : seaTarget === undefined ? seaSurface : null)}
+      {!tilted && <canvas className="catan-map-canvas" ref={canvas} aria-hidden="true" />}
+      {!tilted && !webgl && (seaTarget ? createPortal(seaSurface, seaTarget) : seaTarget === undefined ? seaSurface : null)}
       <div className="catan-scene" ref={surface} aria-hidden="true" />
       <div className="catan-camera-frame" ref={cameraFrameRef}><div className="catan-map-layer" ref={mapLayerRef}>
-      <svg ref={svgRef} className="catan-board" data-catan-3d={tilted || undefined} viewBox={viewBox} style={{ "--catan-camera-scale": scale } as CSSProperties} role="group" aria-label="Insel mit Landschaften, Häfen, Straßen und Siedlungen" data-zoom={camera.zoom} data-catan-ambient-active={ambientEnabled && islandVisible && !interactionActive && !effectsBusy} data-catan-atmosphere-active={ambientEnabled && islandVisible} data-catan-water-enabled={waterMotionEnabled} data-catan-frozen={winterEnabled || undefined}>
+      {/* WebGL keeps just the accessible targets. Their geometry moves once when a gesture settles. */}
+      <svg ref={svgRef} className="catan-board" data-catan-input={webgl || undefined} data-catan-3d={tilted || undefined} viewBox={viewBox} style={{ "--catan-camera-scale": scale } as CSSProperties} role="group" aria-label="Insel mit Landschaften, Häfen, Straßen und Siedlungen" data-zoom={camera.zoom} data-catan-ambient-active={!batterySaver && ambientEnabled && islandVisible && !interactionActive && !effectsBusy} data-catan-atmosphere-active={!batterySaver && ambientEnabled && islandVisible} data-catan-water-enabled={!batterySaver && waterMotionEnabled} data-catan-frozen={winterEnabled || undefined}>
         <title>Catan – Spielbrett</title>
-        <BoardDefinitions artId={artId} geometry={geometry} players={game.players} board={board} artwork={artwork} pastureReady={pastureReady} robberSrc={robberSrc} />
+        {!webgl && <BoardDefinitions artId={artId} geometry={geometry} players={game.players} board={board} artwork={artwork} pastureReady={pastureReady} robberSrc={robberSrc} />}
         <g ref={world} data-catan-ground="">
-        {!tilted && <g aria-hidden="true" className="catan-shoreline" pointerEvents="none">
+        {!webgl && !tilted && <g aria-hidden="true" className="catan-shoreline" pointerEvents="none">
           <path data-catan-coast="shallows" d={shoreline} fill="none" stroke="#79b9ac" strokeOpacity=".23" strokeWidth="12" strokeLinejoin="round" />
           <path data-catan-coast="sand" d={shoreline} fill="none" stroke="#d5c196" strokeOpacity=".58" strokeWidth="5" strokeLinejoin="round" />
         </g>}
@@ -465,10 +475,11 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
           const name = hex.resource === "desert" ? "Wüste" : RESOURCE_INFO[hex.resource].terrain;
           const playable = !mode && hex.resource !== "desert";
           const regionAction = () => { setInspect(null); if (hex.resource !== "desert") onInspect?.(hex.resource); };
-          return <g key={hex.id} className={enabled || playable ? "catan-map-target" : undefined} {...(enabled ? interactive(hex.id, `Räuber auf Feld ${hex.id + 1}: ${name}${hex.number ? `, Zahl ${hex.number}` : ""}`) : playable ? interactive(hex.id, `Rohstoffton abspielen: ${RESOURCE_INFO[hex.resource as Resource].label}, Feld ${hex.id + 1}`, regionAction) : {})}>
-            <FieldArtwork artId={artId} hex={hex} name={name} points={polygons[i]} blocked={hex.id === game.robberHex} tilted={tilted} />
+          return <g key={hex.id} {...(enabled || playable ? highlight("field", hex.id) : {})} className={enabled || playable ? "catan-map-target" : undefined} {...(enabled ? interactive(hex.id, `Räuber auf Feld ${hex.id + 1}: ${name}${hex.number ? `, Zahl ${hex.number}` : ""}`) : playable ? interactive(hex.id, `Rohstoffton abspielen: ${RESOURCE_INFO[hex.resource as Resource].label}, Feld ${hex.id + 1}`, regionAction) : {})}>
+            <FieldArtwork artId={artId} hex={hex} name={name} points={polygons[i]} blocked={hex.id === game.robberHex} tilted={tilted || webgl} />
           </g>;
         })}
+        {!webgl && <>
         {!tilted && <g className="catan-hex-seams" aria-hidden="true" pointerEvents="none">
           <path className="catan-hex-seam-shadow" d={seamPath} fill="none" vectorEffect="non-scaling-stroke" />
           <path className="catan-hex-seam-light" d={seamPath} fill="none" vectorEffect="non-scaling-stroke" />
@@ -477,7 +488,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
           const vertex = board.vertices[id];
           return `${robberHex.x + (vertex.x - robberHex.x) * .91},${robberHex.y + (vertex.y - robberHex.y) * .91}`;
         }).join(" ")} vectorEffect="non-scaling-stroke" pointerEvents="none" aria-hidden="true" />
-        {!tilted && <CatanAmbientIsland game={game} artId={artId} viewBox={viewBox} boardBounds={boardBounds} scale={scale} active={islandVisible} interacting={interactionActive && ambientEnabled} enabled={ambientEnabled} waterEnabled={waterEnabled} winterEnabled={winterEnabled} effectsBusy={effectsBusy} cleanPasture={pastureReady} externalPedestrians previewKind={ambientPreviewKind} previewAtmosphere={ambientPreviewAtmosphere} />}
+        {!tilted && <CatanAmbientIsland game={game} artId={artId} viewBox={viewBox} boardBounds={boardBounds} scale={scale} active={islandVisible} interacting={interactionActive && ambientEnabled} enabled={false} waterEnabled={false} winterEnabled={winterEnabled} effectsBusy={effectsBusy} cleanPasture={pastureReady} externalPedestrians previewKind={ambientPreviewKind} previewAtmosphere={ambientPreviewAtmosphere} />}
         <g ref={boardEffectsRef} className="catan-board-effects" pointerEvents="none" aria-hidden="true" />
         <HarborsAndRoads board={board} players={game.players} artId={artId} ports={ports} tilted={tilted} />
         <g ref={rollEffectsRef} className="catan-roll-effects" pointerEvents="none" aria-hidden="true" />
@@ -489,47 +500,54 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         {!tilted && buildingPreview && game.me && (mode === "settlement" || mode === "city") && <g className="catan-building-preview" pointerEvents="none" aria-hidden="true" data-catan-building-preview={buildingPreview.id}>
           <BuildingPiece id={artId} building={mode} colorIndex={game.me.color} x={buildingPreview.x} y={buildingPreview.y} winterEnabled={winterEnabled} />
         </g>}
+        </>}
         {buildingTargets.map(({ vertex, body, tower }) => {
           const owner = game.players.find((player) => player.id === vertex.owner)!;
           const label = `${vertex.building === "city" ? "Stadt" : "Siedlung"} · ${owner.name}`;
-          return <g key={vertex.id} className="catan-map-target" data-catan-building-target={vertex.id} {...interactive(vertex.id, `Besitzer ansehen: ${label}, Kreuzung ${vertex.id + 1}`, (event) => inspectFromTap(vertex.id, event))} aria-expanded={inspection?.id === vertex.id} aria-controls={infoId}>
+          return <g key={vertex.id} {...highlight("building", vertex.id)} className="catan-map-target" data-catan-building-target={vertex.id} {...interactive(vertex.id, `Besitzer ansehen: ${label}, Kreuzung ${vertex.id + 1}`, (event) => inspectFromTap(vertex.id, event))} aria-expanded={inspection?.id === vertex.id} aria-controls={infoId}>
             <rect className="catan-building-hit-area" {...body} fill="transparent" />
             {tower && <rect className="catan-tower-hit-area" {...tower} fill="transparent" />}
-            <rect className="catan-target-focus" {...body} rx="5" fill="none" stroke="#fff5c3" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none" />
+            {!webgl && <rect className="catan-target-focus" {...body} rx="5" fill="none" stroke="#fff5c3" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none" />}
           </g>;
         })}
         {mode === "road" && choices.map((id) => {
           const edge = board.edges[id]; const a = board.vertices[edge.a]; const b = board.vertices[edge.b];
-          return <g key={id} className="catan-map-target" data-catan-build-target="" {...interactive(id, `Straße auf Weg ${id + 1} bauen`)}>
+          return <g key={id} {...highlight("placement", id)} className="catan-map-target" data-catan-build-target="" {...interactive(id, `Straße auf Weg ${id + 1} bauen`)}>
             <circle cx={(a.x + b.x) / 2} cy={(a.y + b.y) / 2} r={Math.max(22, hitRadius)} fill="transparent" />
+            {!webgl && <>
             <line className="catan-target-focus" x1={a.x * .8 + b.x * .2} y1={a.y * .8 + b.y * .2} x2={b.x * .8 + a.x * .2} y2={b.y * .8 + a.y * .2} fill="none" stroke="#fff5c3" strokeWidth={(selected === id ? 9 : 6) * scale + 6} strokeLinecap="round" vectorEffect="non-scaling-stroke" pointerEvents="none" />
             <line className="catan-road-target" x1={a.x * .8 + b.x * .2} y1={a.y * .8 + b.y * .2} x2={b.x * .8 + a.x * .2} y2={b.y * .8 + a.y * .2} stroke={selected === id ? "#ffe7a1" : "#ffe3a4a0"} strokeWidth={selected === id ? 9 : 6} strokeLinecap="round" />
+            </>}
           </g>;
         })}
         {(mode === "settlement" || mode === "city") && choices.map((id) => {
           const v = board.vertices[id];
           const radius = camera.zoom >= 2 || selected === id ? 18 : 7;
-          return <g key={id} className="catan-map-target" data-catan-build-target="" {...interactive(id, `${mode === "city" ? "Stadt" : "Siedlung"} auf Kreuzung ${id + 1} bauen`)}>
+          return <g key={id} {...highlight("placement", id)} className="catan-map-target" data-catan-build-target="" {...interactive(id, `${mode === "city" ? "Stadt" : "Siedlung"} auf Kreuzung ${id + 1} bauen`)}>
             <circle cx={v.x} cy={v.y} r={Math.max(22, hitRadius)} fill="transparent" />
+            {!webgl && <>
             <circle className="catan-target-focus" cx={v.x} cy={v.y} r={radius + 5} fill="none" stroke="#fff5c3" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none" />
             <circle className="catan-vertex-target" cx={v.x} cy={v.y} r={radius} fill={buildingPreview?.id === id ? "transparent" : selected === id ? "#ffe7a1" : "#162b34"} stroke="#ffe7a1" strokeWidth="3" />
             {(camera.zoom >= 2 || selected === id) && <text x={v.x} y={v.y + (buildingPreview?.id === id ? 29 : 5)} fontSize={buildingPreview?.id === id ? 13 : 18} textAnchor="middle" fill={selected === id && buildingPreview?.id !== id ? "#162b34" : "#ffe7a1"}>{selected === id ? "✓" : "+"}</text>}
+            </>}
           </g>;
         })}
-        <g ref={effectsRef} className="catan-construction-effects" pointerEvents="none" aria-hidden="true" />
+        {!webgl && <g ref={effectsRef} className="catan-construction-effects" pointerEvents="none" aria-hidden="true" />}
         <g className="catan-robber-layer" data-catan-robber={robberHex.id} role="img" aria-label={`Räuber auf Feld ${robberHex.id + 1} – blockiert den Ertrag`} pointerEvents="none">
+          {!webgl && <>
           <HexNumber artId={artId} hex={robberHex} blocked tilted={tilted} />
           {!tilted && <RobberPiece id={artId} x={robberHex.x} y={robberHex.y} number={robberHex.number} />}
           <g className="catan-robber-status" transform={`translate(${robberHex.x + (robberHex.number ? 17 : 13)} ${robberHex.y + (robberHex.number ? 17 : 13)})`} aria-hidden="true">
             <circle r="7" />
             <path d="M-2-1v-2a2 2 0 0 1 4 0v2M-3.25-1h6.5v5.25h-6.5z" />
           </g>
+          </>}
         </g>
         </g>
       </svg>
       </div></div>
       {viewControls?.notice && <p className="catan-board-field-info" role="status">{viewControls.notice}</p>}
-      {winterEnabled && <div className="catan-winter-snow" aria-hidden="true" />}
+      {tilted && winterEnabled && <div className="catan-winter-snow" aria-hidden="true" />}
       {inspectedBuilding?.building && inspectedOwner && <p
         ref={infoRef}
         id={infoId}

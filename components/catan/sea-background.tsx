@@ -2,45 +2,11 @@
 
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import { seaPanPadding, seaRenderBudget } from "@/lib/catan-render-budget";
+import { createProgram, SEA_FRAGMENT, SEA_IMAGE, SEA_VERTEX } from "./sea-shader";
 
 type SeaCameraLayout = { size: number; x: number; y: number };
 type SeaLayout = SeaCameraLayout & { width: number; height: number; active: boolean; interacting?: boolean; ambientEnabled?: boolean; waterEnabled?: boolean };
 export type CatanSeaHandle = { setCameraLayout: (camera: SeaCameraLayout) => void };
-const VERTEX = `
-attribute vec2 a_position;
-varying vec2 v_uv;
-void main() {
-  v_uv = (a_position + 1.0) * 0.5;
-  gl_Position = vec4(a_position, 0.0, 1.0);
-}`;
-const FRAGMENT = `
-precision highp float;
-varying vec2 v_uv;
-uniform sampler2D u_texture;
-uniform vec2 u_viewport;
-uniform vec2 u_textureSize;
-uniform vec3 u_sea;
-uniform float u_time;
-uniform float u_ambient;
-void main() {
-  vec2 screen = vec2(v_uv.x, 1.0 - v_uv.y) * u_viewport;
-  vec2 origin = (u_viewport - vec2(u_sea.x)) * 0.5 + u_sea.yz;
-  vec2 uv = (screen - origin) / u_sea.x;
-  vec2 p = uv * u_textureSize;
-  float phase = u_time * 6.28318530718 / 4.5;
-  vec2 wave = 2.2 * vec2(
-    2.25 * sin(phase + p.y / 72.0) + 0.75 * sin(2.0 * phase + p.x / 118.0 + p.y / 160.0),
-    1.5 * cos(phase + p.x / 96.0 - p.y / 128.0) + 0.5 * sin(2.0 * phase + p.y / 110.0)
-  );
-  vec4 paintedSea = texture2D(u_texture, clamp(uv + wave / u_textureSize, 0.0, 1.0));
-  // Wide, slowly crossing light patches add at most three percent brightness.
-  // Forty-five seconds divides the ninety-second clock wrap without a seam.
-  float reflectionPhase = u_time * 6.28318530718 / 45.0;
-  float lightBand = 0.5 + 0.5 * sin(reflectionPhase + p.x / 430.0 + p.y / 550.0);
-  float lightShape = 0.5 + 0.5 * cos(reflectionPhase - p.x / 610.0 + p.y / 480.0);
-  float reflection = 1.0 + u_ambient * 0.03 * lightBand * lightShape;
-  gl_FragColor = vec4(paintedSea.rgb * reflection, paintedSea.a);
-}`;
 
 /** One bounded texture draw; camera gestures freeze the decorative wave phase. */
 export function CatanSeaBackground({ ref, ...props }: SeaLayout & { ref?: Ref<CatanSeaHandle> }) {
@@ -71,7 +37,6 @@ export function CatanSeaBackground({ ref, ...props }: SeaLayout & { ref?: Ref<Ca
     let program: WebGLProgram | null = null;
     let buffer: WebGLBuffer | null = null;
     let texture: WebGLTexture | null = null;
-    let shaders: WebGLShader[] = [];
     let uniforms: Record<string, WebGLUniformLocation | null> = {};
     let image: HTMLImageElement | null = null;
     let ready = false; let failed = false; let disposed = false;
@@ -109,9 +74,8 @@ export function CatanSeaBackground({ ref, ...props }: SeaLayout & { ref?: Ref<Ca
         if (texture) gl.deleteTexture(texture);
         if (buffer) gl.deleteBuffer(buffer);
         if (program) gl.deleteProgram(program);
-        shaders.forEach((shader) => gl!.deleteShader(shader));
       }
-      gl = null; texture = null; buffer = null; program = null; shaders = []; uniforms = {};
+      gl = null; texture = null; buffer = null; program = null; uniforms = {};
     }
     function upload() {
       if (disposed || !gl || !texture || !image?.naturalWidth) return;
@@ -125,20 +89,8 @@ export function CatanSeaBackground({ ref, ...props }: SeaLayout & { ref?: Ref<Ca
       try {
         gl = canvas!.getContext("webgl", { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power" });
         if (!gl || gl.isContextLost()) throw new Error("Sea rendering unavailable");
-        const compile = (type: number, source: string) => {
-          const shader = gl!.createShader(type);
-          if (!shader) throw new Error("Sea shader unavailable");
-          shaders.push(shader); gl!.shaderSource(shader, source); gl!.compileShader(shader);
-          if (!gl!.getShaderParameter(shader, gl!.COMPILE_STATUS)) throw new Error("Sea shader failed");
-          return shader;
-        };
         const precision = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT)?.precision ? "highp" : "mediump";
-        const vertex = compile(gl.VERTEX_SHADER, VERTEX);
-        const fragment = compile(gl.FRAGMENT_SHADER, FRAGMENT.replace("precision highp", `precision ${precision}`));
-        program = gl.createProgram();
-        if (!program) throw new Error("Sea program unavailable");
-        gl.attachShader(program, vertex); gl.attachShader(program, fragment); gl.linkProgram(program);
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error("Sea program failed");
+        program = createProgram(gl, SEA_VERTEX, SEA_FRAGMENT.replace("precision highp", `precision ${precision}`));
         gl.useProgram(program);
         for (const name of ["u_texture", "u_viewport", "u_textureSize", "u_sea", "u_time", "u_ambient"]) uniforms[name] = gl.getUniformLocation(program, name);
         buffer = gl.createBuffer(); texture = gl.createTexture();
@@ -158,7 +110,7 @@ export function CatanSeaBackground({ ref, ...props }: SeaLayout & { ref?: Ref<Ca
         else if (!image) {
           image = new Image(); image.onload = upload;
           image.onerror = () => { failed = true; stop(); release(); };
-          image.src = "/catan/sea-v4.jpg";
+          image.src = SEA_IMAGE;
         }
       } catch {
         failed = true; stop(); release();

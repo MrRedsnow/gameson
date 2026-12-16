@@ -97,11 +97,20 @@ keeps the faceted waves. Both views follow the island's actual coastline.
 Dense evergreen woods and bright open sheep pastures distinguish wood from
 wool. A gap in a forest or mountain ridge opens for the robber and closes
 when the piece moves on.
-Reloading or handing over the device retains the view for this match in this
-tab. When WebGL 2 is unavailable the button cycles between the two 2D views.
+
+Both 2D modes share a flat WebGL 2 scene. A drag moves the camera over
+resident geometry and textures. Transparent targets preserve native keyboard,
+screen reader and touch controls. The battery view redraws on changes and
+brief dice feedback. Opening a menu pauses decorative animation.
+
+Reloading or handing over the device retains the chosen view for this match in
+this tab. If WebGL 2 is unavailable or the context is lost, the static SVG map
+takes over. A browser restoration signal allows one automatic return per match
+and tab, after the island is visible, unlocked and free of input. The first
+complete frame replaces the fallback. A second loss leaves SVG active.
 
 Drag the board in any direction. Pinch, scroll or press + and − to zoom.
-The camera lowers from 48° to 40° as you approach the ground. Panning tilts it
+In 3D the camera lowers from 48° to 40° as you approach the ground. Panning tilts it
 back toward the island center by at most 5.5° sideways and 2° vertically.
 The WebGL scene and SVG targets share a projection and a single game state.
 The renderer loads on demand. The 36 individual ground textures can be
@@ -290,8 +299,14 @@ npx wrangler dev --config dist/server/wrangler.json --local --persist-to .wrangl
 The tests cover game rules, APIs, sessions, UI rendering, map controls, realtime
 updates and Ubuntu setup behavior.
 
-After building, start `node tests/catan-ux-preview.mjs` and run
-`node tests/catan-3d-browser.mjs` in another terminal. It exercises the three
+After building, start `node tests/catan-ux-preview.mjs`. In another terminal,
+run `node tests/catan-webgl-browser.mjs --measure` to check both 2D modes,
+the first moved pixels, uploads, idle draws and context recovery. Run
+`node tests/catan-2d-browser.mjs` for gestures in the SVG fallback. Set
+`CATAN_QA_BROWSER=webkit` to repeat either check in Playwright WebKit.
+See the [2D measurements and device procedure](docs/catan-2d.md).
+
+Run `node tests/catan-3d-browser.mjs` against the same preview. It exercises the three
 board sizes, view switching, construction, zoom, missing textures and WebGL loss.
 Screenshots are saved in `.wrangler/catan-3d/`. Run
 `node tests/catan-refinement-performance.mjs measure-3d live --quick` to compare

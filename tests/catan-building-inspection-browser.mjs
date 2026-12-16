@@ -110,7 +110,7 @@ async function tapBoard(page, touch, field) {
 }
 async function dismissed(page) {
   await expect(info(page)).toHaveCount(0);
-  await expect(page.locator(".catan-hex-selection")).toHaveCount(0);
+  await expect(page.locator('.catan-board [aria-label^="Räuber auf Feld"][aria-pressed="true"]')).toHaveCount(0);
 }
 async function pinchBoard(page) {
   const box = await page.locator(".catan-board-viewport").boundingBox();
@@ -282,7 +282,8 @@ try {
       const robberTarget = await tapBoard(page, true, page.getByRole("button", { name: /^Räuber auf Feld \d+:/ }));
       await expect(info(page)).toHaveCount(0);
       await expect(robberTarget).toHaveAttribute("aria-pressed", "true");
-      await expect(page.locator(".catan-hex-selection")).toHaveCount(1);
+      await expect(page.locator(".catan-board-viewport")).toHaveAttribute("data-renderer", "webgl");
+      await expect(page.locator('.catan-board [aria-label^="Räuber auf Feld"][aria-pressed="true"]')).toHaveCount(1);
       await clickBuilding(page, foreign, true);
       await tapBoard(page, false);
       await expect(info(page)).toHaveCount(0);

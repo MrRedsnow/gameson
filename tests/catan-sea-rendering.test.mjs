@@ -9,11 +9,11 @@ import { build } from "esbuild";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = resolve(root, `.wrangler/test-artifacts/catan-sea-rendering-${process.pid}.cjs`);
 await mkdir(dirname(output), { recursive: true });
-await build({ stdin: { contents: 'export { seaRenderBudget, seaPanPadding } from "./lib/catan-render-budget"; export { CatanSeaBackground } from "./components/catan/sea-background";', resolveDir: root, loader: "tsx" }, absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", jsx: "automatic", outfile: output, logLevel: "silent" });
+await build({ stdin: { contents: 'export { seaRenderBudget, seaPanPadding } from "./lib/catan-render-budget"; export { CatanSeaBackground } from "./components/catan/sea-background"; export { MapSea } from "./components/catan/map/sea";', resolveDir: root, loader: "tsx" }, absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", jsx: "automatic", outfile: output, logLevel: "silent" });
 after(() => rm(output, { force: true }));
 const require = createRequire(import.meta.url);
 const React = require("react");
-const { seaRenderBudget, seaPanPadding, CatanSeaBackground } = require(output);
+const { seaRenderBudget, seaPanPadding, CatanSeaBackground, MapSea } = require(output);
 
 class Listeners {
   handlers = new Map();
@@ -76,13 +76,108 @@ function environment(t, { reducedMotion = false, handheld = true, contextAvailab
   t.after(() => { dispose(); for (const [name, descriptor] of Object.entries(originals)) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else delete globalThis[name]; } });
   render();
   return {
-    canvas, still, viewport, gl, draws, shaderSources, deleted, frames, images, document, motion, device, handle, render, dispose, get renders() { return renders; },
+    canvas, still, viewport, gl, uniforms, draws, shaderSources, deleted, frames, images, document, motion, device, handle, render, dispose, get renders() { return renders; },
     load() { const image = images.at(-1); assert.ok(image); image.complete = true; image.naturalWidth = image.naturalHeight = 1536; image.onload?.(); },
     frameAt(now) { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach((callback) => callback(now)); },
     loseContext() { contextLost = true; let prevented = false; canvas.emit("webglcontextlost", { preventDefault() { prevented = true; } }); assert.equal(prevented, true); },
     restoreContext() { contextLost = false; canvas.emit("webglcontextrestored"); },
   };
 }
+
+function mapEnvironment(t) {
+  const { gl, uniforms, frames, document, deleted } = environment(t, { waterEnabled: false });
+  const waves = [], copies = [], allocations = [], released = [];
+  let target = null;
+  for (const name of ["bindVertexArray", "bindSampler", "samplerParameteri", "framebufferTexture2D", "disable",
+    "deleteVertexArray", "deleteSampler", "deleteFramebuffer"]) gl[name] = () => {};
+  Object.assign(gl, {
+    drawingBufferWidth: 1170, drawingBufferHeight: 2532,
+    createVertexArray: () => ({}), createFramebuffer: () => ({}), createSampler: () => ({}),
+    checkFramebufferStatus: () => 1, FRAMEBUFFER_COMPLETE: 1,
+    bindFramebuffer: (_, next) => { target = next; },
+    texImage2D: (_target, _level, _format, width, height) => allocations.push([width, height]),
+    uniform4f: (name, ...values) => uniforms.set(name, values),
+    drawArrays: () => target ? waves.push(uniforms.get("u_time")) : copies.push(uniforms.get("u_rect")),
+  });
+  const sea = new MapSea(gl, {
+    image: async src => ({ src, width: 1254, height: 1254 }),
+    texture: source => ({ ...source, texture: gl.createTexture() }),
+    release: sprite => released.push(sprite.src),
+  });
+  const state = { visible: true, ambient: true, water: true, winter: false, menuOpen: false, bounds: { x: -400, y: -300, width: 800, height: 600 } };
+  const frame = { now: 0, screenWidth: 390, screenHeight: 844, interacting: false, reduced: false, camera: { x: 0, y: 0, zoom: 2 } };
+  return { sea, state, frame, waves, copies, allocations, released, frames, document, deleted };
+}
+
+test("the WebGL2 sea shares the map clock and reuses a bounded patch from the very first touch", async t => {
+  const { sea, state, frame, waves, copies, allocations, released, frames, document, deleted } = mapEnvironment(t);
+  await sea.prepare(state);
+  frame.camera.x = -200;
+  for (let i = 0; i <= 120; i++) {
+    frame.now = i * 1000 / 120;
+    sea.draw(state, frame);
+  }
+  assert.equal(waves.length, 31);
+  assert.equal(copies.length, 121);
+  assert.equal(frames.size, 0, "The sea has no animation loop of its own.");
+  const [[width, height]] = allocations;
+  assert.ok(width > 390 && height > 844 && width * height <= 450_000);
+  const idle = copies.at(-1);
+  frame.interacting = true;
+  for (let i = 1; i <= 60; i++) {
+    frame.now += 16;
+    frame.camera.x = -200 + i;
+    sea.draw(state, frame);
+  }
+  const panned = copies.at(-1);
+  assert.ok(panned[0] > idle[0] && panned[1] === idle[1] && panned[3] < 0);
+  frame.camera.zoom = 3;
+  sea.draw(state, frame);
+  assert.ok(copies.at(-1)[2] < panned[2], "Pinching zooms the frozen patch.");
+  assert.equal(waves.length, 31, "No new wave draw for the initial drag or pinch.");
+  frame.camera.x = 400;
+  sea.draw(state, frame);
+  assert.equal(waves.length, 32, "Long drags refresh the border when necessary.");
+  assert.equal(waves.at(-1), waves.at(-2));
+  assert.equal(allocations.length, 1, "Touching the board must not resize the water framebuffer.");
+  frame.interacting = false;
+  frame.now += 1000;
+  sea.draw(state, frame);
+  assert.equal(waves.at(-1), waves.at(-2), "The paused clock does not jump.");
+  state.menuOpen = true;
+  frame.now += 100;
+  sea.draw(state, frame);
+  assert.equal(waves.length, 33, "Board updates behind an open menu reuse the frozen water.");
+  const count = copies.length;
+  document.hidden = true;
+  sea.draw(state, frame);
+  assert.equal(copies.length, count);
+  sea.dispose();
+  assert.deepEqual(released, ["/catan/sea-v4.jpg"]);
+  assert.deepEqual(deleted, { textures: 1, buffers: 1, programs: 2, shaders: 4 });
+});
+
+test("WebGL2 battery mode and ice skip wave resources and preserve the original background alignment", async t => {
+  const { sea, state, frame, waves, copies, allocations, frames, released } = mapEnvironment(t);
+  state.ambient = state.water = false;
+  await sea.prepare(state);
+  sea.draw(state, frame);
+  const cover = copies.at(-1);
+  assert.deepEqual(cover, [.5 - 195 / 844, 0, 390 / 844, 1]);
+  frame.camera = { x: 60, y: 40, zoom: 4 };
+  sea.draw(state, frame);
+  assert.deepEqual(copies.at(-1), cover);
+  state.winter = state.ambient = true;
+  await sea.prepare(state);
+  sea.draw(state, frame);
+  assert.notDeepEqual(copies.at(-1), cover, "Ice retains parallax in the animated view.");
+  frame.reduced = true;
+  sea.draw(state, frame);
+  assert.deepEqual(copies.at(-1), cover);
+  assert.equal(allocations.length + waves.length + frames.size, 0);
+  sea.dispose();
+  assert.deepEqual(released, ["/catan/sea-v4.jpg", "/catan/sea-ice-v1.jpg"]);
+});
 
 test("high-density phone and fullscreen sea buffers stay within the decorative pixel budget", () => {
   for (const handheld of [true, false]) for (const viewport of [

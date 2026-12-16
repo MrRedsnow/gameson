@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CatanBoard, type BoardMode } from "../../components/catan/board";
 import { useAmbientPreference } from "../../components/catan/use-ambient-preference";
+import { useWaterPreference } from "../../components/catan/use-water-preference";
 import { useIslandFullscreen } from "../../components/catan/use-island-fullscreen";
 import { applyCatanAction, catanView, createCatanGame, legalRoads, legalSettlements } from "../../lib/catan";
 import type { AmbientKind } from "../../lib/catan-ambient";
@@ -38,6 +39,7 @@ function Preview() {
   const [active, setActive] = useState(true);
   const [winter, setWinter] = useState(false);
   const ambient = useAmbientPreference();
+  const water = useWaterPreference();
   const collapse = useCallback(() => {}, []);
   const fullscreen = useIslandFullscreen(collapse);
   const choices = mode === "road" ? legalRoads(game, viewer) : mode === "settlement" ? legalSettlements(game, viewer, true)
@@ -67,6 +69,7 @@ function Preview() {
         <label><input type="checkbox" checked={winter} onChange={(event) => setWinter(event.target.checked)} />Winterdesign</label>
         <label><input type="checkbox" checked={atmosphere} onChange={(event) => setAtmosphere(event.target.checked)} />Nebel ohne Wartezeit zeigen</label>
         <label><input type="checkbox" checked={ambient.enabled} onChange={(event) => ambient.setEnabled(event.target.checked)} />Insel beleben</label>
+        <label><input type="checkbox" checked={water.enabled} onChange={(event) => water.setEnabled(event.target.checked)} />Wasser beleben</label>
         <label><input type="checkbox" checked={active} onChange={(event) => setActive(event.target.checked)} />Insel sichtbar</label>
         <label>Kartenaktion<select aria-label="Kartenaktion" value={mode ?? ""} onChange={(event) => { setMode(event.target.value as BoardMode || null); setSelected(null); }}>
           <option value="">Betrachten</option><option value="road">Straße bauen</option><option value="settlement">Siedlung bauen</option><option value="robber">Räuber versetzen</option>
@@ -75,7 +78,7 @@ function Preview() {
         <output data-qa-selected>{selected ?? ""}</output>
       </details>
       <CatanBoard key={generation} game={view} mode={mode} choices={choices} selected={selected} disabled={false} onSelect={(id) => { setSelected(id); setSelections((value) => value + 1); }}
-        ambientEnabled={ambient.enabled} islandVisible={active} winterEnabled={winter} animationBaseline={game.sequence} ambientPreviewKind={kind || undefined} ambientPreviewAtmosphere={atmosphere} />
+        ambientEnabled={ambient.enabled} waterEnabled={water.enabled} islandVisible={active} winterEnabled={winter} animationBaseline={game.sequence} ambientPreviewKind={kind || undefined} ambientPreviewAtmosphere={atmosphere} />
     </main>
   </>;
 }

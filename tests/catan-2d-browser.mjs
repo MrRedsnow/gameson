@@ -7,7 +7,12 @@ const engine = process.env.CATAN_QA_BROWSER ?? "chromium";
 const browser = await ({ chromium, webkit })[engine].launch();
 const errors = [];
 
+// Keep the full set of SVG pan/clip checks for the automatic spare map.
 function countWaterDraws() {
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, ...options) {
+    return type === "webgl2" ? null : getContext.call(this, type, ...options);
+  };
   window.qaWaterDraws = 0;
   const gl = window.WebGLRenderingContext?.prototype;
   if (!gl) return;
@@ -180,15 +185,11 @@ try {
       assert.ok(immediateDrag, name + " deferred the first fast movement");
       assert.deepEqual(warm, { down: true, tap: false, cancel: false, blur: false, drag: true, retouch: true, idle: false }, name);
       assert.deepEqual(clip, { zoom: 6, short: true, long: false, pinch: false, released: false }, name);
-      if (mode === "battery") {
-        await expect(board.locator("[data-atmosphere-kind], [data-ambient-scene]")).toHaveCount(0);
-        assert.ok(await board.locator(".catan-ambient-standing-sheep").count() > 0, name + " lost the stationary sheep");
-      }
-      if (theme === "winter" || mode === "battery") {
-        assert.equal(totalDraws, 0, name + " drew disabled water");
-      } else {
-        assert.ok(dragDraws <= 1, `${name} drew the sea ${dragDraws} times during dragging`);
-      }
+      await expect(page.locator(".catan-board-viewport")).toHaveAttribute("data-renderer", "svg");
+      await expect(board.locator("[data-atmosphere-kind], [data-ambient-scene]")).toHaveCount(0);
+      assert.ok(await board.locator(".catan-ambient-standing-sheep").count() > 0, name + " lost the stationary sheep");
+      assert.equal(totalDraws, 0, name + " drew disabled water");
+      assert.equal(dragDraws, 0);
       for (const sample of samples) {
         const label = name + " " + sample.label;
         assert.equal(sample.interacting, String(sample.active), label);

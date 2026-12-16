@@ -469,7 +469,11 @@
 /* The frame stays still for touch coordinates. Only the viewport clips the moving island. */
 .catan-camera-frame,.catan-map-layer { width:100%; height:100%; }
 .catan-map-layer>.catan-board { overflow:visible; }
-.catan-board-viewport[data-catan-2d][data-interacting=true] .catan-map-layer { will-change:transform; }
+.catan-map-canvas { position:absolute; inset:0; z-index:-1; width:100%; height:100%; pointer-events:none; opacity:0; }
+.catan-board-viewport[data-renderer=webgl] .catan-map-canvas { opacity:1; }
+/* Transparent geometry keeps native hit testing, focus order and accessible names. */
+.catan-board-viewport[data-renderer=webgl] .catan-board { opacity:0; }
+.catan-board-viewport[data-renderer=svg][data-interacting=true] .catan-map-layer { will-change:transform; }
 .catan-board-controls { position:absolute; bottom:12px; left:clamp(12px,2.2vw,24px); z-index:3; display:flex; flex-direction:column; gap:4px; padding:0; border:0; background:transparent; }
 .catan-theme .catan-board-controls [data-slot=button] { width:clamp(44px,6.8vw,68px); height:clamp(44px,6.8vw,68px); min-height:44px; padding:10px; border:1px solid #608b9f; border-radius:14px; background:#0b2e40ed; color:#edf5f5; box-shadow:0 3px 12px #0003; }
 .catan-theme .catan-board-controls [data-slot=button][data-size=icon] { min-width:44px; }

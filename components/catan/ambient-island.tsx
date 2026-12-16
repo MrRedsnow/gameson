@@ -249,8 +249,8 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
       disposed = true; schedule.dispose(); if (timer !== undefined) clearTimeout(timer);
       playbackAllowed.current = false; playbackRef.current?.(false);
       tickRef.current = null;
-      // The 3D board reuses this SVG for the weather and playable targets.
-      if (svg && svg.getAttribute("data-catan-3d") !== "true") {
+      // Both GPU views reuse this SVG for playable targets.
+      if (svg && svg.getAttribute("data-catan-3d") !== "true" && svg.getAttribute("data-catan-input") !== "true") {
         svg.setAttribute("data-catan-ambient-active", "false");
         svg.setAttribute("data-catan-atmosphere-active", "false");
       }

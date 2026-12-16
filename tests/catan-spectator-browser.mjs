@@ -90,7 +90,8 @@ try {
   await expect(settlement).toHaveCount(1);
   await view.click();
   await expect(view).toHaveAttribute("data-catan-view", "map");
-  await expect(board.locator("[data-catan-building]")).toHaveAttribute("data-catan-building", String(position));
+  await expect(viewer.locator(".catan-board-viewport")).toHaveAttribute("data-renderer", "webgl");
+  await expect(settlement).toHaveAttribute("data-catan-building-target", String(position));
   await viewer.getByRole("button", { name: "Übersicht öffnen", exact: true }).click();
   await expect(viewer.getByRole("heading", { name: "Spieler", exact: true })).toBeVisible();
   await expect(viewer.getByRole("button", { name: /^Deine Meldungen/ })).toHaveCount(0);

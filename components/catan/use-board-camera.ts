@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import {
   BoardCameraFrameScheduler, BoardGestureController, cameraMetrics, fitCamera, resizeCamera, transformIslandCamera, zoomCamera,
   type BoardBounds, type BoardCamera, type BoardCameraFrame, type BoardGestureResult, type ScreenPoint, type ViewportSize,
@@ -9,14 +9,16 @@ import {
 const WHEEL_IDLE_MS = 160;
 const sameCamera = (a: BoardCamera, b: BoardCamera) => a.x === b.x && a.y === b.y && a.zoom === b.zoom;
 
+export type CameraInput = { busy: () => boolean; cancel: () => void };
 type BoardCameraOptions = {
+  input?: RefObject<CameraInput | null>;
   onFrame?: (frame: BoardCameraFrame, base: BoardCameraFrame | null, layerOnly: boolean) => void;
   onTouchLayer?: (state: "prepare" | "retain" | "release", zoom: number) => void;
   coordinateRef?: RefObject<Element | null>;
   tilted?: boolean;
 };
 
-export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: viewportWidth, height: viewportHeight, islandFit }: ViewportSize, { onFrame, onTouchLayer, coordinateRef, tilted = false }: BoardCameraOptions = {}) {
+export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: viewportWidth, height: viewportHeight, islandFit }: ViewportSize, { onFrame, onTouchLayer, coordinateRef, input, tilted = false }: BoardCameraOptions = {}) {
   const bounds = useMemo(() => ({ x, y, width, height }), [x, y, width, height]);
   const size = useMemo(() => ({ width: viewportWidth, height: viewportHeight, islandFit }), [viewportWidth, viewportHeight, islandFit]);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -196,6 +198,24 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
     return () => node.removeEventListener("wheel", wheel);
   }, [bounds, size, pointAt, publish, tilted]);
 
+  const cancelAll = useCallback(() => {
+    if (wheelIdle.current !== null) clearTimeout(wheelIdle.current);
+    wheelIdle.current = null;
+    coordinateRect.current = null;
+    const preview = controller.current!.previewCamera;
+    const result = controller.current!.cancelAll();
+    onTouchLayer?.("release", result.camera.zoom);
+    if (preview) scheduler.current!.flush();
+    if (!interaction.current) return;
+    releaseCapture();
+    publish(result, true);
+  }, [onTouchLayer, publish, releaseCapture]);
+
+  useImperativeHandle(input, () => ({
+    busy: () => controller.current!.hasInput || wheelIdle.current !== null,
+    cancel: cancelAll,
+  }), [cancelAll]);
+
   useEffect(() => {
     const outside = (event: PointerEvent) => {
       const node = viewportRef.current;
@@ -204,18 +224,7 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
     const outsideMove = (event: PointerEvent) => { if (outside(event)) move(event); };
     const outsideUp = (event: PointerEvent) => { if (outside(event)) finish(event); };
     const outsideCancel = (event: PointerEvent) => { if (outside(event)) cancel(event.pointerId); };
-    const blur = () => {
-      if (wheelIdle.current !== null) clearTimeout(wheelIdle.current);
-      wheelIdle.current = null;
-      coordinateRect.current = null;
-      const preview = controller.current!.previewCamera;
-      const result = controller.current!.cancelAll();
-      onTouchLayer?.("release", result.camera.zoom);
-      if (preview) scheduler.current!.flush();
-      if (!interaction.current) return;
-      releaseCapture();
-      publish(result, true);
-    };
+    const blur = cancelAll;
     const visibility = () => { if (document.hidden) blur(); };
     const invalidateRect = () => { coordinateRect.current = null; };
     // Pending taps intentionally have no explicit capture, so also observe a
@@ -234,7 +243,7 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("scroll", invalidateRect, true);
     };
-  }, [move, finish, cancel, publish, releaseCapture, onTouchLayer]);
+  }, [move, finish, cancel, cancelAll]);
 
   useEffect(() => () => {
     controller.current!.cancelAll();
@@ -247,6 +256,13 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
   const viewportProps: Pick<HTMLAttributes<HTMLDivElement>, "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel" | "onLostPointerCapture" | "onClickCapture"> = {
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return;
+      // A pointer can arrive before the wheel's idle timeout. Settle the
+      // zoom immediately so the following drag/tap has the right hit areas.
+      if (wheelIdle.current !== null) {
+        clearTimeout(wheelIdle.current);
+        wheelIdle.current = null;
+        publish({ camera: controller.current!.camera, capture: [], interactionActive: controller.current!.interactionActive }, true);
+      }
       const earlyPan = !tilted && event.pointerType === "touch";
       const result = controller.current!.pointerDown({ id: event.pointerId, ...pointAt(event.clientX, event.clientY, true) }, earlyPan);
       if (earlyPan && !result.interactionActive) onTouchLayer?.("prepare", result.camera.zoom);

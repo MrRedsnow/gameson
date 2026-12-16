@@ -28,48 +28,51 @@ function loadImage(src: string) {
   return pending;
 }
 
+/** One cell's shared artwork is small enough to use directly as a texture. */
+export function numberBackdropCanvas(cell: readonly [number, number], image: HTMLImageElement, pasture: boolean) {
+  const terrain = document.createElement("canvas");
+  terrain.width = terrain.height = TERRAIN_SIZE * SCALE;
+  const context = terrain.getContext("2d");
+  if (!context || !("filter" in context)) return null;
+  context.filter = `blur(${1.2 * SCALE}px)`;
+  if (!context.filter.startsWith("blur(")) return null;
+  const cellWidth = image.naturalWidth / (pasture ? 1 : 3);
+  const cellHeight = image.naturalHeight / (pasture ? 1 : 2);
+  // Rasterize once per terrain, with the full cell as blur padding. Zoom and
+  // pan subsequently paint a small static PNG, without any live filter.
+  context.drawImage(image, pasture ? 0 : cell[0] * cellWidth, pasture ? 0 : cell[1] * cellHeight, cellWidth, cellHeight, 0, 0, terrain.width, terrain.height);
+  context.filter = "none";
+  context.globalAlpha = .88;
+  context.fillStyle = TINT;
+  context.fillRect(0, 0, terrain.width, terrain.height);
+  const output = document.createElement("canvas");
+  const diameter = RADIUS * 2 * SCALE;
+  output.width = output.height = diameter;
+  const result = output.getContext("2d");
+  if (!result) return null;
+  const offset = (terrain.width - diameter) / 2;
+  const center = diameter / 2;
+  result.beginPath();
+  result.arc(center, center, center, 0, Math.PI * 2);
+  result.clip();
+  result.drawImage(terrain, offset, offset, diameter, diameter, 0, 0, diameter, diameter);
+  // Matte stone mottling is baked into the same small PNG, never a live filter.
+  const light = result.createLinearGradient(0, 0, diameter, diameter);
+  light.addColorStop(0, "rgba(235,229,207,.09)");
+  light.addColorStop(.48, "rgba(235,229,207,0)");
+  light.addColorStop(1, "rgba(9,24,24,.13)");
+  result.fillStyle = light;
+  result.fillRect(0, 0, diameter, diameter);
+  return output;
+}
+
 function rasterBackdrop(cell: readonly [number, number], src: string, pasture: boolean) {
   const key = `${src}:${cell.join(",")}`;
   const saved = backdropCache.get(key);
   if (saved) return saved;
   const pending = (async () => {
-    const terrain = document.createElement("canvas");
-    terrain.width = terrain.height = TERRAIN_SIZE * SCALE;
-    const context = terrain.getContext("2d");
-    if (!context || !("filter" in context)) return null;
-    context.filter = `blur(${1.2 * SCALE}px)`;
-    if (!context.filter.startsWith("blur(")) return null;
     const image = await loadImage(src);
-    if (!image) return null;
-    const cellWidth = image.naturalWidth / (pasture ? 1 : 3);
-    const cellHeight = image.naturalHeight / (pasture ? 1 : 2);
-    // Rasterize once per terrain, with the full cell as blur padding. Zoom and
-    // pan subsequently paint a small static PNG, without any live filter.
-    context.drawImage(image, pasture ? 0 : cell[0] * cellWidth, pasture ? 0 : cell[1] * cellHeight, cellWidth, cellHeight, 0, 0, terrain.width, terrain.height);
-    context.filter = "none";
-    context.globalAlpha = .88;
-    context.fillStyle = TINT;
-    context.fillRect(0, 0, terrain.width, terrain.height);
-
-    const output = document.createElement("canvas");
-    const diameter = RADIUS * 2 * SCALE;
-    output.width = output.height = diameter;
-    const result = output.getContext("2d");
-    if (!result) return null;
-    const offset = (terrain.width - diameter) / 2;
-    const center = diameter / 2;
-    result.beginPath();
-    result.arc(center, center, center, 0, Math.PI * 2);
-    result.clip();
-    result.drawImage(terrain, offset, offset, diameter, diameter, 0, 0, diameter, diameter);
-    // Matte stone mottling is baked into the same small PNG, never a live filter.
-    const light = result.createLinearGradient(0, 0, diameter, diameter);
-    light.addColorStop(0, "rgba(235,229,207,.09)");
-    light.addColorStop(.48, "rgba(235,229,207,0)");
-    light.addColorStop(1, "rgba(9,24,24,.13)");
-    result.fillStyle = light;
-    result.fillRect(0, 0, diameter, diameter);
-    return output.toDataURL("image/png");
+    return image ? numberBackdropCanvas(cell, image, pasture)?.toDataURL("image/png") ?? null : null;
   })().catch(() => null);
   backdropCache.set(key, pending);
   return pending;

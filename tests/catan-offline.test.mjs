@@ -7,7 +7,7 @@ const artwork = await readFile(new URL("../public/catan/robber-v2.png", import.m
 const additionalArtwork = new Map(await Promise.all([
   "boats-directions-v1.png", "wildlife-atlas-v1.png", "field-forest-wildlife-v1.png", "clouds-atlas-v1.png",
   "sailboats-directions-v1.png", "pirate-ships-directions-v1.png", "terrain-atlas-v4.jpg", "sea-v4.jpg",
-  "buildings-v4.png", "pasture-v2.png", "terrain-atlas-winter-v1.jpg", "pasture-winter-v1.jpg",
+  "buildings-v4.png", "harbor-atlas-v3.png", "ambient-atlas-v1.png", "pasture-v2.png", "terrain-atlas-winter-v1.jpg", "pasture-winter-v1.jpg",
   "sea-ice-v1.jpg", "ice-actors-v1.png",
   "ambient-atlas-winter-v1.png", "wildlife-atlas-winter-v1.png", "field-forest-wildlife-winter-v1.png", "robber-winter-v1.png",
 ].map(async (name) => [

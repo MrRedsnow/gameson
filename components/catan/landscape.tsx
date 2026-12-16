@@ -4,7 +4,7 @@ import { HARBOR_BOAT_SIZE, harborMooringPath, type HarborLayout } from "@/lib/ca
 import { robberMarkerOffset } from "@/lib/catan-presentation";
 import { NumberBackdropDefinitions } from "./number-backdrop";
 
-const TERRAIN_CELLS: Record<Resource | "desert", readonly [number, number]> = {
+export const TERRAIN_CELLS: Record<Resource | "desert", readonly [number, number]> = {
   wood: [0, 0], wool: [1, 0], grain: [2, 0],
   brick: [0, 1], ore: [1, 1], desert: [2, 1],
 };
@@ -18,12 +18,20 @@ export const CATAN_ROBBER_ARTWORK = {
   winter: "/catan/robber-winter-v1.png",
 };
 
-const BUILDING_ATLAS_COLUMNS = 4;
-const BLUE_ROOF_COLUMN = 1;
-const CITY_SIZE = 56;
-const CITY_BASELINE = .81;
+// Compute the matte paints once so ownership and camera updates can reuse them.
+export const ROAD_PAINTS = PLAYER_COLORS.map((base) => {
+  const tint = (target: string, amount: number) => `#${[1, 3, 5].map((offset) => Math.round(
+    parseInt(base.slice(offset, offset + 2), 16) * (1 - amount) + parseInt(target.slice(offset, offset + 2), 16) * amount,
+  ).toString(16).padStart(2, "0")).join("")}`;
+  return { base, light: tint("#fff1d7", .16), shade: tint("#263c37", .14) };
+});
+
+export const BUILDING_ATLAS_COLUMNS = 4;
+export const BLUE_ROOF_COLUMN = 1;
+export const CITY_SIZE = 56;
+export const CITY_BASELINE = .81;
 // The atlas columns share the same façades. These paths follow the plaster below the eaves in each 100 × 100 cell.
-const BUILDING_WALLS = {
+export const BUILDING_WALLS = {
   settlement: [
     "M20 56 35 41 50 58 50 84 47 84 46 76 44 74 41 74 39 79 25 78 25 69 20 67Z",
     "M54 64 83 49 83 60 81 63 77 63 73 67 71 71 67 71 64 75 56 81 54 83Z",
@@ -39,13 +47,13 @@ const BUILDING_WALLS = {
   ],
 };
 // The roof ridges share normalized coordinates across all four atlas columns.
-const ROOF_SNOW = {
+export const ROOF_SNOW = {
   settlement: "M41 34Q52 30 64 24Q68 22 71 26L77 33Q73 34 70 31Q66 35 61 32Q53 37 49 35Q45 38 41 34Z M69 43Q75 40 80 39L84 44Q81 47 76 46Q72 49 69 43Z",
   city: "M44 23Q53 19 62 13Q65 12 68 16L71 21Q67 23 64 20Q60 25 56 22Q49 27 44 23Z M24 39Q30 36 33 37L37 43Q32 46 27 43Q23 47 20 44Z M76 36Q81 34 86 31L91 36Q87 39 84 38Q80 43 76 40Z",
 };
 // Lift the plaster's midtones so façades read at island scale while retaining the dark recesses and painted highlights.
-const WALL_LIGHTNESS = "0 .125 .274 .46 .628 .761 .866 .943 1";
-const ROOF_TINTS = PLAYER_COLORS.slice(BUILDING_ATLAS_COLUMNS).map((color) => [1, 3, 5].map((offset) => {
+export const WALL_LIGHTNESS = "0 .125 .274 .46 .628 .761 .866 .943 1";
+export const ROOF_TINTS = PLAYER_COLORS.slice(BUILDING_ATLAS_COLUMNS).map((color) => [1, 3, 5].map((offset) => {
   // The green and blue channels carry the lighting of the original blue tiles.
   const strength = parseInt(color.slice(offset, offset + 2), 16) / (255 * .68);
   return `0 ${(.56 * strength).toFixed(4)} ${(.44 * strength).toFixed(4)} 0 0`;
