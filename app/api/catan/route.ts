@@ -1,6 +1,6 @@
 import { ensureSchema, getD1 } from "../../../db";
 import { applyCatanAction, createCatanGame, DEFAULT_TARGET_POINTS, isCatanPlayerColor, randomIndex, validateTargetPoints, type CatanAction } from "../../../lib/catan";
-import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyIslandSize, catanLobbyIslandTier, catanLobbyMapTheme, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyOverview, catanLobbySpectatorView, catanLobbyView as view, catanTokenDigest as digest, readCatanLobby, type CatanLobby as Lobby, type CatanLobbyMember } from "../../../lib/catan-lobby-server";
+import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyIslandSize, catanLobbyIslandTier, catanLobbyMapTheme, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyOverview, catanLobbySpectatorView, catanLobbyView as view, catanTokenDigest as digest, readActiveCatanLobby, type CatanLobby as Lobby, type CatanLobbyMember } from "../../../lib/catan-lobby-server";
 import { publishCatanLobby } from "../../../lib/catan-live-server";
 import { DEFAULT_CATAN_MAP_THEME, isCatanMapTheme } from "../../../lib/catan-map-theme";
 import { CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS, catanLobbyPlayerLimits, isCatanPlayerMode } from "../../../lib/catan-player-count";
@@ -10,7 +10,7 @@ const reply = (data: unknown, status = 200) => Response.json(data, { status, hea
 const fail = (error: string, status = 400) => reply({ error }, status);
 const clean = (value: unknown, max: number) => typeof value === "string" ? value.normalize("NFKC").trim().replace(/\s+/g, " ").slice(0, max) : "";
 const normalize = (value: string) => value.toLocaleLowerCase("de");
-const readLobby = (id: string) => readCatanLobby(id, getD1());
+const readLobby = (id: string) => readActiveCatanLobby(id, getD1(), publishCatanLobby);
 function token() { return Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join(""); }
 const DISCOVERY_WINDOW = 15 * 60 * 1000;
 function networkPrefix(request: Request) {

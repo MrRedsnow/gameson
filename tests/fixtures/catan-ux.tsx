@@ -4,8 +4,9 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CatanDiceOverlay } from "../../components/catan/dice";
 import { CatanGameUI } from "../../components/catan/game-ui";
+import { useLocalCheatTimer } from "../../components/catan/use-local-cheat-timer";
 import { ambientRandom } from "../../lib/catan-ambient";
-import { RESOURCES, applyCatanAction, catanView, createCatanGame, legalRoads, legalSettlements, type CatanAction } from "../../lib/catan";
+import { RESOURCES, applyCatanAction, catchCatanCheat, catanView, createCatanGame, legalRoads, legalSettlements, type CatanAction } from "../../lib/catan";
 import { CATAN_MAP_THEME_LABELS, DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "../../lib/catan-map-theme";
 
 const seats = ["Anna", "Benjamin Alexander", "Clara", "Dominik Maximilian"].map((name, i) => ({ id: `qa-${i}`, name }));
@@ -106,6 +107,7 @@ function Preview() {
     const theme = query.get("defaultMapTheme");
     return isCatanMapTheme(theme) ? theme : undefined;
   });
+  useLocalCheatTimer(state.game, (game) => setState({ ...state, game }));
   const view = catanView(state.game, state.viewer);
   // Deliberately mix single and double digits without changing game-engine state.
   if (scenario === "overview-stats") view.players.forEach((player, index) => {
@@ -115,7 +117,12 @@ function Preview() {
   });
   async function send(action: CatanAction) {
     if (rejectAction) { setError("Prüfung: Die Aktion wurde abgelehnt. Deine Auswahl bleibt erhalten."); return false; }
-    try { setState({ ...state, game: applyCatanAction(state.game, state.viewer, action, () => 2) }); setError(""); return true; }
+    try {
+      const game = local && action.type === "catch_cheat"
+        ? catchCatanCheat(state.game, action.attemptId, null)
+        : applyCatanAction(state.game, state.viewer, action, () => 2);
+      setState({ ...state, game }); setError(""); return true;
+    }
     catch (e) { setError((e as Error).message); return false; }
   }
   return <><style>{`html { font-size:${largeText ? 32 : 16}px; } .qa-controls { max-height:calc(100dvh - 8px); overflow-y:auto; }`}</style><details className="qa-controls"><summary>QA</summary>

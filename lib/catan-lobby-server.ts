@@ -1,4 +1,4 @@
-import { catanView, type CatanGame } from "./catan";
+import { catanView, settleCatanCheat, type CatanGame } from "./catan";
 import type { CatanLobbyOverview, CatanLobbyPlayer, CatanLobbyState, CatanSpectatorState } from "./catan-live";
 import { DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "./catan-map-theme";
 import { CATAN_DEFAULT_PLAYER_TIER, catanLobbyPlayerLimits, isCatanPlayerMode, type CatanPlayerMode, type CatanPlayerTier } from "./catan-player-count";
@@ -91,4 +91,18 @@ export type CatanLobbyDatabase = { prepare(sql: string): { bind(...values: unkno
 
 export function readCatanLobby(id: string, db: CatanLobbyDatabase) {
   return db.prepare("SELECT * FROM catan_lobbies WHERE id = ?").bind(id).first<CatanLobby>();
+}
+
+/** The live alarm, reconnects and HTTP fallback all compete for the same revision. */
+export async function readActiveCatanLobby(id: string, db: CatanLobbyDatabase, onSettled?: (lobby: CatanLobby) => Promise<void>) {
+  const lobby = await readCatanLobby(id, db);
+  if (!lobby?.game) return lobby;
+  const game = catanLobbyGame(lobby)!;
+  const next = settleCatanCheat(game);
+  if (next === game) return lobby;
+  const saved = await db.prepare("UPDATE catan_lobbies SET game = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ? RETURNING *")
+    .bind(JSON.stringify(next), Date.now(), id, lobby.revision).first<CatanLobby>();
+  if (!saved) return readCatanLobby(id, db);
+  await onSettled?.(saved);
+  return saved;
 }

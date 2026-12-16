@@ -10,7 +10,8 @@ import { CatanGameUI, CatanRules, TargetPoints } from "@/components/catan/game-u
 import { CatanDiceOverlay } from "@/components/catan/dice";
 import { LobbyPlayerColors } from "@/components/catan/lobby-player-colors";
 import { useBuildHandoff } from "@/components/catan/use-build-handoff";
-import { DEFAULT_TARGET_POINTS, PLAYER_COLORS, applyCatanAction, catanView, createCatanGame, localActorId, type CatanAction, type CatanGame } from "@/lib/catan";
+import { useLocalCheatTimer } from "@/components/catan/use-local-cheat-timer";
+import { CHEAT_WINDOW_MS, DEFAULT_TARGET_POINTS, PLAYER_COLORS, applyCatanAction, catchCatanCheat, catanView, createCatanGame, localActorId, type CatanAction, type CatanGame } from "@/lib/catan";
 import { buildHandoffViewer } from "@/lib/catan-build-handoff";
 import { restoreLocalSeen } from "@/lib/catan-notifications";
 import { CATAN_MENU_PATH } from "@/lib/catan-ux";
@@ -152,6 +153,11 @@ function CatanEntry() {
   const releaseBuildHandoff = useCallback(() => { locked.current = false; setBusy(false); setUnlocked(null); }, []);
   const buildHandoff = useBuildHandoff(releaseBuildHandoff);
   const store = (key: string, value: string | null) => { try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch { setNotice("Der Browser kann den Spielstand nicht speichern. Halte diese Seite geöffnet, bis die Partie beendet ist."); } };
+  const saveLocalGame = (next: CatanGame) => {
+    store(LOCAL_KEY, JSON.stringify({ ...next, localSeen }));
+    setLocalGame(next);
+  };
+  useLocalCheatTimer(localGame, saveLocalGame);
   const acceptState = useCallback((next: LobbyState, baseline = false) => {
     setConnected(true);
     if (stateRef.current?.lobby.id === next.lobby.id && stateRef.current.lobby.revision >= next.lobby.revision) return;
@@ -212,6 +218,13 @@ function CatanEntry() {
       if (pendingLeave.current?.session === session && pendingLeave.current.completed) pendingLeave.current = null;
     };
   }, [session, acceptState, completeOnlineLeave]);
+  // Recover a missed live update without relying on the phone and server clocks agreeing.
+  const pendingAttempt = state?.game?.pendingCheat?.id;
+  useEffect(() => {
+    if (pendingAttempt === undefined) return;
+    const timer = window.setTimeout(() => void liveRef.current?.connection.refresh(), CHEAT_WINDOW_MS + 500);
+    return () => window.clearTimeout(timer);
+  }, [pendingAttempt]);
   // Waiting lobbies on the same network are offered under "Lobby beitreten" while this device is not playing.
   useEffect(() => {
     if (!ready || overviewCode !== null || session || localGame || (mode !== "home" && mode !== "join")) return;
@@ -241,10 +254,10 @@ function CatanEntry() {
     if (locked.current || !session || !stateRef.current) return false;
     locked.current = true; setBusy(true); setNotice("");
     const leaving = action === "leave" ? { session, completed: false } : null;
+    const move = extra.move as CatanAction | undefined;
     if (leaving) pendingLeave.current = leaving;
     try {
       const submit = (revision: number) => request<ResponseData>("/api/catan", { method: "POST", headers: { Authorization: `Bearer ${session.token}` }, body: JSON.stringify({ action, lobbyId: session.lobbyId, revision, ...extra }) });
-      const move = extra.move as CatanAction | undefined;
       const data = action === "move" && move?.type === "map_vote"
         ? await submitCatanMapVote(move, stateRef.current.game!.id, { readState: () => stateRef.current, submit, refresh: () => refresh(session), isConflict: (error) => error instanceof ApiError && error.status === 409 })
         : await submit(stateRef.current.lobby.revision);
@@ -255,8 +268,15 @@ function CatanEntry() {
       return true;
     } catch (error) {
       if (leaving?.completed) return true;
-      setNotice(error instanceof ApiError || error instanceof CatanMapVoteError ? error.message : "Die Bestätigung fehlt. Der Spielstand wird neu geladen; prüfe deinen Zug, bevor du ihn erneut sendest.");
+      const message = error instanceof ApiError || error instanceof CatanMapVoteError ? error.message : "Die Bestätigung fehlt. Der Spielstand wird neu geladen; prüfe deinen Zug, bevor du ihn erneut sendest.";
+      if (move?.type !== "catch_cheat") setNotice(message);
       try { await refresh(session); } catch { if (!leaving?.completed) setConnected(false); }
+      if (move?.type === "catch_cheat") {
+        // Two players can tap the same hint. The first report already notified both of them.
+        const game = stateRef.current?.game;
+        if (game?.notifications?.some((entry) => entry.kind === "cheat_caught" && entry.actionId === move.attemptId)) return true;
+        setNotice(game && game.pendingCheat?.id !== move.attemptId ? "Der Mogelversuch ist bereits vorbei." : message);
+      }
       return leaving?.completed ?? false;
     } finally { if (pendingLeave.current === leaving && !leaving?.completed) pendingLeave.current = null; locked.current = false; setBusy(false); }
   }
@@ -274,8 +294,10 @@ function CatanEntry() {
     let holding = false;
     try {
       const previousActor = localActorId(localGame);
-      const next = applyCatanAction(localGame, previousActor, action);
-      store(LOCAL_KEY, JSON.stringify({ ...next, localSeen })); setLocalGame(next);
+      const next = action.type === "catch_cheat"
+        ? catchCatanCheat(localGame, action.attemptId, null)
+        : applyCatanAction(localGame, previousActor, action);
+      saveLocalGame(next);
       if (localActorId(next) !== previousActor) {
         holding = action.type === "build" && buildHandoff.start({ gameId: next.id, sequence: next.sequence, viewerId: previousActor });
         if (holding) setBusy(true);

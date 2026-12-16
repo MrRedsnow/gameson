@@ -64,8 +64,8 @@ async function connect(session, token = session.token) {
   const client = {
     socket, messages,
     send(message) { socket.send(JSON.stringify(message)); },
-    next(predicate = () => true) { return new Promise((resolve, reject) => {
-      const waiter = { predicate, resolve, timer: setTimeout(() => { pending.splice(pending.indexOf(waiter), 1); reject(new Error("Live message timed out")); }, 5000) };
+    next(predicate = () => true, timeout = 5000) { return new Promise((resolve, reject) => {
+      const waiter = { predicate, resolve, timer: setTimeout(() => { pending.splice(pending.indexOf(waiter), 1); reject(new Error("Live message timed out")); }, timeout) };
       pending.push(waiter); drain();
     }); },
   };
@@ -74,7 +74,7 @@ async function connect(session, token = session.token) {
   return client;
 }
 
-test("four authenticated clients receive confirmed builds immediately with private viewer projections", async () => {
+test("four clients receive builds, public cheat reports and automatic settlement with private receipts", async () => {
   const a = await create("Vier Live-Geräte"); const b = await join(a.session, "Ben"); const c = await join(a.session, "Clara"); const d = await join(a.session, "David");
   const seats = [a, b, c, d];
   const live = await Promise.all(seats.map((seat) => connect(seat.session)));
@@ -112,23 +112,89 @@ test("four authenticated clients receive confirmed builds immediately with priva
   });
   assert.equal(initial[0].state.game.board.vertices[position].owner, null);
 
-  const move = { type: "cheat", resources: { wood: 2, ore: 1 } };
+  const statesAt = (revision, timeout) => Promise.all(live.map((client) =>
+    client.next((message) => message.type === "state" && message.state.lobby.revision === revision, timeout)));
+  const move = { type: "cheat", resources: { wood: 2, grain: 1 } };
   const other = seats.find((seat) => seat !== actor);
   assert.equal((await command(other.session, "move", { move })).status, 400);
-  const taken = await command(actor.session, "move", { move });
-  assert.equal(taken.status, 200);
-  const receipts = await Promise.all(live.map((client) => client.next((message) => message.type === "state" && message.state.lobby.revision === taken.body.state.lobby.revision)));
-  for (const { state: { game } } of receipts) {
+  const attempt = await command(actor.session, "move", { move });
+  assert.equal(attempt.status, 200);
+  const { id, expiresAt } = attempt.body.state.game.pendingCheat;
+  const pending = await statesAt(attempt.body.state.lobby.revision);
+  for (const { state: { game } } of [...pending, attempt.body]) {
+    const previous = updates.find(({ state }) => state.game.me.id === game.me.id).state.game;
+    assert.deepEqual(game.pendingCheat, { id, expiresAt, playerId: actorId });
+    assert.equal(game.log.at(-1).text, `${built.body.state.game.me.name} hat gemogelt.`);
     assert.equal(game.log.at(-1).status.text, "Hat gemogelt.");
     assert.equal(game.log.at(-1).status.playerId, actorId);
-    assert.equal(game.me.resources.wood, game.me.id === actorId ? 2 : 0);
-    if (game.me.id !== actorId) assert.ok(game.notifications.every((notice) => notice.id <= built.body.state.game.sequence));
+    assert.deepEqual(game.bank, previous.bank);
+    assert.deepEqual(game.players, previous.players);
+    assert.deepEqual(game.me.resources, previous.me.resources);
+    assert.deepEqual(game.notifications, previous.notifications);
   }
+
+  const report = { type: "catch_cheat", attemptId: id };
+  assert.equal((await command(actor.session, "move", { move: report })).status, 400);
+  const { id: lobbyId, revision } = attempt.body.state.lobby;
+  const challenges = await Promise.all(seats.filter((seat) => seat !== actor).slice(0, 2).map(({ session }) =>
+    post({ action: "move", lobbyId, revision, move: report }, session)));
+  assert.deepEqual(challenges.map(({ status }) => status).sort(), [200, 409]);
+  const reports = await statesAt(revision + 1);
+  reports.forEach(({ state: { game } }, index) => {
+    assert.ok(!game.pendingCheat);
+    assert.deepEqual(game.bank, built.body.state.game.bank);
+    assert.deepEqual(game.players, built.body.state.game.players);
+    assert.deepEqual(game.me.resources, updates[index].state.game.me.resources);
+    const notices = game.notifications.filter((notice) => notice.id > built.body.state.game.sequence);
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0].kind, "cheat_caught");
+    assert.equal(notices[0].actionId, id);
+    assert.equal(notices[0].playerId, null);
+    assert.ok(notices[0].message.includes(built.body.state.game.me.name));
+    assert.match(notices[0].message, /2 Holz/);
+    assert.match(notices[0].message, /1 Getreide/);
+  });
+
+  const retry = await command(actor.session, "move", { move: { type: "cheat", resources: { ore: 1 } } });
+  assert.equal(retry.status, 200);
+  const { game: second, lobby } = retry.body.state;
+  assert.notEqual(second.pendingCheat.id, id);
+  const waiting = await statesAt(lobby.revision);
+  waiting.forEach(({ state: { game } }, index) => {
+    assert.equal(game.pendingCheat.resources, undefined);
+    assert.deepEqual(game.me.resources, updates[index].state.game.me.resources);
+    assert.deepEqual(game.bank, built.body.state.game.bank);
+  });
+  // No HTTP reads or further commands may be needed to trigger the live alarm.
+  const receipts = await statesAt(lobby.revision + 1, 15000);
+  assert.ok(Date.now() >= second.pendingCheat.expiresAt);
+  receipts.forEach(({ state: { game } }, index) => {
+    assert.ok(!game.pendingCheat);
+    assert.deepEqual(game.bank, { ...second.bank, ore: second.bank.ore - 1 });
+    const mine = game.me.id === actorId;
+    const before = updates[index].state.game.me.resources;
+    assert.deepEqual(game.me.resources, mine ? { ...before, ore: before.ore + 1 } : before);
+    const gains = game.notifications.filter((notice) => notice.id > second.sequence);
+    assert.equal(gains.length, mine ? 1 : 0);
+    if (mine) {
+      assert.equal(gains[0].playerId, actorId);
+      assert.equal(gains[0].kind, "resources");
+      assert.equal(gains[0].tone, "gain");
+      assert.equal(gains[0].resources.ore, 1);
+    }
+  });
+  const refreshed = await get(actor.session);
+  assert.equal(refreshed.body.lobby.revision, lobby.revision + 1);
+  assert.equal(refreshed.body.game.me.resources.ore, 1);
 
   const road = legalRoads(built.body.state.game, actorId, built.body.state.game.setupVertex)[0];
   const street = await command(actor.session, "move", { move: { type: "build", building: "road", position: road } });
-  const streets = await Promise.all(live.map((client) => client.next((message) => message.type === "state" && message.state.lobby.revision === street.body.state.lobby.revision)));
+  const streets = await statesAt(street.body.state.lobby.revision);
   streets.forEach(({ state }) => assert.equal(state.game.board.edges[road].owner, actorId));
+  for (const client of live) {
+    const settlements = client.messages.filter(({ value }) => value.type === "state" && value.state.lobby.revision === lobby.revision + 1);
+    assert.equal(settlements.length, 1);
+  }
   live[0].send({ type: "ping" }); assert.equal((await live[0].next((message) => message.type === "pong")).type, "pong");
 
   const reconnect = await connect(actor.session);

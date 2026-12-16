@@ -253,12 +253,36 @@ async function assertCheatMenu() {
   await page.screenshot({ path: `${output}cheat-menu.png` });
   await confirm.tap();
   await expect(panel).toHaveCount(0);
-  await expect(hand.locator("b")).toHaveText(["7", "5", "5", "5", "6", "28"]);
+  const unchanged = ["5", "5", "5", "5", "5", "25"];
+  const report = page.getByRole("button", { name: "Hat gemogelt", exact: true });
+  await expect(hand.locator("b")).toHaveText(unchanged);
   await expect(hint).toHaveText("Hat gemogelt");
+  await expect(report).toHaveCount(0);
   await qa(page, () => page.getByLabel("Perspektive").selectOption("qa-1"));
-  await expect(hint).toHaveText("Hat gemogelt");
+  await visibleInViewport(report, 390, 844);
   await expect(hand.locator("button:disabled")).toHaveCount(6);
   await expect(page.locator(".catan-event-notice")).toBeHidden();
+  await page.screenshot({ path: `${output}cheat-status.png` });
+  await report.tap();
+  await expect(report).toHaveCount(0);
+  const notice = page.locator(".catan-cheat-notice [role=alert]");
+  await expect(notice).toContainText("Benjamin Alexander hat Anna beim Mogeln erwischt!");
+  await expect(notice).toContainText("Anna wollte 2 Holz und 1 Erz nehmen und geht leer aus.");
+  await page.screenshot({ path: `${output}cheat-caught.png` });
+  await page.getByRole("button", { name: "Meldung schließen", exact: true }).tap();
+  await expect(notice).toHaveCount(0);
+  await qa(page, () => page.getByLabel("Perspektive").selectOption("qa-0"));
+  await expect(hand.locator("b")).toHaveText(unchanged);
+  await expect(notice).toHaveCount(0);
+
+  await tap(sequence);
+  await panel.getByRole("button", { name: /mehr Erz/ }).tap();
+  await confirm.tap();
+  await expect(hint).toHaveText("Hat gemogelt");
+  await expect(hand.locator("b")).toHaveText(unchanged);
+  await expect(hand.locator("b")).toHaveText(["5", "5", "5", "5", "6", "26"], { timeout: 13000 });
+  await expect(hint).toHaveText(original);
+  await expect(hand.locator("button:enabled")).toHaveCount(6);
   await page.close();
 }
 async function assertTradeEditor() {

@@ -806,6 +806,8 @@
 .catan-status-copy :is(.catan-status-player-name,.catan-status-hint,.catan-status-offline>span) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .catan-status-copy :is(.catan-status-hint,.catan-status-offline) { display:block; font-size:.75rem; line-height:1.25; }
 .catan-status-hint { color:#c1d5dc; }
+.catan-status-copy .catan-catch-cheat { justify-self:start; max-width:100%; padding:6px; margin:-6px; border:0; background:transparent; text-align:start; touch-action:manipulation; }
+.catan-catch-cheat:is(:active,:focus-visible) { color:#ffe2a0; }
 .catan-status-copy .catan-status-offline { display:flex; align-items:center; gap:5px; color:#ffd29a; }
 .catan-status-offline svg { flex:0 0 14px; width:14px; height:14px; }
 .catan-status-player-stats { display:flex; flex:none; align-items:center; gap:7px; color:#d5e4e8; font-size:.75rem; font-variant-numeric:tabular-nums; line-height:1; white-space:nowrap; }

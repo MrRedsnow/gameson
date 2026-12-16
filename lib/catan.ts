@@ -4,6 +4,7 @@
  */
 export const RESOURCES = ["wood", "brick", "wool", "grain", "ore"] as const;
 export const RESOURCE_CARDS_PER_TYPE = 19;
+export const CHEAT_WINDOW_MS = 10_000;
 export type Resource = typeof RESOURCES[number];
 export type Resources = Record<Resource, number>;
 export const RESOURCE_INFO: Record<Resource, { label: string; terrain: string; color: string; symbol: string }> = {
@@ -51,7 +52,7 @@ export type TradeOffer = { id: number; fromId: string; toId: string | null; give
 export type CatanResourceOrigin = { hexId: number; resource: Resource; amount: number };
 export type CatanTradeReceipt = { type: "bank" } | { type: "offer"; offerId: number };
 export type CatanNotification = {
-  id: number; actionId?: number; playerId: string | null; kind: "resources" | "card" | "award" | "robber" | "roll";
+  id: number; actionId?: number; playerId: string | null; kind: "resources" | "card" | "award" | "robber" | "roll" | "cheat_caught";
   tone: "gain" | "loss" | "info"; title: string; message: string; resources?: Resources;
   // Historical field contributions stay exact even when later actions change the board.
   resourceOrigins?: CatanResourceOrigin[];
@@ -78,6 +79,7 @@ export type CatanGame = {
   robberHex: number; dice: [number, number] | null; playedDevelopment: boolean; freeRoads: number; returnPhase: "roll" | "main";
   discards: Record<string, number>; victims: string[]; longestRoad: string | null; largestArmy: string | null;
   trade: TradeOffer | null; winner: string | null; log: CatanLogEntry[]; sequence: number;
+  pendingCheat?: { id: number; playerId: string; expiresAt: number; resources: Resources };
   // Optional for saved games created before notifications were introduced.
   notifications?: CatanNotification[];
   // Absent in older saved games and after a map has been accepted.
@@ -89,6 +91,7 @@ export type CatanAction =
   | { type: "build"; building: "road" | "settlement" | "city"; position: number }
   | { type: "roll" } | { type: "end_turn" } | { type: "buy_development" }
   | { type: "cheat"; resources: Partial<Resources> }
+  | { type: "catch_cheat"; attemptId: number }
   | { type: "discard"; resources: Partial<Resources> }
   | { type: "move_robber"; hex: number } | { type: "steal"; victimId: string }
   | { type: "bank_trade"; give: Resource; receive: Resource }
@@ -575,10 +578,50 @@ function recordNotifications(before: CatanGame, game: CatanGame, actorId: string
   game.notifications = (game.notifications ?? []).slice(-256);
 }
 
+function closeCheatAttempt(original: CatanGame, attempt: NonNullable<CatanGame["pendingCheat"]>) {
+  const game = structuredClone(original);
+  delete game.pendingCheat;
+  const entry = game.log.find((log) => log.id === attempt.id);
+  if (entry) delete entry.status;
+  return { game, player: game.players.find((p) => p.id === attempt.playerId)! };
+}
+
+/** No cards move until the challenge window closes. Repeated alarms are harmless. */
+export function settleCatanCheat(original: CatanGame, now = Date.now()): CatanGame {
+  const attempt = original.pendingCheat;
+  if (!attempt || now < attempt.expiresAt) return original;
+  const { game, player } = closeCheatAttempt(original, attempt);
+  transfer(game.bank, player.resources, attempt.resources);
+  recordNotifications(original, game, player.id, { type: "cheat", resources: attempt.resources });
+  return game;
+}
+
+/** Only shared-device play can report an anonymous tap. Online the session identifies the reporter. */
+export function catchCatanCheat(original: CatanGame, attemptId: number, reporterId: string | null, now = Date.now()): CatanGame {
+  const attempt = original.pendingCheat;
+  assert(attempt && attempt.id === attemptId && now < attempt.expiresAt, "Der Mogelversuch ist bereits vorbei.");
+  const reporter = original.players.find((player) => player.id === reporterId);
+  assert(reporterId === null || (reporter && reporter.id !== attempt.playerId), "Nur Mitspielende können dich beim Mogeln erwischen.");
+  const { game, player } = closeCheatAttempt(original, attempt);
+  const amounts = RESOURCES.filter((r) => attempt.resources[r]).map((r) => `${attempt.resources[r]} ${RESOURCE_INFO[r].label}`);
+  const selection = new Intl.ListFormat("de").format(amounts);
+  const title = reporter ? `${reporter.name} hat ${player.name} beim Mogeln erwischt!` : "Beim Mogeln erwischt!";
+  const message = `${player.name} wollte ${selection} nehmen und geht leer aus.`;
+  addLog(game, `${title} ${message}`);
+  (game.notifications ??= []).push({ id: ++game.sequence, actionId: attempt.id, playerId: null, kind: "cheat_caught", tone: "info", title, message });
+  game.notifications = game.notifications.slice(-256);
+  return game;
+}
+
 /** Throws before returning an updated snapshot. The caller's state is never mutated. */
-export function applyCatanAction(original: CatanGame, actorId: string, action: CatanAction, random: Random = randomIndex): CatanGame {
+export function applyCatanAction(original: CatanGame, actorId: string, action: CatanAction, random: Random = randomIndex, now = Date.now()): CatanGame {
   assert(action && typeof action === "object" && typeof action.type === "string", "Ungültiger Spielzug.");
   assert(original.phase !== "finished", "Diese Partie ist bereits beendet.");
+  if (action.type === "catch_cheat") {
+    assert(typeof actorId === "string", "Du bist nicht Teil dieser Partie.");
+    return catchCatanCheat(original, action.attemptId, actorId, now);
+  }
+  assert(!original.pendingCheat, "Warte, bis die zehn Sekunden vorbei sind.");
   const game = structuredClone(original); const player = game.players.find((p) => p.id === actorId);
   assert(player, "Du bist nicht Teil dieser Partie.");
   if (action.type === "map_vote" || action.type === "resolve_map_tie") {
@@ -669,8 +712,8 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
       const bag = readResources(action.resources, game.playerTier);
       assert(resourceCount(bag) > 0, "Wähle mindestens einen Rohstoff.");
       assert(canAfford(cheatResourceLimits(game), bag), "In der Bank sind nicht genügend Rohstoffe verfügbar.");
-      transfer(game.bank, player.resources, bag);
       logAction(`${player.name} hat gemogelt.`, "Hat gemogelt.");
+      game.pendingCheat = { id: game.sequence, playerId: actorId, expiresAt: now + CHEAT_WINDOW_MS, resources: bag };
       break;
     }
     case "discard": {
@@ -798,12 +841,16 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
 }
 
 export type PublicCatanPlayer = { id: string; name: string; color: number; resourceCount: number; developmentCount: number; knights: number; points: number; roadLength: number; pieces: ReturnType<typeof pieceCounts> };
-export type CatanView = Omit<CatanGame, "players" | "deck"> & { players: PublicCatanPlayer[]; deckCount: number; me: CatanPlayer | null };
+export type CatanView = Omit<CatanGame, "players" | "deck" | "pendingCheat"> & {
+  players: PublicCatanPlayer[]; deckCount: number; me: CatanPlayer | null;
+  pendingCheat?: Omit<NonNullable<CatanGame["pendingCheat"]>, "resources">;
+};
 /** Explicit projection: opponents' hands, hidden VP and deck order never leave the server. */
 export function catanView(game: CatanGame, viewerId: string | null): CatanView {
-  const { players, deck, notifications, ...publicGame } = game;
+  const { players, deck, notifications, pendingCheat, ...publicGame } = game;
   return {
     ...structuredClone(publicGame), deckCount: deck.length,
+    ...(pendingCheat && { pendingCheat: { id: pendingCheat.id, playerId: pendingCheat.playerId, expiresAt: pendingCheat.expiresAt } }),
     notifications: structuredClone((notifications ?? []).filter((notice) => notice.playerId === null || notice.playerId === viewerId)),
     players: players.map((p) => ({ id: p.id, name: p.name, color: p.color, resourceCount: resourceCount(p.resources), developmentCount: p.development.length, knights: p.knights,
       points: victoryPoints(game, p, game.phase === "finished"), roadLength: longestRoadLength(game.board, p.id), pieces: pieceCounts(game, p.id) })),

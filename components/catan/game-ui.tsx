@@ -13,6 +13,7 @@ import { useWaterPreference } from "./use-water-preference";
 import { useIslandView } from "./island-view";
 import { useMapThemePreference } from "./use-map-theme-preference";
 import { CatanEventNotice } from "./event-notice";
+import { CheatNotice } from "./cheat-notice";
 import { CatanScoreboard, CatanStatusPlayerStats } from "./scoreboard";
 import { CardsPanel } from "./cards-panel";
 import { OverviewPanel, type OverviewPage } from "./overview-panel";
@@ -21,7 +22,7 @@ import { MapVoteActions } from "./map-vote";
 import { TradePanel } from "./trade-panel";
 import { useIslandFullscreen } from "./use-island-fullscreen";
 import { useFullscreenMenu, type FullscreenMenu } from "./use-fullscreen-menu";
-import { COSTS, MAX_TARGET_POINTS, MIN_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, canAfford, cheatResourceLimits, emptyResources, isTradeRecipient, legalCities, legalRoads, legalSettlements, mapVoteProgress, resourceCount, victoryPoints, type CatanView, type Resources } from "@/lib/catan";
+import { CHEAT_WINDOW_MS, COSTS, MAX_TARGET_POINTS, MIN_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, canAfford, cheatResourceLimits, emptyResources, isTradeRecipient, legalCities, legalRoads, legalSettlements, mapVoteProgress, resourceCount, victoryPoints, type CatanView, type Resources } from "@/lib/catan";
 import { DEFAULT_CATAN_MAP_THEME, type CatanMapTheme } from "@/lib/catan-map-theme";
 import { catanTurnStatus } from "@/lib/catan-status";
 import { buildPhaseUnavailable, buildUnavailable, missingResources, type BuildKind } from "@/lib/catan-ux";
@@ -80,7 +81,7 @@ function CheatPanel({ game, busy, send, onClose }: { game: CatanView; busy: bool
     if (await send({ type: "cheat", resources })) onClose();
   };
   return <Screen title="Cheatmenü" headingIcon={<VenetianMask />} onClose={onClose}
-    subtitle="Alle sehen danach „Hat gemogelt“."
+    subtitle={`Die anderen haben ${CHEAT_WINDOW_MS / 1000} Sekunden, um dich zu erwischen.`}
     actions={<Button className="catan-primary" disabled={busy || !resourceCount(resources) || !canAfford(available, resources)} onClick={confirm}>Rohstoffe nehmen</Button>}>
     <ResourceAmounts label="Aus der Bank" value={resources} maximum={available} onChange={setResources} disabled={busy} />
   </Screen>;
@@ -146,7 +147,8 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const focusPlacement = useRef(false);
   const pending = useRef(false);
   const [inFlight, setInFlight] = useState(false);
-  const busy = externalBusy || inFlight;
+  const attempt = game.pendingCheat;
+  const busy = externalBusy || inFlight || Boolean(attempt);
   const [build, setBuild] = useState<{ mode: BoardMode; context: string } | null>(null);
   const [buildChoice, setBuildChoice] = useState<{ context: string; kind: BuildKind } | null>(null);
   const [selection, setSelection] = useState<{ mode: BoardMode; id: number; context: string } | null>(null);
@@ -223,7 +225,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const winterEnabled = (mapTheme.override ?? defaultMapTheme) === "winter";
   const viewControls = useIslandView(game.id);
   const send: Send = async (action) => {
-    if (!me || !sendAction || externalBusy || pending.current) return false;
+    if (!me || !sendAction || externalBusy || pending.current || (attempt && action.type !== "catch_cheat")) return false;
     pending.current = true; setInFlight(true);
     try {
       const accepted = await sendAction(action);
@@ -356,9 +358,12 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
               <CatanStatusPlayerStats game={game} player={statusPlayer} points={statusPlayer.id === me?.id ? points : statusPlayer.points} />
             </span>}
             {!voting && !finished && <span className="sr-only">{own ? "Du bist am Zug." : "Ist am Zug."}</span>}
-            <span className={`catan-status-hint${offline ? " catan-status-offline" : ""}`} title={statusHint}>
+            {attempt && me && sendAction && (local || me.id !== attempt.playerId) && !offline ? <button
+              type="button" className="catan-status-hint catan-catch-cheat" title="Mogelversuch aufdecken"
+              disabled={externalBusy || inFlight} onClick={() => void send({ type: "catch_cheat", attemptId: attempt.id })}
+            >{statusHint}</button> : <span className={`catan-status-hint${offline ? " catan-status-offline" : ""}`} title={statusHint}>
               {offline ? <><WifiOff aria-hidden="true" /><span>{statusHint}</span></> : statusHint}
-            </span>
+            </span>}
           </span>
         </div>
         {!voting && <div className="catan-status-metrics">
@@ -385,6 +390,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     <div ref={setSeaTarget} className="catan-world-sea" data-catan-frozen={winterEnabled || undefined} aria-hidden="true" />
     {me && (!voting || expanded) && <CatanResourceHand game={game} animationBaseline={animationBaseline} interactive={handInteractive} />}
     {!voting && <CatanEventNotice game={game} animationBaseline={animationBaseline} />}
+    {!voting && <CheatNotice key={game.id} game={game} />}
 
     <div ref={menuBoardRef} className="catan-menu-stage">
     <div data-state="active" className="catan-tab-panel catan-tab-insel">

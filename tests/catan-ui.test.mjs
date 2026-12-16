@@ -96,8 +96,11 @@ function foundedGame() {
 const ui = (game, viewerId, extra = {}) => {
   const html = render(CatanGameUI, { game: catanView(game, viewerId), send, busy: false, local: false, ...extra });
   const status = statusRow(html);
-  const otherControls = status.replace(/<button\b[^>]*class="[^"]*\bcatan-status-points\b[^"]*"[^>]*>[\s\S]*?<\/button>/g, "");
-  assert.doesNotMatch(otherControls, /<button\b|role="button"/, "Nur der Punktestand darf in der Statusanzeige interaktiv sein.");
+  let otherControls = status.replace(/<button\b[^>]*class="[^"]*\bcatan-status-points\b[^"]*"[^>]*>[\s\S]*?<\/button>/g, "");
+  if (game.pendingCheat && viewerId && (extra.local || game.pendingCheat.playerId !== viewerId) && !extra.offline) {
+    otherControls = otherControls.replace(/<button\b[^>]*class="catan-status-hint catan-catch-cheat"[^>]*>Hat gemogelt<\/button>/, "");
+  }
+  assert.doesNotMatch(otherControls, /<button\b|role="button"/, "Nur Punktestand und offener Mogelversuch sind in der Statusanzeige interaktiv.");
   return html;
 };
 function statusRow(html) {
@@ -244,19 +247,32 @@ test("die aktive Gegenspielerin zeigt öffentliche Punkte, Rohstoffkarten und ge
   assert.match(ownStatus, /data-catan-status-player-hand[^>]*aria-label="9 Rohstoffkarten"/);
 });
 
+test("nur Mitspielende oder die Gruppe am gemeinsamen Gerät können den Mogelversuch antippen", () => {
+  const game = foundedGame();
+  const [actor, reporter] = game.players;
+  const pending = applyCatanAction(game, actor.id, { type: "cheat", resources: { wood: 1 } });
+  const hint = (id, extra) => statusRow(ui(pending, id, extra));
+  assert.match(hint(actor.id), /<span class="catan-status-hint"[^>]*>Hat gemogelt<\/span>/);
+  assert.match(hint(reporter.id), /catan-catch-cheat"[^>]*>Hat gemogelt<\/button>/);
+  assert.match(hint(actor.id, { local: true }), /catan-catch-cheat/);
+  assert.doesNotMatch(hint(null), /catan-catch-cheat/);
+  assert.doesNotMatch(hint(reporter.id, { offline: true }), /catan-catch-cheat/);
+  const caught = applyCatanAction(pending, reporter.id, { type: "catch_cheat", attemptId: pending.pendingCheat.id });
+  assert.match(statusRow(ui(caught, actor.id)), /Wurde beim Mogeln erwischt/);
+  assert.doesNotMatch(statusRow(ui(caught, reporter.id)), /catan-catch-cheat/);
+});
+
 test("die Aktionszeile zeigt die bestätigten Schritte des aktuellen Zugs", () => {
   let game = foundedGame();
   const [actor, victim, observer] = game.players;
   const actionText = (state) => statusRow(ui(state, observer.id)).match(/class="catan-status-hint"[^>]*>([^<]+)<\/span>/)?.[1];
   const act = (action, playerId = actor.id, random = sequence([0])) => { game = applyCatanAction(game, playerId, action, random); };
-  actor.resources = { ...emptyResources(), wood: 6 };
+  actor.resources = { ...emptyResources(), wood: 7 };
   victim.resources = { ...emptyResources(), brick: 1, ore: 1 };
   observer.resources = emptyResources();
   game.board.harbors = [];
 
   assert.equal(actionText(game), "Muss würfeln");
-  act({ type: "cheat", resources: { wood: 1 } });
-  assert.equal(actionText(game), "Hat gemogelt");
   act({ type: "roll" }, actor.id, sequence([2, 3]));
   assert.equal(actionText(game), "Hat eine 7 gewürfelt");
   const hex = game.board.hexes.find((tile) => tile.id !== game.robberHex && tile.vertices.some((id) => game.board.vertices[id].owner === victim.id));

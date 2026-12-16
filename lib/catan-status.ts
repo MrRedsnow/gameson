@@ -13,6 +13,9 @@ export function catanTurnStatus(game: CatanView, { choosingBuild = false } = {})
       ? "Stimme abgegeben · Warte auf weitere Stimmen" : "Stimme über die Insel ab.";
   }
   if (game.phase === "finished") return "Hat die Partie gewonnen!";
+  if (game.pendingCheat) return "Hat gemogelt.";
+  const last = game.notifications?.at(-1);
+  if (last?.kind === "cheat_caught" && last.id === game.sequence) return "Wurde beim Mogeln erwischt.";
   if (choosingBuild && game.phase === "main") return "Bauplatz wählen.";
 
   const discardCount = viewer && game.phase === "discard" ? game.discards[viewer] ?? 0 : 0;

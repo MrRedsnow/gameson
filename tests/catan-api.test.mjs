@@ -122,6 +122,33 @@ test("Catan-Lobby: Standard 12, einstellbar, Beitritt per Name/Code, maximal vie
   assert.equal((await command(a.session, "reset")).status, 400);
 });
 
+test("concurrent HTTP refreshes settle an expired attempt once if the live alarm was missed", async () => {
+  const host = await create("Mogeln ohne Live-Verbindung");
+  const { lobbyId } = host.session;
+  const participants = [host, confirmed(await join(lobbyId, "Ben")), confirmed(await join(lobbyId, "Clara"))];
+  const started = confirmed(await command(host.session, "start")).state;
+  await voteTogether(participants, started, () => true);
+  const { game } = confirmed(await get(host.session));
+  const actor = participants.find((person) => person.state.me.id === game.players[game.currentPlayer].id);
+  const move = { type: "cheat", resources: { wood: 1 } };
+  const attempt = confirmed(await command(actor.session, "move", { move })).state;
+  assert.equal(attempt.game.pendingCheat.resources, undefined);
+  assert.deepEqual(attempt.game.bank, game.bank);
+  db.prepare("UPDATE catan_lobbies SET game = json_set(game, '$.pendingCheat.expiresAt', ?) WHERE id = ?").run(Date.now() - 1, lobbyId);
+
+  const before = publications.length;
+  const results = await Promise.all(participants.map(({ session }) => get(session)));
+  for (const response of results) {
+    const state = confirmed(response);
+    assert.equal(state.lobby.revision, attempt.lobby.revision + 1);
+    assert.equal(state.game.pendingCheat, undefined);
+    assert.equal(state.game.bank.wood, game.bank.wood - 1);
+    assert.equal(state.game.me.resources.wood, state.me.id === actor.state.me.id ? 1 : 0);
+  }
+  assert.equal(publications.length, before + 1);
+  assert.equal(confirmed(await get(actor.session)).game.me.resources.wood, 1);
+});
+
 test("a new lobby uses winter and the host can set a shared map theme", async () => {
   const host = await create("Gemeinsames Kartendesign");
   assert.equal(host.state.lobby.mapTheme, "winter");

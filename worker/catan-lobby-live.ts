@@ -1,4 +1,4 @@
-import { authenticateCatanToken, catanLobbyMembers, catanLobbyView, readCatanLobby, type CatanLobby, type CatanLobbyDatabase } from "../lib/catan-lobby-server";
+import { authenticateCatanToken, catanLobbyGame, catanLobbyMembers, catanLobbyView, readActiveCatanLobby, type CatanLobby, type CatanLobbyDatabase } from "../lib/catan-lobby-server";
 import type { CatanLiveServerMessage } from "../lib/catan-live";
 import type { CatanLobbyPublication } from "../lib/catan-live-server";
 
@@ -8,10 +8,14 @@ type LiveContext = {
   acceptWebSocket(socket: WebSocket): void;
   getWebSockets(): LiveSocket[];
   setWebSocketAutoResponse(pair: unknown): void;
-  storage: { getAlarm(): Promise<number | null>; setAlarm(time: number): Promise<void> };
+  storage: {
+    getAlarm(): Promise<number | null>; setAlarm(time: number): Promise<void>;
+    get<T>(key: string): Promise<T | undefined>; put(key: string, value: string): Promise<void>; delete(key: string): Promise<boolean>;
+  };
 };
 type LiveEnv = { DB: CatanLobbyDatabase };
 const AUTH_TIMEOUT_MS = 10000;
+const CHEAT_LOBBY = "pendingCheatLobby";
 
 /** Public changes are broadcast through one hibernating object per lobby. D1 owns all mutations. */
 export class CatanLobbyLive {
@@ -34,6 +38,20 @@ export class CatanLobbyLive {
     const result = this.queue.then(run, run);
     this.queue = result.then(() => undefined, () => undefined);
     return result;
+  }
+
+  private async scheduleAlarm(deadline: number) {
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null || alarm > deadline) await this.ctx.storage.setAlarm(deadline);
+  }
+
+  private async watchCheat(lobby: CatanLobby | null) {
+    if (!lobby) return;
+    const pending = catanLobbyGame(lobby)?.pendingCheat;
+    if (!pending) return;
+    // Socket attachments alone cannot identify the lobby after everyone disconnects.
+    await this.ctx.storage.put(CHEAT_LOBBY, lobby.id);
+    await this.scheduleAlarm(pending.expiresAt);
   }
 
   private send(socket: LiveSocket, message: CatanLiveServerMessage) {
@@ -69,6 +87,7 @@ export class CatanLobbyLive {
           (this.lobbyId && this.lobbyId !== publication.lobbyId)) return new Response("Invalid publication", { status: 400 });
         this.lobbyId = publication.lobbyId;
         if (publication.revision <= this.revision) return new Response(null, { status: 204 });
+        await this.watchCheat(publication.lobby);
         this.latest = publication.lobby; this.revision = publication.revision;
         this.broadcast(publication.lobby);
         return new Response(null, { status: 204 });
@@ -85,8 +104,7 @@ export class CatanLobbyLive {
       const deadline = Date.now() + AUTH_TIMEOUT_MS;
       this.ctx.acceptWebSocket(pair[1]);
       pair[1].serializeAttachment({ lobbyId: id, deadline, revision: 0 } satisfies Attachment);
-      const alarm = await this.ctx.storage.getAlarm();
-      if (alarm === null || alarm > deadline) await this.ctx.storage.setAlarm(deadline);
+      await this.scheduleAlarm(deadline);
       return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit & { webSocket: WebSocket });
     });
   }
@@ -105,14 +123,15 @@ export class CatanLobbyLive {
         return;
       }
       if (Date.now() >= attachment.deadline || parsed.type !== "authenticate" || typeof parsed.token !== "string") { this.revoke(socket, 401); return; }
-      const current = await readCatanLobby(attachment.lobbyId, this.env.DB);
+      const current = await readActiveCatanLobby(attachment.lobbyId, this.env.DB);
       if (!current) { this.revoke(socket, 404); return; }
       // A publication may already be newer than a read initiated elsewhere.
       const lobby = this.latest && this.latest.revision > current.revision ? this.latest : current;
-      const member = await authenticateCatanToken(parsed.token, lobby);
-      if (!member) { this.revoke(socket, 401); return; }
+      await this.watchCheat(lobby);
       if (lobby.revision > this.revision) { this.revision = lobby.revision; this.latest = lobby; this.broadcast(lobby); }
       else this.latest ??= lobby;
+      const member = await authenticateCatanToken(parsed.token, lobby);
+      if (!member) { this.revoke(socket, 401); return; }
       const authenticated = { ...attachment, memberId: member.id, tokenHash: member.tokenHash, revision: lobby.revision };
       socket.serializeAttachment(authenticated);
       this.send(socket, { type: "hello", state: catanLobbyView(lobby, member) });
@@ -120,14 +139,26 @@ export class CatanLobbyLive {
   }
 
   async alarm() {
-    let next: number | null = null;
-    for (const socket of this.ctx.getWebSockets()) {
-      const attachment = socket.deserializeAttachment();
-      if (!attachment || attachment.memberId) continue;
-      if (attachment.deadline <= Date.now()) this.revoke(socket, 401);
-      else next = Math.min(next ?? attachment.deadline, attachment.deadline);
-    }
-    if (next !== null) await this.ctx.storage.setAlarm(next);
+    return this.serial(async () => {
+      let next: number | null = null;
+      for (const socket of this.ctx.getWebSockets()) {
+        const attachment = socket.deserializeAttachment();
+        if (!attachment || attachment.memberId) continue;
+        if (attachment.deadline <= Date.now()) this.revoke(socket, 401);
+        else next = Math.min(next ?? attachment.deadline, attachment.deadline);
+      }
+      const id = await this.ctx.storage.get<string>(CHEAT_LOBBY);
+      if (id) {
+        const lobby = await readActiveCatanLobby(id, this.env.DB);
+        if (lobby && lobby.revision > this.revision) {
+          this.revision = lobby.revision; this.latest = lobby; this.broadcast(lobby);
+        }
+        const pending = lobby && catanLobbyGame(lobby)?.pendingCheat;
+        if (pending) next = Math.min(next ?? pending.expiresAt, pending.expiresAt);
+        else await this.ctx.storage.delete(CHEAT_LOBBY);
+      }
+      if (next !== null) await this.ctx.storage.setAlarm(next);
+    });
   }
 
   webSocketClose(socket: LiveSocket, code: number, reason: string) {
