@@ -8,7 +8,11 @@ import {
 
 const WHEEL_IDLE_MS = 160;
 
-type BoardCameraOptions = { onFrame?: (frame: BoardCameraFrame) => void; coordinateRef?: RefObject<Element | null>; tilted?: boolean };
+type BoardCameraOptions = {
+  onFrame?: (frame: BoardCameraFrame, base: BoardCameraFrame | null) => void;
+  coordinateRef?: RefObject<Element | null>;
+  tilted?: boolean;
+};
 
 export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: viewportWidth, height: viewportHeight, islandFit }: ViewportSize, { onFrame, coordinateRef, tilted = false }: BoardCameraOptions = {}) {
   const bounds = useMemo(() => ({ x, y, width, height }), [x, y, width, height]);
@@ -22,12 +26,12 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
   const wheelIdle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const coordinateRect = useRef<DOMRect | null>(null);
   const capturedPointers = useRef(new Set<number>());
-  const frameContext = useRef({ bounds, size, onFrame });
   const scheduler = useRef<BoardCameraFrameScheduler | null>(null);
   // React owns settled camera-dependent controls and hit areas. Pointer and wheel
   // movement paint through the frame callback without rebuilding the SVG tree.
   const camera = resizeCamera(chosenCamera.camera, chosenCamera.bounds, chosenCamera.size, bounds, size);
-  const { viewBox, scale } = cameraMetrics(bounds, size, camera);
+  const rendered = { camera, ...cameraMetrics(bounds, size, camera) };
+  const frameContext = useRef({ bounds, size, onFrame, rendered });
 
   const snapshot = useCallback((result: BoardGestureResult, explicit = false) => {
     const { bounds, size } = frameContext.current;
@@ -46,9 +50,11 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
       interaction.current = active;
       setInteractionActive(active);
     }
-    if (explicit || changed || settled && !active) snapshot(result, explicit);
+    // Keep the 2D board at its last sharp snapshot until the pointers lift.
+    // Wheel zoom and the projected 3D view still update the SVG directly.
+    if (explicit || (changed && (tilted || wheelIdle.current !== null)) || (settled && !active)) snapshot(result, explicit);
     scheduler.current!.request();
-  }, [snapshot, setInteractionActive]);
+  }, [snapshot, tilted]);
 
   useLayoutEffect(() => {
     controller.current!.updateViewport(bounds, size, tilted);
@@ -56,14 +62,16 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
   }, [bounds, size, tilted]);
 
   useLayoutEffect(() => {
-    frameContext.current = { bounds, size, onFrame };
+    frameContext.current = { bounds, size, onFrame, rendered };
     // An unrelated game update can move the viewport without resizing it.
     // Re-read its position on the next input, never on every movement event.
     coordinateRect.current = null;
     if (scheduler.current === null) scheduler.current = new BoardCameraFrameScheduler(() => {
       const current = frameContext.current;
       const camera = controller.current!.camera;
-      current.onFrame?.({ camera, ...cameraMetrics(current.bounds, current.size, camera) });
+      // Always use the actual React frame as the reference, including after a
+      // resize or game update in the middle of a gesture.
+      current.onFrame?.({ camera, ...cameraMetrics(current.bounds, current.size, camera) }, controller.current!.interactionActive ? current.rendered : null);
     }, (callback) => window.requestAnimationFrame(callback), (id) => window.cancelAnimationFrame(id));
     // A game update can render while a gesture is moving. Restore the current
     // camera before paint rather than letting its settled React snapshot jump.
@@ -219,5 +227,5 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
 
   const reset = () => publish(controller.current!.setCamera(fitCamera(bounds)), true, true);
   const zoomBy = (factor: number) => publish(controller.current!.setCamera(zoomCamera(controller.current!.camera, bounds, size, factor)), true, true);
-  return { camera, viewBox, scale, reset, zoomBy, viewportRef, viewportProps, interactionActive };
+  return { camera, viewBox: rendered.viewBox, scale: rendered.scale, reset, zoomBy, viewportRef, viewportProps, interactionActive };
 }

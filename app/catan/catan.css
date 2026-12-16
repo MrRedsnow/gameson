@@ -465,6 +465,10 @@
 .catan-board-viewport[data-interacting=true], .catan-board-viewport[data-interacting=true] .catan-map-target { cursor:grabbing; }
 .catan-board-viewport:focus-visible { outline:3px solid #ffe2a0; outline-offset:-3px; }
 .catan-board { width:100%; height:100%; overflow:hidden; background:transparent; }
+/* The frame stays still for touch coordinates. Only the viewport clips the moving island. */
+.catan-camera-frame,.catan-map-layer { width:100%; height:100%; }
+.catan-map-layer>.catan-board { overflow:visible; }
+.catan-board-viewport[data-interacting=true] .catan-map-layer:has(>.catan-board:not([data-catan-3d])) { will-change:transform; }
 .catan-board-controls { position:absolute; bottom:12px; left:clamp(12px,2.2vw,24px); z-index:3; display:flex; flex-direction:column; gap:4px; padding:0; border:0; background:transparent; }
 .catan-theme .catan-board-controls [data-slot=button] { width:clamp(44px,6.8vw,68px); height:clamp(44px,6.8vw,68px); min-height:44px; padding:10px; border:1px solid #608b9f; border-radius:14px; background:#0b2e40ed; color:#edf5f5; box-shadow:0 3px 12px #0003; }
 .catan-theme .catan-board-controls [data-slot=button][data-size=icon] { min-width:44px; }
@@ -1109,7 +1113,7 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
   padding:max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) 0 max(6px,env(safe-area-inset-left));
 }
 .catan-play.is-board-expanded :is(.catan-world-sea,.catan-board-panel) { position:fixed; inset:0; border-radius:0; }
-.catan-play.is-board-expanded .catan-board {
+.catan-play.is-board-expanded .catan-camera-frame {
   position:absolute;
   top:var(--catan-camera-inset-top,0px);
   left:var(--catan-camera-inset-left,0px);
@@ -1204,7 +1208,7 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
   .catan-play:not(.is-board-expanded) .catan-nav-icon>svg { width:21px; height:21px; }
 
   /* Keep the full sea and gesture surface while fitting the island between the hand and toolbar. */
-  .catan-play:not(.is-board-expanded) .catan-world .catan-board {
+  .catan-play:not(.is-board-expanded) .catan-world .catan-camera-frame {
     --catan-fit-top:calc(0px - var(--catan-map-top,0px));
     --catan-fit-bottom:min(var(--catan-toolbar-height,0px),max(0px,calc(var(--catan-stage-height,100dvh) - 64px)));
     position:absolute;
@@ -1250,7 +1254,7 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
     .catan-play:not(.is-board-expanded) .catan-island-toolbar>.catan-screen-actions button>svg { display:none; }
   }
   /* The controls sit beside the island on shallow screens so the camera can use the full stage height. */
-  .catan-play:not(.is-board-expanded) .catan-world .catan-board {
+  .catan-play:not(.is-board-expanded) .catan-world .catan-camera-frame {
     --catan-fit-left:calc(var(--catan-map-tools-width) + 64px);
     --catan-fit-right:calc(var(--catan-side-action-width) + 16px);
     --catan-fit-bottom:0px;

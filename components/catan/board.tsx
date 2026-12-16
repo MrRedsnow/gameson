@@ -97,6 +97,8 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const [worldSize, setWorldSize] = useState({ width: 360, height: 300, measured: false });
   const [inspect, setInspect] = useState<BoardInspection | null>(null);
   const seaRef = useRef<CatanSeaHandle>(null);
+  const cameraFrameRef = useRef<HTMLDivElement>(null);
+  const mapLayerRef = useRef<HTMLDivElement>(null);
   const infoRef = useRef<HTMLParagraphElement>(null);
   const { board } = game;
   const shoreline = useMemo(() => coastlinePath({ vertices: board.vertices, edges: board.edges }), [board.vertices, board.edges]);
@@ -129,30 +131,44 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const seaClipBounds = { x: left - width, y: top - height, width: width * 3, height: height * 3 };
   // The painted sea covers the shared world; the SVG keeps its own input viewport.
   const seaViewport = seaTarget ? worldSize : size;
-  const paintCamera = useCallback((frame: BoardCameraFrame) => {
-    const { camera: nextCamera, viewBox: nextViewBox, scale: nextScale } = frame;
+  useLayoutEffect(() => {
+    if (tilted) return;
+    world.current?.removeAttribute("transform");
+    svgRef.current?.style.removeProperty("--catan-upright");
+  }, [tilted, world, svgRef]);
+  const paintCamera = useCallback((frame: BoardCameraFrame, base: BoardCameraFrame | null) => {
     const svg = svgRef.current;
-    if (!svg) return;
-    if (svg.getAttribute("viewBox") !== nextViewBox) svg.setAttribute("viewBox", nextViewBox);
-    const nextZoom = String(nextCamera.zoom);
+    const layer = mapLayerRef.current;
+    if (!svg || !layer) return;
+    // Transform an HTML layer: changing even the root SVG's CSS transform can
+    // force layout and repaint of every clipped tile on each movement.
+    const preview = tilted ? null : base;
+    const { viewBox, scale } = preview ?? frame;
+    if (svg.getAttribute("viewBox") !== viewBox) svg.setAttribute("viewBox", viewBox);
+    if (preview) {
+      const dx = (preview.camera.x - frame.camera.x) * frame.scale;
+      const dy = (preview.camera.y - frame.camera.y) * frame.scale;
+      layer.style.transform = `translate3d(${dx}px,${dy}px,0) scale(${frame.scale / scale})`;
+    } else {
+      layer.style.transform = "";
+      svg.style.setProperty("--catan-camera-scale", String(scale));
+    }
+    const nextZoom = String(frame.camera.zoom);
     if (svg.getAttribute("data-zoom") !== nextZoom) svg.setAttribute("data-zoom", nextZoom);
-    svg.style.setProperty("--catan-camera-scale", String(nextScale));
     if (tilted) {
       draw(svg, frame, { x: left, y: top, width, height }, { ...size, islandFit });
-    } else {
-      world.current?.removeAttribute("transform");
-      svg.style.removeProperty("--catan-upright");
+    } else if (!batterySaver) {
+      seaRef.current?.setCameraLayout(seaParallax({ x: left, y: top, width, height }, seaViewport, frame.camera));
     }
-    if (!batterySaver && !tilted) seaRef.current?.setCameraLayout(seaParallax({ x: left, y: top, width, height }, seaViewport, nextCamera));
-  }, [svgRef, left, top, width, height, seaViewport, batterySaver, tilted, draw, size, islandFit, world]);
+  }, [svgRef, left, top, width, height, seaViewport, batterySaver, tilted, draw, size, islandFit]);
   const { camera, viewBox, scale, reset, zoomBy, viewportProps, viewportRef, interactionActive } = useBoardCamera(boardBounds, { ...size, islandFit }, {
     onFrame: paintCamera,
-    coordinateRef: svgRef, tilted,
+    coordinateRef: cameraFrameRef, tilted,
   });
   const sea = batterySaver ? { size: Math.max(seaViewport.width, seaViewport.height), x: 0, y: 0 } : seaParallax(boardBounds, seaViewport, camera);
   const seaStyle = size.measured ? { "--catan-sea-size": `${sea.size}px`, "--catan-sea-x": `${sea.x}px`, "--catan-sea-y": `${sea.y}px` } as CSSProperties : undefined;
   useLayoutEffect(() => {
-    const cameraFrame = svgRef.current;
+    const cameraFrame = cameraFrameRef.current;
     if (!cameraFrame) return;
     const measure = () => {
       const rect = cameraFrame.getBoundingClientRect();
@@ -168,13 +184,13 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     if (seaTarget) observer.observe(seaTarget);
     if (cameraFrame.parentElement) observer.observe(cameraFrame.parentElement);
     return () => observer.disconnect();
-  }, [svgRef, seaTarget, measureScene, fullscreen]);
+  }, [seaTarget, measureScene, fullscreen]);
   useLayoutEffect(() => {
     const node = viewportRef.current;
     const info = infoRef.current;
     if (!node || !info) return;
     const hand = node.closest(".catan-play")?.querySelector<HTMLElement>(".catan-hand-bar");
-    const cameraFrame = fullscreen ? svgRef.current : null;
+    const cameraFrame = fullscreen ? cameraFrameRef.current : null;
     const measure = () => {
       const viewport = node.getBoundingClientRect(); const handBounds = hand?.getBoundingClientRect(); const infoBounds = info.getBoundingClientRect();
       const overlapsHand = handBounds && handBounds.bottom > viewport.top && handBounds.top < viewport.bottom && handBounds.right > infoBounds.left && handBounds.left < infoBounds.right;
@@ -187,7 +203,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     if (cameraFrame) observer.observe(cameraFrame);
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
-  }, [fullscreen, svgRef, viewportRef, inspection]);
+  }, [fullscreen, viewportRef, inspection]);
   const color = (id: string) => PLAYER_COLORS[game.players.find((p) => p.id === id)!.color];
   const inspectBuilding = (id: number) => setInspect({ id, gameId: game.id });
   const activate = (id: number) => {
@@ -298,6 +314,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     >
       {!tilted && (seaTarget ? createPortal(seaSurface, seaTarget) : seaTarget === undefined ? seaSurface : null)}
       <div className="catan-scene" ref={surface} aria-hidden="true" />
+      <div className="catan-camera-frame" ref={cameraFrameRef}><div className="catan-map-layer" ref={mapLayerRef}>
       <svg ref={svgRef} className="catan-board" data-catan-3d={tilted || undefined} viewBox={viewBox} style={{ "--catan-camera-scale": scale } as CSSProperties} role="group" aria-label="Insel mit Landschaften, Häfen, Straßen und Siedlungen" data-zoom={camera.zoom} data-catan-ambient-active={ambientEnabled && islandVisible && !interactionActive && !effectsBusy} data-catan-atmosphere-active={ambientEnabled && islandVisible} data-catan-water-enabled={waterMotionEnabled} data-catan-frozen={winterEnabled || undefined}>
         <title>Catan – Spielbrett</title>
         <defs>
@@ -421,6 +438,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         </g>
         </g>
       </svg>
+      </div></div>
       {viewControls?.notice && <p className="catan-board-field-info" role="status">{viewControls.notice}</p>}
       {winterEnabled && <div className="catan-winter-snow" aria-hidden="true" />}
       {inspectedBuilding?.building && inspectedOwner && <p
