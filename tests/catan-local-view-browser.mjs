@@ -23,9 +23,18 @@ const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("gameson
 const view = tab => tab.locator("[data-catan-view]");
 const button = (tab, name) => tab.getByRole("button", { name, exact: true });
 
-async function start(replace = false) {
+async function start(participants, replace = false) {
   await page.getByRole("button", { name: /^Ein Gerät für alle/ }).click();
-  for (const [i, name] of names.entries()) await page.getByLabel(`Name von Person ${i + 1}`).fill(name);
+  await expect(page.getByLabel(/^Name von Person/)).toHaveCount(2);
+  for (const [i, name] of participants.entries()) {
+    if (i >= 2) await page.getByRole("button", { name: /Person hinzufügen$/ }).click();
+    await page.getByLabel(`Name von Person ${i + 1}`).fill(name);
+  }
+  if (participants.length === 3) {
+    await button(page, "Vierte Person hinzufügen").click();
+    await expect(button(page, "Partie starten")).toBeDisabled();
+    await button(page, "Person 4 entfernen").click();
+  }
   await button(page, "Partie starten").click();
   if (replace) await button(page, "Neue Partie starten").click();
   await expect(page).toHaveURL(new URL("/catan?local=1", baseURL).href);
@@ -70,7 +79,7 @@ async function checkHand(player) {
 
 try {
   await page.goto("/catan");
-  await start();
+  await start(names);
   const initial = await saved();
   await unlock(page, names[0], "map");
   await view(page).click();
@@ -140,8 +149,9 @@ try {
   await unlock(separate, recipient.name, "map");
   await separate.close();
   await page.goto("/catan?menu=1");
-  await start(true);
+  await start(names.slice(0, 2), true);
   assert.notEqual((await saved()).id, initial.id);
+  assert.equal((await saved()).players.length, 2);
   await unlock(page, names[0], "map");
   // A missing model bundle must not prevent a local map vote. Block service
   // workers here so a prior offline cache cannot hide the simulated failure.
@@ -157,6 +167,16 @@ try {
   await ready(missing, "map");
   await expect(button(missing, "Akzeptieren")).toBeEnabled();
   await missing.close();
+
+  // A split vote hands the decision back to the first player even after a reload.
+  await button(page, "Akzeptieren").click();
+  await unlock(page, names[1], "map");
+  await button(page, "Ablehnen").click();
+  await locked(page, names[0]);
+  await page.reload();
+  await unlock(page, names[0], "map");
+  await button(page, "Akzeptieren").click();
+  assert.equal((await saved()).phase, "setup_settlement");
   assert.deepEqual(writes, [], "Local players must never submit online game actions.");
   assert.deepEqual(errors, [], "Browser errors");
   console.log("Local 3D vote, construction handoffs, private hand, reload, resume, separate tab and fresh match passed.");

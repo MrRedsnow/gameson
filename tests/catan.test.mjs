@@ -5,7 +5,7 @@ import { RESOURCES, COSTS, DEFAULT_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NA
 
 const seats = ["Anna", "Ben", "Clara", "David"].map((name, i) => ({ id: `p${i}`, name }));
 const extendedSeats = [...seats, ...["Eva", "Finn", "Greta", "Hugo"].map((name, i) => ({ id: `p${i + 4}`, name }))];
-const tiersBySeatCount = [[3, "3-4"], [4, "3-4"], [5, "5-6"], [6, "5-6"], [7, "7-8"], [8, "7-8"]];
+const tiersBySeatCount = [[2, "3-4"], [3, "3-4"], [4, "3-4"], [5, "5-6"], [6, "5-6"], [7, "7-8"], [8, "7-8"]];
 function rng(seed = 19) { return (n) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return Math.floor(seed / 4294967296 * n); }; }
 function fresh(count = 4, points = 12) { return acceptedCatanGame(seats.slice(0, count), points, rng()); }
 function active(g) { return g.players[g.currentPlayer]; }
@@ -114,13 +114,13 @@ test("konstante Zufallsquellen werden unverfälscht genutzt und lösen keine Ers
   assert.ok(unshuffled.edges.some((edge) => edge.hexes.length === 2 && edge.hexes.every((id) => [6, 8].includes(unshuffled.hexes[id].number))));
 });
 
-test("Basisspiel für 3–4 Personen, eindeutige Namen und ein gültiges wählbares Punktziel", () => {
+test("Basisspiel für 2–4 Personen, eindeutige Namen und ein gültiges wählbares Punktziel", () => {
   assert.equal(DEFAULT_TARGET_POINTS, 12);
   assert.equal(acceptedCatanGame(seats).targetPoints, 12);
   for (const n of [8, 10, 12, 15]) assert.equal(fresh(3, n).targetPoints, n);
   for (const n of [0, 7, 16, 10.5, "12", null, NaN]) assert.throws(() => fresh(4, n), /Siegpunkte/);
-  assert.throws(() => acceptedCatanGame(seats.slice(0, 2)), /3 bis 4/);
-  assert.throws(() => acceptedCatanGame([...seats, { id: "p4", name: "Eva" }]), /3 bis 4/);
+  assert.throws(() => fresh(1), /2 bis 4/);
+  assert.throws(() => acceptedCatanGame([...seats, { id: "p4", name: "Eva" }]), /2 bis 4/);
   assert.throws(() => acceptedCatanGame([{ id: "a", name: "Anna" }, { id: "b", name: " anna " }, { id: "c", name: "Ben" }]), /unterschiedliche/);
 });
 
@@ -474,7 +474,7 @@ test("Spielerhandel überträgt angebotene und angefragte Geschenke erst nach An
 });
 
 test("Angebote an alle erlauben jedem Empfänger genau einen gemeinsamen Tausch", () => {
-  for (const count of [3, 4]) for (let recipient = 1; recipient < count; recipient++) {
+  for (const count of [2, 3, 4]) for (let recipient = 1; recipient < count; recipient++) {
     const before = fresh(count); before.phase = "main"; before.turn = 1;
     const [from] = before.players; fund(before, from.id, { wood: 2 });
     for (const player of before.players.slice(1)) fund(before, player.id, { ore: 2 });
@@ -602,7 +602,7 @@ test("untrusted actions cannot create resources or reveal seat credentials", () 
   assert.ok(!JSON.stringify(game).includes("never-copy"));
 });
 
-test("vollständige Partien mit 3 bis 8 Personen erreichen 12 Punkte ohne Sackgasse oder verlorene Rohstoffe", () => {
+test("vollständige Partien mit 2 bis 8 Personen erreichen 12 Punkte ohne Sackgasse oder verlorene Rohstoffe", () => {
   for (const [count, tier] of tiersBySeatCount) {
     const random = rng(71 + count); let g = acceptedCatanGame(extendedSeats.slice(0, count), 12, random, seats[0].id, tier); let moves = 0;
     const score = (v) => g.board.vertices[v].hexes.reduce((n, h) => n + (g.board.hexes[h].number ? 6 - Math.abs(7 - g.board.hexes[h].number) : 0), 0);

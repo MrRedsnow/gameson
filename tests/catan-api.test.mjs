@@ -122,6 +122,24 @@ test("Catan-Lobby: Standard 12, einstellbar, Beitritt per Name/Code, maximal vie
   assert.equal((await command(a.session, "reset")).status, 400);
 });
 
+test("zu zweit startet die kleine Insel automatisch und manuell, bei Gleichstand entscheidet die Spielleitung", async () => {
+  for (const mode of ["auto", "3-4"]) {
+    const host = await create(`Zweierpartie ${mode}`);
+    if (mode !== "auto") confirmed(await command(host.session, "settings", { playerMode: mode }));
+    assert.equal((await command(host.session, "start")).status, 400);
+    const guest = confirmed(await join(host.session.lobbyId, "Ben"));
+    const started = confirmed(await command(host.session, "start")).state;
+    assert.equal(started.game.players.length, 2);
+    assert.equal(started.game.board.hexes.length, 19);
+    await voteTogether([host, guest], started, (index) => index === 0);
+    const move = { type: "resolve_map_tie", mapId: started.game.mapVote.id, accept: true };
+    assert.equal((await command(guest.session, "move", { move })).status, 400);
+    const resolved = confirmed(await command(host.session, "move", { move })).state;
+    assert.equal(resolved.game.phase, "setup_settlement");
+    assert.equal(confirmed(await get(guest.session)).game.phase, "setup_settlement");
+  }
+});
+
 test("concurrent HTTP refreshes settle an expired attempt once if the live alarm was missed", async () => {
   const host = await create("Mogeln ohne Live-Verbindung");
   const { lobbyId } = host.session;

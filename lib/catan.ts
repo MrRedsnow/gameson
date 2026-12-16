@@ -1,6 +1,6 @@
 /** Rules engine shared by the authoritative online game and device-local play.
  * Reference: CATAN base rules & almanac (2020), including combined trade/build.
- * Gameson house rules: selectable victory target (default 12) and gifts through player trade.
+ * Gameson house rules: two-player games, selectable victory target (default 12) and gifts through player trade.
  */
 export const RESOURCES = ["wood", "brick", "wool", "grain", "ore"] as const;
 export const RESOURCE_CARDS_PER_TYPE = 19;
@@ -16,9 +16,10 @@ export const RESOURCE_INFO: Record<Resource, { label: string; terrain: string; c
 };
 export const PLAYER_COLORS = ["#eb7959", "#63a9e9", "#eee7d2", "#b58cdd", "#6fb66e", "#e8bc4d", "#4a5277", "#e977ad"];
 export const PLAYER_COLOR_NAMES = ["Rot", "Blau", "Weiß", "Violett", "Grün", "Gelb", "Dunkelblau", "Rosa"];
+// Keep the persisted "3-4" key for existing lobbies, island sizes and saved games.
 export const CATAN_DEFAULT_PLAYER_TIER = "3-4" as const;
 export const CATAN_PLAYER_TIERS = {
-  "3-4": { min: 3, max: 4 },
+  "3-4": { min: 2, max: 4 },
   "5-6": { min: 5, max: 6 },
   "7-8": { min: 7, max: 8 },
 } as const;

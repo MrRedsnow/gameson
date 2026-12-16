@@ -15,7 +15,7 @@ import { CHEAT_WINDOW_MS, DEFAULT_TARGET_POINTS, PLAYER_COLORS, applyCatanAction
 import { buildHandoffViewer } from "@/lib/catan-build-handoff";
 import { restoreLocalSeen } from "@/lib/catan-notifications";
 import { CATAN_MENU_PATH } from "@/lib/catan-ux";
-import { CATAN_DEFAULT_PLAYER_TIER, CATAN_PLAYER_MODES, CATAN_PLAYER_TIERS, isCatanPlayerMode, type CatanPlayerTier } from "@/lib/catan-player-count";
+import { CATAN_DEFAULT_PLAYER_TIER, CATAN_MAX_PLAYERS, CATAN_PLAYER_MODES, CATAN_PLAYER_TIERS, isCatanPlayerMode, type CatanPlayerTier } from "@/lib/catan-player-count";
 import { describeLobby, resolveOnlineGameStartup, type GameSession } from "@/lib/game-session";
 import { startCatanLive, type CatanLiveConnection } from "@/lib/catan-live-client";
 import type { CatanLobbyOverview, CatanLobbyState } from "@/lib/catan-live";
@@ -28,10 +28,14 @@ type LobbyState = CatanLobbyState;
 type ResponseData = { session?: GameSession; state?: LobbyState; left?: boolean; error?: string };
 type EntryMode = "home" | "create" | "join" | "local";
 type NearbyLobby = { id: string; name: string; player_count: number; capacity: number };
-const classicCapacity = CATAN_PLAYER_TIERS[CATAN_DEFAULT_PLAYER_TIER].max;
+const { min: classicMinimum, max: classicCapacity } = CATAN_PLAYER_TIERS[CATAN_DEFAULT_PLAYER_TIER];
+const onlinePlayerLabel = `${classicMinimum}–${CATAN_MAX_PLAYERS} Personen online`;
 const lobbyCodePattern = /^[A-Z0-9]{6}$/i;
 const overviewPath = (code: string) => `/catan?lobby=${encodeURIComponent(code)}&overview=1`;
-const tierLabel = (tier: CatanPlayerTier) => `${tier.replace("-", "–")} Personen`;
+function tierLabel(tier: CatanPlayerTier) {
+  const { min, max } = CATAN_PLAYER_TIERS[tier];
+  return `${min}–${max} Personen`;
+}
 const islandLabels: Record<CatanPlayerTier, string> = { "3-4": "Kleine Insel", "5-6": "Mittlere Insel", "7-8": "Große Insel" };
 class ApiError extends Error { status: number; constructor(message: string, status: number) { super(message); this.status = status; } }
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
@@ -43,7 +47,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 function loadLocal(): { game: CatanGame; seen: Record<string, number> } | null {
   const raw = localStorage.getItem(LOCAL_KEY); if (!raw) return null;
   const { localReceipts = [], localSeen, ...value } = JSON.parse(raw) as CatanGame & { localSeen?: Record<string, number>; localReceipts?: { playerId: string; afterSequence: number }[] };
-  if (value.version !== 1 || !Array.isArray(value.players) || value.players.length < 3 || value.players.length > 4 || value.board?.hexes?.length !== 19 || !value.players[value.currentPlayer]) throw new Error("Die gespeicherte Partie kann nicht gelesen werden. Du kannst eine neue lokale Partie starten.");
+  if (value.version !== 1 || !Array.isArray(value.players) || value.players.length < classicMinimum || value.players.length > classicCapacity || value.board?.hexes?.length !== 19 || !value.players[value.currentPlayer]) throw new Error("Die gespeicherte Partie kann nicht gelesen werden. Du kannst eine neue lokale Partie starten.");
   return { game: value, seen: restoreLocalSeen(value, localSeen, localReceipts) };
 }
 
@@ -135,7 +139,7 @@ function CatanEntry() {
   const [localSeen, setLocalSeen] = useState<Record<string, number>>({});
   const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false); const [connected, setConnected] = useState(true);
   const [playerName, setPlayerName] = useState(""); const [groupName, setGroupName] = useState(""); const [code, setCode] = useState("");
-  const [names, setNames] = useState(["", "", ""]); const [target, setTarget] = useState(DEFAULT_TARGET_POINTS);
+  const [names, setNames] = useState(() => Array<string>(classicMinimum).fill("")); const [target, setTarget] = useState(DEFAULT_TARGET_POINTS);
   const [confirmNew, setConfirmNew] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false); const [settingsOpen, setSettingsOpen] = useState(false); const [leaveOpen, setLeaveOpen] = useState(false);
   const [storedSession, setStoredSession] = useState<GameSession | null>(null); const [storedLobby, setStoredLobby] = useState<ResumeLobbyInfo | null | undefined>(undefined);
@@ -338,7 +342,7 @@ function CatanEntry() {
   // A running game owns the whole screen: the page header steps aside, and the way out moves into "Übersicht".
   const playing = Boolean(active) && !needsHandoff;
   return <main className={`catan-shell ${playing ? "catan-shell-wide catan-shell-play" : needsHandoff ? "catan-shell-handoff" : ""}`}>
-    {!playing && <header className="catan-header"><GameBackLink href={session || localGame ? CATAN_MENU_PATH : undefined} /><div className="catan-brand"><Flag aria-hidden="true" /><span>CATAN <small>by Gameson</small></span></div><span className={`catan-connection ${!connected && session ? "is-offline" : ""}`}>{localGame || mode === "local" ? "Ein Gerät · lokal" : session ? connected ? "Verbunden" : "Verbindung unterbrochen" : "3–8 Personen online"}</span></header>}
+    {!playing && <header className="catan-header"><GameBackLink href={session || localGame ? CATAN_MENU_PATH : undefined} /><div className="catan-brand"><Flag aria-hidden="true" /><span>CATAN <small>by Gameson</small></span></div><span className={`catan-connection ${!connected && session ? "is-offline" : ""}`}>{localGame || mode === "local" ? "Ein Gerät · lokal" : session ? connected ? "Verbunden" : "Verbindung unterbrochen" : onlinePlayerLabel}</span></header>}
     {notice && <div className="catan-notice" role="alert"><p>{notice}</p><Button variant="ghost" size="icon" aria-label="Hinweis schließen" onClick={() => setNotice("")}><X /></Button></div>}
     {!ready ? <p role="status">Spiel wird geladen …</p> : overviewCode !== null ? <LobbyOverview code={overviewCode} /> : session && !state ? <section className="catan-panel"><h1>Lobby wird geladen …</h1><p role="status">{connected ? "Deine letzte Partie wird fortgesetzt." : "Die Verbindung fehlt. Wir versuchen es erneut."}</p><Button variant="outline" onClick={() => { setSession(null); back(); }}>Zur Spielauswahl von Catan</Button></section> : needsHandoff ? <section className="catan-handoff">
       <LockKeyhole aria-hidden="true" /><span className="catan-kicker">{localGame.phase === "map_vote" ? "Eure Kartenabstimmung" : "Handkarten bleiben geheim"}</span><h1>Weitergeben an<br /><span style={{ color: PLAYER_COLORS[localGame.players.find((p) => p.id === actor)!.color] }}>{localGame.players.find((p) => p.id === actor)!.name}</span></h1>
@@ -399,14 +403,21 @@ function CatanEntry() {
       </GameDialog>}
       {leaveOpen && <ConfirmDialog theme="catan" title="Lobby verlassen?" description={isHost ? "Du gibst deinen Platz frei. Die Spielleitung geht an die nächste Person in der Lobby." : "Du gibst deinen Platz frei. Über den Lobbycode kannst du jederzeit wieder beitreten."} confirmLabel="Lobby verlassen" cancelLabel="In der Lobby bleiben" confirmIcon={<LogOut aria-hidden="true" />} busy={busy} onCancel={() => setLeaveOpen(false)} onConfirm={() => { setLeaveOpen(false); void post("leave"); }} />}
     </> : <>
-      <section className={`catan-intro ${mode !== "home" ? "is-compact" : ""}`}><span className="catan-kicker">Handel · Strategie · Inselglück</span><h1>Die Siedler{mode === "home" ? <br /> : " "}von <span>Catan.</span></h1><p>Straßen verbinden. Siedlungen wachsen.<br />Wer erreicht zuerst das Punktziel?</p><div className="catan-intro-meta"><span>{mode === "local" ? "3–4 Personen" : "3–8 Personen online"}</span><span>60–120 Minuten</span><span>Ab 10 Jahren</span></div></section>
+      <section className={`catan-intro ${mode !== "home" ? "is-compact" : ""}`}><span className="catan-kicker">Handel · Strategie · Inselglück</span><h1>Die Siedler{mode === "home" ? <br /> : " "}von <span>Catan.</span></h1><p>Straßen verbinden. Siedlungen wachsen.<br />Wer erreicht zuerst das Punktziel?</p><div className="catan-intro-meta"><span>{mode === "local" ? tierLabel(CATAN_DEFAULT_PLAYER_TIER) : onlinePlayerLabel}</span><span>60–120 Minuten</span><span>Ab 10 Jahren</span></div></section>
       {mode === "home" ? <>
         <GameModes onCreate={() => setMode("create")} onJoin={() => setMode("join")} onLocal={() => setMode("local")} joinDescription="Tritt einer Lobby bei oder schau bei einer laufenden Partie zu." />
         {returningToMenu && storedSession && <Button className="catan-resume" variant="outline" onClick={resumeStoredSession}><RotateCcw />Online-Partie fortsetzen</Button>}
         {localSaved && <Button className="catan-resume" variant="outline" onClick={() => { try { const saved = loadLocal(); if (saved) { setLocalGame(saved.game); setLocalSeen(saved.seen); setUnlocked(null); openCatanRound("/catan?local=1"); } else setLocalSaved(false); } catch (error) { setNotice((error as Error).message); } }}><RotateCcw />Lokale Partie fortsetzen</Button>}
       </> : <section className="catan-panel catan-setup"><Button variant="ghost" onClick={back}><ArrowLeft />Zurück</Button><h2>{mode === "create" ? "Lobby erstellen" : mode === "join" ? "Lobby beitreten" : "Ein Gerät für alle"}</h2>
-        {mode === "local" ? <><p>Tragt eure Namen ein. Beim Wechsel verdecken wir die Handkarten, bis die nächste Person übernimmt.</p>{names.map((name, i) => <label className="catan-field" key={i}><span>Person {i + 1}</span><div className="catan-name-field"><Input autoComplete="off" maxLength={24} aria-label={`Name von Person ${i + 1}`} value={name} onChange={(e) => setNames(names.map((n, j) => i === j ? e.target.value : n))} placeholder={`Name ${i + 1}`} />{i === 3 && <Button variant="ghost" size="icon" aria-label="Vierte Person entfernen" onClick={() => setNames(names.slice(0, 3))}><X /></Button>}</div></label>)}
-          {names.length < 4 && <Button variant="outline" onClick={() => setNames([...names, ""])}><Plus />Vierte Person hinzufügen</Button>}
+        {mode === "local" ? <><p>Tragt eure Namen ein. Beim Wechsel verdecken wir die Handkarten, bis die nächste Person übernimmt.</p>
+          {names.map((name, i) => <div className="catan-field" key={i}>
+            <label htmlFor={`catan-name-${i}`}>Person {i + 1}</label>
+            <div className="catan-name-field">
+              <Input id={`catan-name-${i}`} autoComplete="off" maxLength={24} aria-label={`Name von Person ${i + 1}`} value={name} onChange={(e) => setNames(names.map((n, j) => i === j ? e.target.value : n))} placeholder={`Name ${i + 1}`} />
+              {i >= classicMinimum && <Button variant="ghost" size="icon" aria-label={`Person ${i + 1} entfernen`} onClick={() => setNames(names.filter((_, j) => j !== i))}><X /></Button>}
+            </div>
+          </div>)}
+          {names.length < classicCapacity && <Button variant="outline" onClick={() => setNames([...names, ""])}><Plus />{names.length === 2 ? "Dritte Person hinzufügen" : "Vierte Person hinzufügen"}</Button>}
           <TargetPoints value={target} onChange={setTarget} /><Button className="catan-primary" disabled={names.some((name) => !name.trim())} onClick={() => { if (localSaved) setConfirmNew(true); else startLocal(); }}>Partie starten</Button>
         </> : <form onSubmit={(e) => { e.preventDefault(); void enter(mode as "create" | "join"); }}>
           {mode === "join" && <section className="catan-join-overview" aria-labelledby="catan-existing-lobbies">

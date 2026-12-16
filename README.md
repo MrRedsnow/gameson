@@ -17,7 +17,7 @@ installable web app with online lobbies, private player views and local play.
 | **HIVE** | 2 | Online or one shared device | `/hive` |
 | **Imposter** | 3–22 | Online or one shared device | `/imposter` |
 | **Werwolf** | 3–22 | Online or one shared device | `/werwolf` |
-| **Die Siedler von Catan** | 3–8 online, 3–4 on one device | Online or one shared device | `/catan` |
+| **Die Siedler von Catan** | 2–8 online, 2–4 on one device | Online or one shared device | `/catan` |
 | **Stadt Land Fluss** | 2–22 | One device per player, online | `/stadt-land-fluss` |
 
 Online players join through invitation links, QR codes, lobby codes or group
@@ -161,9 +161,10 @@ explained in the [audio archive](assets/audio/werwolf-unused/README.md).
 ### Die Siedler von Catan
 
 Before starting an online match, the lobby host can select Automatic or a
-specific group size of 3–4, 5–6 or 7–8. Automatic follows the number of players
+specific group size of 2–4, 5–6 or 7–8. Automatic follows the number of players
 in the lobby. A manual selection sets the minimum to start and the maximum
-number of places. The larger groups use bigger maps and larger card supplies.
+number of places. Two players use the same rules, default island and card
+supplies as three or four. The larger groups use bigger maps and larger card supplies.
 
 The base game freely randomizes terrain, number tokens and coastal harbor
 positions with cryptographic randomness. The usual 19-hex shape and terrain,

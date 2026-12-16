@@ -84,9 +84,9 @@ test("map voting keeps the island clear and shows vote status and host-only tie 
   assert.match(ui(game, "a"), /Erste Siedlung setzen|mit der Gründung dran/);
 });
 
-function foundedGame() {
-  let game = acceptedCatanGame(seats, 10, sequence([0]));
-  for (let step = 0; step < 6; step++) {
+function foundedGame(participants = seats) {
+  let game = acceptedCatanGame(participants, 10, sequence([0]));
+  for (let step = 0; step < participants.length * 2; step++) {
     const actor = game.players[game.currentPlayer].id;
     game = applyCatanAction(game, actor, { type: "build", building: "settlement", position: legalSettlements(game, actor, true)[0] }, sequence([0]));
     game = applyCatanAction(game, actor, { type: "build", building: "road", position: legalRoads(game, actor, game.setupVertex)[0] }, sequence([0]));
@@ -508,6 +508,17 @@ test("Handel zeigt verfügbare Tauschwege und hebt das eigene offene Angebot her
   assert.match(outgoing, /Dein Handelsangebot wartet auf eine Antwort/);
   assert.match(outgoing, /Eigene Angebote/);
   assert.equal((outgoing.match(/class="catan-trade-option\b/g) ?? []).length, 1);
+});
+
+test("zu zweit nennt das Handelsmenü für beide Seiten direkt die andere Person", () => {
+  const founded = foundedGame(seats.slice(0, 2));
+  const game = applyCatanAction(founded, founded.players[founded.currentPlayer].id, { type: "roll" }, sequence([1, 3]));
+  for (const viewer of game.players) {
+    const partner = game.players.find((player) => player.id !== viewer.id);
+    const trade = menu(ui(game, viewer.id), "handel");
+    assert.ok(trade.includes(`Angebot an ${partner.name} senden`));
+    assert.doesNotMatch(trade, /an alle schicken/);
+  }
 });
 
 test("stellt Holz als Holzstapel statt als Baum dar", () => {

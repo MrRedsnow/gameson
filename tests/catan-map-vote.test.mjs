@@ -8,8 +8,8 @@ const ballot = (game, id, accept) => applyCatanAction(game, id, { type: "map_vot
 const decide = (game, id, accept) => applyCatanAction(game, id, { type: "resolve_map_tie", mapId: game.mapVote.id, accept });
 function rng(seed) { return (n) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return Math.floor(seed / 4294967296 * n); }; }
 
-test("all three/four-player vote combinations wait for everybody and resolve the majority", () => {
-  for (const count of [3, 4]) for (let mask = 0; mask < 2 ** count; mask++) {
+test("all vote combinations for two to four players wait for everybody and resolve the majority", () => {
+  for (const count of [2, 3, 4]) for (let mask = 0; mask < 2 ** count; mask++) {
     let game = createCatanGame(seats.slice(0, count), 12, rng(mask + 1));
     const initial = structuredClone(game); const mapId = game.mapVote.id;
     for (let i = 0; i < count; i++) {

@@ -39,6 +39,7 @@ type TradePanelProps = { game: CatanView; send: Send; busy: boolean; menuOpen?: 
 export function TradePanel({ game, send, busy, menuOpen = true, turnActions, onClose }: TradePanelProps) {
   const me = game.me!; const active = game.players[game.currentPlayer]; const isTurn = active.id === me.id; const open = game.phase === "main";
   const recipients = game.players.filter((p) => p.id !== me.id && (isTurn || p.id === active.id));
+  const onlyRecipient = recipients.length === 1 ? recipients[0] : undefined;
   const [view, setView] = useState<View>("choice"); const [toId, setToId] = useState<string | null>("");
   const [give, setGive] = useState<Resource>("wood"); const [receive, setReceive] = useState<Resource>("brick");
   const [quantities, setQuantities] = useState(emptyResources);
@@ -160,7 +161,7 @@ export function TradePanel({ game, send, busy, menuOpen = true, turnActions, onC
     const changeQuantity = (resource: Resource, step: -1 | 1) => {
       setQuantities((current) => ({ ...current, [resource]: current[resource] + step }));
     };
-    return <Screen {...screenProps} className="catan-trade-compose" title={`Angebot an ${recipientName}`} subtitle="Minus zum Abgeben, Plus zum Erhalten." back={() => navigate(isTurn ? "who" : "choice")} actions={<>
+    return <Screen {...screenProps} className="catan-trade-compose" title={`Angebot an ${recipientName}`} subtitle="Minus zum Abgeben, Plus zum Erhalten." back={() => navigate(onlyRecipient ? "choice" : "who")} actions={<>
       {tradeHint(hint)}
       <Button className="catan-primary" aria-describedby={hint ? hintId : undefined} disabled={busy || Boolean(reason)} onClick={async () => { if (await send({ type: "offer_trade", toId, give: offered, receive: wanted })) reset(); }}>{submitLabel}</Button>
     </>}>
@@ -224,12 +225,12 @@ export function TradePanel({ game, send, busy, menuOpen = true, turnActions, onC
           type="button"
           className="catan-trade-option catan-menu-choice"
           disabled={busy || !recipients.length}
-          onClick={() => { if (isTurn) navigate("who"); else selectPartner(active.id); }}
+          onClick={() => onlyRecipient ? selectPartner(onlyRecipient.id) : navigate("who")}
         >
           <Users aria-hidden="true" />
           <span>
             <strong>Mitspielende</strong>
-            <small>{isTurn ? "Ein Angebot an eine Person oder an alle schicken" : `Angebot an ${active.name} senden`}</small>
+            <small>{onlyRecipient ? `Angebot an ${onlyRecipient.name} senden` : "Ein Angebot an eine Person oder an alle schicken"}</small>
           </span>
           <ChevronRight aria-hidden="true" />
         </button>
