@@ -225,7 +225,7 @@ function christmasHat(model: Miniature) {
 
 function robberGeometry(winter: boolean, detailed: boolean) {
   const model = new Miniature();
-  model.setFrame(0, 0, 0, 0, [1.32, 1.35, 1.18]);
+  model.setFrame(0, 0, 0, 0, [1.44, 1.55, 1.29]);
   const cloak = winter ? "#212443" : "#341944";
   model.round("#301f25", 0, 0, -.5, 1.5, 9, 8.7, 12);
   model.round("#efb658", 0, 0, 1.5, 2.4, 8.7, 8, 12);

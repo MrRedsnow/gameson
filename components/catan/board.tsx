@@ -76,6 +76,11 @@ const BoardDefinitions = memo(function BoardDefinitions({ artId, geometry, board
   return <defs>
     <LandscapeDefinitions id={artId} cleanPasture={pastureReady} artwork={artwork} robberSrc={robberSrc} />
     <HarborSeaClip id={artId} board={board} bounds={seaClipBounds} />
+    {/* The SVG outline sits above the 3D model. Fade the back corner behind the hood. */}
+    <linearGradient id={`${artId}-robber-edge`} x2="0" y2="1">
+      <stop offset="10%" stopColor="#ddc597" stopOpacity="0" />
+      <stop offset="17%" stopColor="#ddc597" />
+    </linearGradient>
     {players.map(({ color }) => {
       const paint = ROAD_PAINTS[color];
       return <linearGradient key={color} id={`${artId}-road-${color}`} gradientUnits="userSpaceOnUse" x1="0" y1={top} x2="0" y2={top + height}>
@@ -468,7 +473,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
           <path className="catan-hex-seam-shadow" d={seamPath} fill="none" vectorEffect="non-scaling-stroke" />
           <path className="catan-hex-seam-light" d={seamPath} fill="none" vectorEffect="non-scaling-stroke" />
         </g>}
-        <polygon className="catan-robber-territory" points={robberHex.vertices.map((id) => {
+        <polygon className="catan-robber-territory" style={tilted ? { stroke: `url(#${artId}-robber-edge)` } : undefined} points={robberHex.vertices.map((id) => {
           const vertex = board.vertices[id];
           return `${robberHex.x + (vertex.x - robberHex.x) * .91},${robberHex.y + (vertex.y - robberHex.y) * .91}`;
         }).join(" ")} vectorEffect="non-scaling-stroke" pointerEvents="none" aria-hidden="true" />
