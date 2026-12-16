@@ -1,4 +1,4 @@
-import { BufferAttribute } from "three";
+import { BufferAttribute, Color } from "three";
 import type { Board, Resource } from "@/lib/catan";
 import { harborLayouts, type HarborLayout } from "@/lib/catan-harbor";
 import { Miniature, type Outline, type Point } from "./pieces-model";
@@ -18,6 +18,29 @@ export function boatHeading({ pierAnchor, boat }: HarborLayout) {
   return (dx < 0 ? Math.PI : 0) - Math.sign(dx * dz) * turn;
 }
 
+function holidayCargo(model: Miniature) {
+  const ribbon = "#ffcf42";
+  model.box("#bd1234", [31, 2.1, .6], [5.1, 3.8, 4.7]);
+  model.box("#f42c42", [31, 4.1, .6], [5.5, .82, 5]);
+  model.box(ribbon, [31, 2.4, .6], [.94, 4.36, 5.12]);
+  model.box(ribbon, [31, 2.42, .6], [5.62, 4.42, .85]);
+  for (const side of [-1, 1]) {
+    model.beam(ribbon, [31, 4.63, .6], [31 + side * 1.45, 5.46, .6], .65, .95);
+  }
+}
+
+// Bright glass baked into the pier mesh keeps the warm glow local.
+function pierLantern(model: Miniature, x: number, z: number) {
+  const brass = "#bd731d";
+  model.round("#104c3b", x, z, 2.55, 3.33, 1.52, 1.85, 6);
+  model.round(brass, x, z, 3.33, 3.85, 1.91, 1.65, 6);
+  model.round(new Color(2.6, 1.23, .24), x, z, 3.85, 6.87, 1.44, 1.66, 6);
+  for (const side of [-1, 1]) model.box(brass, [x + 1.5 * side, 5.36, z], [.33, 3.1, .39]);
+  model.round("#c11c32", x, z, 6.87, 8.44, 2.17, .46, 6);
+  model.round(snow, x, z, 7.56, 8.57, 1.6, .48, 6);
+  model.round(brass, x, z, 8.57, 9.16, .45, .29, 6);
+}
+
 function pier(model: Miniature, winter: boolean, detailed: boolean) {
   model.box(timber, [13, -.9, 0], [30, 1.4, 8]);
   model.box(timber, [29.5, -.9, 0], [9, 1.4, 19]);
@@ -29,11 +52,13 @@ function pier(model: Miniature, winter: boolean, detailed: boolean) {
     // A banded cask and cargo crate on the widened pier head.
     model.round("#a36638", 28.5, -5, .15, 5, 2.4);
     for (const y of [1, 3.8]) model.round("#4b413c", 28.5, -5, y, y + .6, 2.53);
-    model.box("#d9944d", [31.5, 1.95, .4], [4, 3.7, 4]);
-    model.beam(timber, [29.6, 3.85, -1.5], [33.4, 3.85, 2.3], .52);
     if (winter) {
+      holidayCargo(model);
       model.round(snow, 28.5, -5, 5, 5.35, 2.45);
       model.box(snow, [14, .3, -3.1], [10, .45, 2.6]);
+    } else {
+      model.box("#d9944d", [31.5, 1.95, .4], [4, 3.7, 4]);
+      model.beam(timber, [29.6, 3.85, -1.5], [33.4, 3.85, 2.3], .52);
     }
   } else {
     model.box("#bf834d", [12, -.15, 0], [27, .8, 9]);
@@ -44,7 +69,8 @@ function pier(model: Miniature, winter: boolean, detailed: boolean) {
       const z = side * (x === 30 ? 8 : 4);
       model.round(timber, x, z, -4.5, 2.6, 1.15, 1.15, 6);
       if (detailed) model.round(rope, x, z, .9, 1.7, 1.3, 1.3, 6);
-      if (winter) model.round(snow, x, z, 2.6, 3.1, 1.22, 1, 6);
+      if (winter && detailed && x === 19 && side === 1) pierLantern(model, x, z);
+      else if (winter) model.round(snow, x, z, 2.6, 3.1, 1.22, 1, 6);
     }
   }
 }

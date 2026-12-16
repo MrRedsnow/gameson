@@ -146,7 +146,16 @@ const fragmentShader = common + `
     float shimmer = (swells.x * 0.62 + swells.y * 0.38) * detail;
     float slope = dot(n.xz, vec2(-0.75,0.95)) * detail;
     #ifdef ICE
+      #ifdef CHRISTMAS_ICE
+      // Pale shore ice gives way to deep winter blue with a soft band of
+      // green reflected light. Keep it anchored to the frozen surface.
+      float offshore = smoothstep(4.,126.,d);
+      float glow = sin(.012*p.x + .015*p.y + .76*swells.y);
+      vec3 color = mix(vec3(.64,.89,.92), vec3(.08,.26,.43), offshore);
+      color += vec3(.015,.13,.09)*smoothstep(-.4,1.,glow)*offshore*detail;
+      #else
       vec3 color = mix(vec3(0.42,0.80,0.90), vec3(0.25,0.53,0.76), smoothstep(4.,118.,d));
+      #endif
       color += vec3(0.75,0.8,0.6)*(shimmer * 0.052 + slope * 1.35);
       // Broken, sharply cut seams in the ice, strongest near the coast.
       vec2 cracks = abs(fract((p * mat2(.73,.68,-.68,.73) + 32.*swells.xy)/118.) - .5);
@@ -210,7 +219,7 @@ export function makeSea(board: Board, winter: boolean, detailed: boolean) {
       time: phase, coast: { value: map }, span: { value: span },
       ...(waves && { waves: { value: waves }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights) }),
     },
-    defines: winter ? { ICE: 1 } : {},
+    defines: winter ? { ICE: 1, ...(detailed && { CHRISTMAS_ICE: 1 }) } : {},
     vertexShader: waves ? common + oceanVertex : vertexShader,
     fragmentShader: waves ? common + oceanFragment : fragmentShader,
   });

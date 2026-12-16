@@ -13,7 +13,7 @@ const output = resolve(root, `.wrangler/test-artifacts/catan-3d-${process.pid}.c
 await mkdir(dirname(output), { recursive: true });
 await build({
   stdin: { contents: `
-    export { groundVariant } from "./components/catan/three/terrain";
+    export { groundVariant, makeTerrain } from "./components/catan/three/terrain";
     export { makeSea } from "./components/catan/three/sea";
     export { harborLayouts } from "./lib/catan-harbor";
     export { makeAmbient, visibleIsland } from "./components/catan/three/ambient";
@@ -29,7 +29,7 @@ await build({
 });
 after(() => rm(output, { force: true }));
 const {
-  groundVariant, makeSea, harborLayouts, makeAmbient, makePieces, makeBuildingPreview, buildingTarget, Vector3,
+  groundVariant, makeTerrain, makeSea, harborLayouts, makeAmbient, makePieces, makeBuildingPreview, buildingTarget, Vector3,
   animal, Miniature, AMBIENT_WILDLIFE_SPRITES,
   visibleIsland, installWeather, MeshLambertMaterial, AMBIENT_DURATIONS, isAmbientIceActor, isAmbientSeaActor, isAmbientWildlifeKind,
   ambientRandom, ambientHarborExclusions, createAmbientScene, validDolphinPath, validSailboatPath,
@@ -45,6 +45,7 @@ test("Sea meshes follow all three coastlines, calm the water at harbors and keep
         const { coast, span, time, waves } = material.uniforms;
         assert.equal(time, phase);
         assert.equal(Boolean(material.defines.ICE), winter);
+        assert.equal(Boolean(material.defines.CHRISTMAS_ICE), winter && detailed);
         assert.equal(Boolean(waves?.value.isDataTexture), detailed && !winter);
         assert.equal(surface.receiveShadow, detailed && !winter);
         if (waves) {
@@ -131,6 +132,54 @@ test("Each season has three distinct ground images per terrain, with different v
     for (const { hexes: [a,b] } of edges) if (b !== undefined) {
       assert.notEqual(groundVariant(hexes[a]), groundVariant(hexes[b]));
     }
+  }
+});
+
+test("Only detailed winter puts ornaments on moving firs and stationary presents in every forest variant", async t => {
+  // Only the texture atlas needs a browser. Inspect the actual batched geometry.
+  const context = {
+    drawImage() {}, save() {}, restore() {}, setTransform() {}, fillRect() {}, translate() {}, scale() {},
+    createRadialGradient: () => ({ addColorStop() {} }),
+  };
+  const original = { document: globalThis.document, Image: globalThis.Image };
+  t.after(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  });
+  globalThis.document = { createElement: () => ({ getContext: () => context }) };
+  globalThis.Image = class { async decode() {} };
+  const hexes = [0, 1, 2].map(q => ({ q, r: 0, id: q, x: (q - 1) * 108, y: 0, resource: "wood" }));
+  for (const winter of [false, true]) for (const detailed of [false, true]) {
+    const terrain = await makeTerrain({ id: "fir", board: { hexes }, robberHex: -1 }, winter, detailed);
+    assert.equal(terrain.children.length, 2);
+    const { position, color, windField } = terrain.children[1].geometry.attributes;
+    const gifts = new Set(), trees = new Set();
+    for (let i = 0; i < color.count; i++) {
+      // Red baubles and wrapping paper stand out against the snow and needles.
+      if (color.getX(i) < .5 || color.getY(i) > .05 || color.getZ(i) > .09) continue;
+      const field = Math.round(position.getX(i) / 108) + 1;
+      if (windField.getX(i)) {
+        assert.equal(windField.getX(i), field + 1);
+        trees.add(field);
+      } else {
+        const x = Math.abs(position.getX(i) - hexes[field].x);
+        const z = position.getZ(i);
+        assert.ok(z > 18 && z < 33, "Parcels leave the wildlife path clear");
+        assert.ok(.5 * x + .866 * z < 42, "Parcels stay inside the road boundary");
+        gifts.add(field);
+      }
+    }
+    const expected = new Set(winter && detailed ? [0, 1, 2] : []);
+    assert.deepEqual(trees, expected);
+    assert.deepEqual(gifts, expected);
+    const originalPositions = position.array.slice();
+    terrain.setRobber(1);
+    terrain.setRobber(-1);
+    assert.deepEqual(position.array, originalPositions);
+    terrain.children[0].material.map.dispose();
+    for (const child of terrain.children) { child.geometry.dispose(); child.material.dispose(); }
   }
 });
 

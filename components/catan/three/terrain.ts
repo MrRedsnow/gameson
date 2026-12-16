@@ -2,6 +2,7 @@ import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, Grou
 import type { CatanView, Hex } from "@/lib/catan";
 import { ambientRandom } from "@/lib/catan-ambient";
 import { installWeather } from "./ambient-weather";
+import { christmasFir, fenceGarland, present } from "./terrain-christmas";
 import { Scenery, ring, turn, type Point } from "./terrain-model";
 
 export function groundVariant({ q, r }: Pick<Hex, "q" | "r">) {
@@ -36,6 +37,7 @@ const straw = [0xffb211, 0xffdf46, 0xf89a0e, 0xffbf22, 0xffed86];
 class Landscape {
   private readonly sign: number;
   private readonly variation: number;
+  private readonly festive: boolean;
   // Only standing trees and growing crops bend. Timber and tied sheaves stay put.
   vegetationEnd = 0;
 
@@ -44,6 +46,7 @@ class Landscape {
     private readonly seed: string, private readonly variant: number, private readonly winter: boolean, private readonly detailed: boolean,
   ) {
     const rng = ambientRandom(seed);
+    this.festive = winter && detailed;
     this.sign = variant === 2 ? (rng() < .5 ? 1 : -1) : variant ? -1 : 1;
     this.variation = rng() * 2 - 1;
   }
@@ -194,21 +197,32 @@ class Landscape {
       const u = (x + rng() * 2 - 1) * this.sign;
       const v = z + rng() * 3 - 1.5 + (i === 2 ? this.variant * 3 : 0);
       const h = height * (.91 + rng() * .19) * (this.variant === 1 && x > 0 ? .79 : 1);
+      // Leave the near side of the grove open for a single decorated fir.
+      if (this.festive && (i === 7 || i === 8 || i >= 14)) return;
       // Size spreading crowns to fit the free space around their trunks.
       const clearance = Math.min(41.55 - Math.max(Math.abs(u), .5 * Math.abs(u) + .866 * Math.abs(v)),
         Math.hypot(u, v + 29) - 10.5, Math.hypot(u, v) - 14.5, Math.hypot(46.765 - Math.abs(u), 27 - Math.abs(v)) - 16.5);
       if (broadleaves.includes(i)) this.oak(u, v, Math.min(h, clearance / .41));
       else this.fir(u, v, Math.min(h, clearance / .32), i);
     });
-    if (this.variant === 1) this.fir(22 * this.sign, 21, 28 + this.variation * 3, 20);
+    if (this.festive) {
+      this.shade(24 * this.sign, 14, 15, 16);
+      christmasFir(this.mesh, 24 * this.sign, 14, 40 + this.variation * 2.5, this.variant);
+    } else if (this.variant === 1) this.fir(22 * this.sign, 21, 28 + this.variation * 3, 20);
     else this.oak(21 * this.sign, 23, 24 + this.variation);
     if (this.variant !== 2) this.shrubs(-28 * this.sign, 14, 3.2);
     else this.fir(-15 * this.sign, 28, 17, 14);
-    this.shrubs(23 * this.sign, 22, 3.8);
+    if (!this.festive) this.shrubs(23 * this.sign, 22, 3.8);
     this.vegetationEnd = this.mesh.vertexCount;
     const [logX, logZ] = [[20, 22], [18, 24], [22, 19]][this.variant];
     this.logs(-logX * this.sign, logZ + 1.35 * this.variation);
-    this.shrubs(18 * this.sign, 30, 3.2);
+    if (this.festive) {
+      // Keep the parcels on the ground during gusts. Leave the wildlife
+      // path in front of them and the opposite stack of logs clear.
+      this.shade(22 * this.sign, 26, 13, 8);
+      present(this.mesh, 18.1 * this.sign, 27, 8.7, .23 * this.sign, 0xd91032, 0xffd342);
+      present(this.mesh, 27.1 * this.sign, 24, 6.7, -.24 * this.sign, [0xffe6aa, 0x10ad91, 0xffbd2d][this.variant], 0xcc0b32);
+    } else this.shrubs(18 * this.sign, 30, 3.2);
     this.shrubs(-24 * this.sign, -9, 3.45);
     this.shrubs(32 * this.sign, -11, 3.22);
   }
@@ -343,7 +357,7 @@ class Landscape {
     this.mesh.strip(foot, waist, straw, .54, .83);
     this.mesh.strip(waist, ears, straw, .8, 1.12);
     this.mesh.fan(ears, [x, y + 1, z], straw);
-    this.mesh.strip(ring(x, y * .43, z, 2.34, n), ring(x, y * .58, z, 2.43, n), 0x773d1e);
+    this.mesh.strip(ring(x, y * .43, z, 2.34, n), ring(x, y * .58, z, 2.43, n), this.festive ? 0xcd1136 : 0x773d1e);
     if (this.detailed) ears.forEach(([u,,v], i) => {
       this.mesh.fan(ring(u, y, v, .85, 4), [u + .26, y + 2.29 + Math.sin(i), v], this.winter ? snow : straw);
     });
@@ -399,6 +413,7 @@ class Landscape {
     }
     for (const y of [3.45, 9.16]) this.mesh.beam(x + .78 * sn, y, z - .78 * cs, 19, 2.42, 1.48, angle, 0xe68c37, .16);
     if (this.winter) this.mesh.beam(x + .78 * sn, 11.56, z - .78 * cs, 19, .72, 1.52, angle, 0xe6f3f6);
+    if (this.festive) fenceGarland(this.mesh, x, z, angle);
     this.rock(-37 * s, -7 + v, 4.1);
     this.rock(-37 * s, -1, 3.2);
     for (const [u, w, r] of [[-37,4,2.4], [-36,9,2.36], [-18,-31,3.3], [37,-8,2], [36,1,2.9]]) this.shrubs(u * s, w, r);
@@ -441,6 +456,7 @@ class Landscape {
       const angle = rng() * turn, d = 32 + rng() * 5.6;
       const x = Math.cos(angle) * d, z = Math.sin(angle) * d;
       if (Math.abs(x) < 15 || Math.hypot(46.765 - Math.abs(x), 27 - Math.abs(z)) < 20.5) continue;
+      if (this.festive && hex.resource === "wood" && x * this.sign > 0 && z > 18) continue;
       if (hex.resource === "wool" && Math.abs(z) < 27) continue;
       const size = .78 + rng() * 1.49;
       if (grassland && this.detailed && i % 2) this.wildflowers(x, z, size);
@@ -474,8 +490,13 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
     // next to a sunlit lime meadow even beneath the winter snow.
     if (hex.resource === "wood" || hex.resource === "wool") {
       const forest = hex.resource === "wood";
-      ctx.globalCompositeOperation = forest ? "multiply" : "overlay";
-      ctx.fillStyle = forest ? (winter ? "#318474ac" : "#126865cf") : (winter ? "#c0ff3970" : "#bbff2599");
+      if (winter && detailed) {
+        ctx.globalCompositeOperation = forest ? "multiply" : "source-over";
+        ctx.fillStyle = forest ? "#0e775bce" : "#d4f5ea3d";
+      } else {
+        ctx.globalCompositeOperation = forest ? "multiply" : "overlay";
+        ctx.fillStyle = forest ? (winter ? "#318474ac" : "#126865cf") : (winter ? "#c0ff3970" : "#bbff2599");
+      }
       ctx.fillRect(left, top, size, size);
       ctx.globalCompositeOperation = "source-over";
     }

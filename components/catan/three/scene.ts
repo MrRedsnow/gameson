@@ -75,7 +75,8 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   const camera = new THREE.OrthographicCamera(-1,1,1,-1,.1,24000);
-  const sun = new THREE.DirectionalLight(winter ? 0xfff5e5 : 0xffefcf, 2.45);
+  const festive = winter && detailed;
+  const sun = new THREE.DirectionalLight(festive ? 0xffe8c5 : winter ? 0xfff5e5 : 0xffefcf, 2.45);
   sun.position.set(-420,590,275);
   sun.castShadow = detailed;
   const area = game.board.hexes.length > 29 ? 440 : 356;
@@ -85,7 +86,8 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
   sun.shadow.bias = -.00025;
   sun.shadow.normalBias = .44;
   sun.shadow.radius = 1.4;
-  world.add(sun, new THREE.HemisphereLight(winter ? 0xd8ecff : 0xfff9f2, winter ? 0x9caee3 : 0x9b839f, 1.74));
+  const sky = festive ? 0xb9d7ff : winter ? 0xd8ecff : 0xfff9f2;
+  world.add(sun, new THREE.HemisphereLight(sky, winter ? 0x9caee3 : 0x9b839f, 1.74));
 
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let parts: ReturnType<typeof makePieces> | undefined;

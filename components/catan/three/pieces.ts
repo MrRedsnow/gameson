@@ -35,6 +35,39 @@ function windowRoundel(model: Miniature, x: number, y: number, z: number, radius
   }
 }
 
+// Bake the decorations into the same painted mesh as the house. The brighter
+// gold beads stay warm on the shaded side of the roof without extra lights.
+const fir = "#075638";
+const ribbon = "#ea1339";
+const candle = new Color(2.3, 1.12, .17);
+function bow(model: Miniature, x: number, y: number, z: number) {
+  for (const side of [-1, 1]) {
+    const tip = x + side * 2.38;
+    model.cloth("#ae102f", [x, y, z], [tip, y - 1.86, z], [x + side * .74, y - 2.4, z]);
+    model.cloth(ribbon, [x, y, z + .52], [tip, y + 1.48, z], [tip, y - .78, z]);
+  }
+  model.round(candle, x, z + .45, y - .48, y + .59, .66, .55, 6);
+}
+
+function christmasGable(model: Miniature, x: number, half: number, peak: number, eave: number) {
+  const edge = 1.22 * half;
+  const low = peak + .64 - (peak - eave) * 1.22;
+  for (const side of [-1, 1]) {
+    model.beam(fir, [x, peak + .64, 9.2], [x + side * edge, low, 9.2], 1.55);
+    for (const t of [.34, .63, .92]) {
+      const y = peak + .64 - (peak + .64 - low) * t;
+      model.round(t === .63 ? ribbon : candle, x + side * edge * t, 10, y - .8, y + .55, .72, .62, 6);
+    }
+    // Let the garland dip between the two corners of the visible eave.
+    model.beam(fir, [x + edge, low, side * 9], [x + edge, low - 1.65, 0], 1.52);
+    for (const t of [.29, .75]) {
+      const y = low - 1.65 * (1 - t);
+      model.round(t === .29 ? ribbon : candle, x + edge + .82, side * t * 9, y - .79, y + .54, .7, .61, 6);
+    }
+  }
+  bow(model, x, peak + 1.36, 10.1);
+}
+
 function tower(model: Miniature, color: Color, winter: boolean, detailed: boolean) {
   // Bring the tower forward and left of the gable. At a south-facing
   // intersection the tile number sits directly above the street corner.
@@ -48,6 +81,12 @@ function tower(model: Miniature, color: Color, winter: boolean, detailed: boolea
   model.box(timber, [x, 9.5, z + 5], [3.2, 4.8, .5]);
   model.box(glow, [x, 9.5, z + 5.3], [1.7, 3.35, .3]);
   windowRoundel(model, x, 18.4, z + 5.1, 2.95);
+  if (winter && detailed) {
+    // A wreath around the clock leaves its hands visible at the board tilt.
+    const sprig = (i: number): Point => [x + 3.34 * Math.cos(i * Math.PI / 6), 19 + 3.34 * Math.sin(i * Math.PI / 6), z + 5.84];
+    for (let i = 0; i < 12; i++) model.beam(i % 2 ? fir : "#128053", sprig(i), sprig(i + 1), 1.38);
+    bow(model, x, 15.92, z + 6.58);
+  }
   if (detailed) {
     model.beam(timber, [x, 18.4, z+5.35], [x, 20, z+5.35], .4);
     model.beam(timber, [x, 18.4, z+5.35], [x+1.25, 17.7, z+5.35], .4);
@@ -137,6 +176,7 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
     } else if (winter) course(snow, 0, .28, 1.9, .8);
   }
   model.box(winter ? snow : trim, [x, peak + 1.8, 0], [1.85, 1.8, 18.8]);
+  if (winter && detailed) christmasGable(model, x, half, peak, eave);
   const [cx, cy, cz] = chimney[kind];
   model.box("#b3422b", [cx, cy - 5.5, cz], [3.25, 10.4, 3.25]);
   model.box(timber, [cx, cy - 1, cz], [4.1, 1.65, 4.1]);
@@ -164,6 +204,22 @@ function roadGeometry(playerColor: string, detailed: boolean) {
   return model.geometry();
 }
 
+function christmasHat(model: Miniature) {
+  // Keep the brim above the eyes and fold the tip off to one side.
+  model.round(snow, 0, 0, 19.35, 21.76, 7.59, 7.42, 12);
+  const rim = (x: number, y: number, radius: number) => Array.from({ length: 12 }, (_, i): Point =>
+    [x + radius * Math.cos(i * Math.PI / 6), y, radius * Math.sin(i * Math.PI / 6)]);
+  const base = rim(0, 21.76, 7.04), fold = rim(2.6, 26.4, 4.12);
+  for (let i = 0; i < base.length; i++) {
+    const next = (i + 1) % base.length;
+    model.face(ribbon, base[i], fold[i], fold[next], base[next]);
+    model.face(ribbon, fold[i], [5.4, 28.1, 0], fold[next]);
+  }
+  model.beam("#ce0f2d", [5, 26.5, 0], [8, 24.2, 0], 2.71);
+  model.round(snow, 8.6, .2, 20.86, 23.1, .84, 2.55);
+  model.round(snow, 8.6, .2, 23.1, 25.46, 2.55, .81);
+}
+
 function robberGeometry(winter: boolean, detailed: boolean) {
   const model = new Miniature();
   model.setFrame(0, 0, 0, 0, [1.32, 1.35, 1.18]);
@@ -173,8 +229,11 @@ function robberGeometry(winter: boolean, detailed: boolean) {
   model.round(cloak, 0, 0, 2.4, 12.5, 7, 4.4);
   model.round("#f32733", 0, 0, 10.8, 13.65, 6.7, 6.35);
   model.round(cloak, 0, 0, 13, 19.5, 7.1, 6.9);
-  model.round(cloak, 0, 0, 19.5, 23.2, 6.9, 3.4);
-  model.round(cloak, 0, 0, 23.2, 24.5, 3.4, .45);
+  if (winter && detailed) christmasHat(model);
+  else {
+    model.round(cloak, 0, 0, 19.5, 23.2, 6.9, 3.4);
+    model.round(cloak, 0, 0, 23.2, 24.5, 3.4, .45);
+  }
   model.box("#100e21", [0, 16.3, 6.45], [9, 4.9, 1.7]);
   model.cloth("#f32733", [-4, 12, 3], [-10.2, 10.5, 2], [-5, 9.5, 2.5]);
   for (const side of [-1, 1]) {
