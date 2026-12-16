@@ -9,6 +9,8 @@ import { animal, flock, flyer } from "./ambient-fauna";
 import { Miniature } from "./ambient-model";
 import { marine, traveler } from "./ambient-travelers";
 import { fieldEffect, weather, type TerrainWeather } from "./ambient-weather";
+import type { OceanWake } from "./sea";
+import { SAILBOAT_SCALE, voyage } from "./voyages";
 
 const turn = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 const flightHeight = (kind: AmbientKind) => kind === "forest_bird" ? 64 : kind === "gull" ? 45 : kind === "butterfly" ? 23 : 0;
@@ -32,7 +34,7 @@ function contactShadow(group: THREE.Group, kind: AmbientKind, winter: boolean) {
   return material;
 }
 
-function movingModel(group: THREE.Group, scene: AmbientScene, detailed: boolean, winter: boolean, mobile: boolean, water: boolean) {
+function movingModel(group: THREE.Group, scene: AmbientScene, detailed: boolean, winter: boolean, mobile: boolean, water: boolean, wake?: OceanWake) {
   const { kind, wildlifeSpecies, path, pathKind } = scene;
   const model = new Miniature(detailed);
   if (wildlifeSpecies) animal(model, wildlifeSpecies, winter);
@@ -67,6 +69,12 @@ function movingModel(group: THREE.Group, scene: AmbientScene, detailed: boolean,
     group.position.set(point.x, height, point.y);
     model.pose(Math.min(t, duration), kind === "pedestrian" ? movement : p);
     model.material.opacity = Math.min(1, t * 2.5, (1 - p) * scene.duration / 400);
+    if (wake && water && (kind === "pirate_ship" || kind === "sailboat")) {
+      // Express water samples in hull coordinates using the actual smoothed yaw.
+      const scale = kind === "pirate_ship" ? 1 : SAILBOAT_SCALE;
+      wake.wakePose.value.set(point.x, point.y, Math.cos(group.rotation.y) / scale, -Math.sin(group.rotation.y) / scale);
+      wake.wakeStrength.value = model.material.opacity;
+    }
     if (shadow) shadow.opacity = .54 * model.material.opacity;
   };
 }
@@ -104,12 +112,13 @@ export function visibleIsland({ camera, width, height }: BoardCameraFrame, { fit
 /** The caller supplies active time. No timers, animation loops or DOM
  * listeners outlive the board, and a paused scene never needs to catch up. */
 export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean, enabled: boolean,
-  previewKind?: AmbientKind, previewAtmosphere = false, waterEnabled = true, terrainWeather?: TerrainWeather) {
+  previewKind?: AmbientKind, previewAtmosphere = false, waterEnabled = true, terrainWeather?: TerrainWeather, wake?: OceanWake) {
   const group = new THREE.Group();
   group.name = "living-island";
   const { board } = game;
   const herd = flock(group, game, detailed, winter, previewKind === "sheep");
   terrainWeather?.reset();
+  if (wake) wake.wakeStrength.value = 0;
   if (!enabled) return {
     group, update: () => {}, setWater: () => {}, dispose: () => {},
     setGame: (next: CatanView) => herd.setBlocked(next.robberHex),
@@ -122,11 +131,15 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
   const compact = typeof window !== "undefined" ? window.matchMedia("(max-width: 639px)") : null;
   const state = { available: true, blocked: false, mobile: false, winterEnabled: winter };
   const random = ambientRandom(game.id + ":island-life");
-  const scheduler = new AmbientSchedule(random);
+  const scheduler = new AmbientSchedule(random, {
+    pirate_ship: { first: [350, 800], repeat: [40_000, 55_000] },
+    sailboat: { first: [18_000, 25_000], repeat: [43_000, 60_000] },
+  });
   const sky = weather(group, game, bounds, detailed, previewAtmosphere, terrainWeather, winter);
   const create = (kind: AmbientKind, area: AmbientBounds) => {
     // The permanent 3D flock moves independently of the transient wildlife queue.
     if (kind === "sheep") return null;
+    if (kind === "pirate_ship" || kind === "sailboat") return voyage(board, area, kind === "pirate_ship", random);
     // The 3D desert has a ridge at the back. Its dust rises 65 units
     // farther forward than the path used by the painted tile.
     const region = kind === "desert_dust" ? { ...area, y: area.y - 65 } : area;
@@ -149,7 +162,7 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
     group.add(root);
     const pose = scene.kind === "smoke" || scene.kind === "wind" || scene.kind === "desert_dust"
       ? fieldEffect(root, scene, game, winter, detailed, terrainWeather)
-      : movingModel(root, scene, detailed, winter, state.mobile, waterEnabled);
+      : movingModel(root, scene, detailed, winter, state.mobile, waterEnabled, wake);
     return { root, scene, pose };
   }
 
@@ -195,6 +208,7 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
     herd.update(seconds, blocked, viewport?.());
     sky(ms, state.mobile, blocked, waterEnabled);
     terrainWeather?.clearWind();
+    if (wake) wake.wakeStrength.value = 0;
     for (const { scene, pose } of actors.values()) {
       const elapsed = ms - scene.startedAt;
       pose(elapsed / 1000, elapsed / scene.duration);

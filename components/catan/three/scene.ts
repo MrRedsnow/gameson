@@ -195,7 +195,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     if (motionChanged || !before || state.ambient !== before.ambient ||
       state.previewKind !== before.previewKind || state.previewAtmosphere !== before.previewAtmosphere) {
       if (life) { life.dispose(); release(life.group); }
-      life = makeAmbient(state.game,winter,detailed,state.ambient && !motion.matches,state.previewKind,state.previewAtmosphere,state.water,ground.weather);
+      life = makeAmbient(state.game,winter,detailed,state.ambient && !motion.matches,state.previewKind,state.previewAtmosphere,state.water,ground.weather,sea.wake);
       world.add(life.group);
       elapsed = 0;
       renderer.shadowMap.needsUpdate = detailed;

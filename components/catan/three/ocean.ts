@@ -89,6 +89,8 @@ export const oceanVertex = waves + `
 
 export const oceanFragment = waves + `
   uniform bool receiveShadow;
+  uniform vec4 wakePose;
+  uniform float wakeStrength;
   #include <common>
   #include <packing>
   #include <shadowmap_pars_fragment>
@@ -175,6 +177,23 @@ export const oceanFragment = waves + `
     float foam = 1. - smoothstep(.8, 6., shore);
     foam += .41 * (1. - smoothstep(0., 3.5, breaker));
     foam = max(foam, .36 * (1. - smoothstep(.02, .24, abs(hull - 1.03 + .21 * undulation))));
+    // Let the same moving ripples that light the water break up the bow wave
+    // and the widening, gradually dispersing wash behind the stern.
+    if (wakeStrength > 0.) {
+      vec2 relative = p - wakePose.xy;
+      vec2 course = wakePose.zw;
+      float aft = 31. - dot(relative, course);
+      float side = abs(dot(relative, vec2(-course.y, course.x)) + 2.8 * (f.z - .5) + 1.8 * a.x);
+      if (aft > 0. && aft < 96. && side < 30.) {
+        float fade = wakeStrength * smoothstep(0., 8., aft) * (1. - smoothstep(52., 96., aft));
+        float width = 8. * smoothstep(0., 18., aft) + .16 * aft;
+        float crest = 1. - smoothstep(.4, 3.4 + .045 * aft, abs(side - width));
+        float trail = smoothstep(43., 61., aft) * (1. - smoothstep(1., 16., side));
+        float froth = max(crest, trail * .82) * fade;
+        color = mix(color, vec3(.07,.53,.64), froth * .68);
+        foam = max(foam, froth * (.75 + .4 * (f.a - .5)));
+      }
+    }
     float bubbles = smoothstep(.69, 1.26, foam + foamNoise) * min(1., 1.65 * foam);
     color = mix(color, vec3(.81, .97, 1.), bubbles * .92);
     // Reuse the island's sun shadow for piers, sails and coastal buildings.

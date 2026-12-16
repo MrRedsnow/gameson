@@ -129,6 +129,56 @@ function sled(model: Miniature) {
   }
 }
 
+function vesselWake(model: Miniature, size: number) {
+  // Keep the foam level with the sea while the hull rolls independently.
+  const foam = model.part();
+  foam.castShadow = false;
+  foam.scale.setScalar(size);
+  const wash = 0x78d9e8;
+  // The detailed ocean shades the continuous wash on the waves themselves.
+  if (!model.detailed) {
+    foam.oval(wash, [-14, .26, 0], [5.36, .44, 1.53]);
+    foam.oval(spray, [-13.84, .53, 0], [3.65, .34, .87]);
+  }
+  for (const side of sides) {
+    // The bow wave curls around the hull, then breaks into a widening V.
+    foam.oval(spray, [10.26, .48, side * 2.67], [3.92, .54, .77], 0, 0, side * .53);
+    if (model.detailed) {
+      foam.oval(spray, [4.82, .53, side * 4.39], [2.67, .28, .37], 0, 0, side * .11);
+    } else {
+      foam.oval(wash, [5.51, .32, side * 4.12], [4.57, .41, .74], 0, 0, side * .15);
+      foam.oval(wash, [-8.85, .29, side * 4.98], [8.14, .52, 1.12], 0, 0, side * .2);
+      foam.oval(spray, [-7.52, .58, side * 5.11], [5.71, .42, .73], 0, 0, side * .23);
+      foam.oval(spray, [-14.14, .46, side * 6.78], [3.68, .34, .52], 0, 0, side * .26);
+      foam.oval(spray, [-19.17, .39, side * 7.72], [1.73, .29, .31], 0, 0, side * .18);
+    }
+
+    // Stagger the two sides. Each burst shrinks away before it loops.
+    const bow = model.part(foam);
+    const crest = model.part(foam);
+    bow.castShadow = crest.castShadow = false;
+    bow.oval(spray, [0, 0, 0], [.78, .48, .58], 0, 0, side * .49);
+    bow.oval(0xffffff, [.53, .68, side * .51], [.28, .36, .29]);
+    crest.oval(0xffffff, [0, 0, 0], [2.37, .43, .69], 0, 0, side * .23);
+    crest.oval(spray, [-2.46, -.09, side * .32], [.79, .29, .43]);
+    if (model.detailed) {
+      bow.oval(spray, [-.88, .37, side * .86], [.36, .29, .26]);
+      bow.oval(0xffffff, [-.35, 1.01, side * .17], [.19, .23, .19]);
+      crest.oval(spray, [.85, -.16, -side * 1.64], [1.16, .32, .42], 0, 0, side * .18);
+    }
+    const offset = side > 0 ? .43 : 0;
+    model.motions.push(t => {
+      const burst = (t * 1.19 + offset) % 1;
+      const arc = Math.sin(Math.PI * burst);
+      bow.position.set(12.32 - 5.12 * burst, .53 + 1.14 * arc, side * (1.78 + 3.73 * burst));
+      bow.scale.setScalar(arc);
+      const trail = (t * .62 + offset) % 1;
+      crest.position.set(-4.32 - 15.91 * trail, .78, side * (4.38 + 3.37 * trail));
+      crest.scale.setScalar(Math.sin(Math.PI * trail));
+    });
+  }
+}
+
 function vessel(model: Miniature, pirate: boolean, ice: boolean, wakes: boolean, heading: number) {
   const boat = model.part();
   if (ice) {
@@ -175,10 +225,17 @@ function vessel(model: Miniature, pirate: boolean, ice: boolean, wakes: boolean,
   const sail = model.part(boat, [1.6, 0, 0]);
   if (pirate) {
     sail.fabric(0x252044, [[-3.77, 17], [3.77, 17], [5.61, 6.42], [-5.61, 6.42]]);
-    sail.fabric(0x393246, [[4.46, 15.73], [6.09, 6.3], [13.66, 6.36]]);
+    // The jib stays tied to the bow even when the square sail swings across.
+    boat.fabric(0x393246, [[6.06, 15.73], [7.69, 6.3], [15.26, 6.36]]);
+    if (model.detailed) boat.taper(leather, [1.75, 18.34, 0], [6.06, 15.73, 0], .095);
     sail.taper(timber, [-4.45, 17, 0], [4.45, 17, 0], .27);
     sail.taper(0xb65a28, [-5.87, 6.42, 0], [5.87, 6.42, 0], .24);
-    sail.fabric(charcoal, [[0, 21.03], [-5.81, 20.86], [-4.69, 19.89], [-6.15, 18.87], [0, 18.95]]);
+    const flag = model.part(sail);
+    flag.fabric(charcoal, [[0, 21.03], [-5.81, 20.86], [-4.69, 19.89], [-6.15, 18.87], [0, 18.95]]);
+    model.motions.push(t => {
+      flag.rotation.y = .28 * Math.sin(t * 5.4) + .12 * Math.sin(t * 8.6);
+      flag.scale.x = .94 + .06 * Math.cos(t * 10.8);
+    });
     for (const side of sides) {
       sail.oval(cream, [0, 13.46, side * .4], [1.98, 1.86, .32]);
       sail.block(cream, [0, 11.93, side * .43], [2.24, 1.31, .25]);
@@ -199,29 +256,26 @@ function vessel(model: Miniature, pirate: boolean, ice: boolean, wakes: boolean,
   }
   const size = pirate ? 2.49 : 1.52;
   boat.scale.setScalar(size);
-  if (wakes && !ice) {
-    const foam = model.part();
-    foam.castShadow = false;
-    foam.taper(spray, [-11, .33, 0], [-21, .29, 0], .85, .09);
-    for (const side of sides) {
-      foam.taper(0xf1fffa, [-5, .39, side * 3.55], [-20, .36, side * 7.71], .84, .19);
-      foam.taper(0x9feef5, [-6, .31, side * 3.75], [-15, .31, side * 5.2], .62, .18);
-      if (model.detailed) for (let i = 0; i < 4; ++i) {
-        foam.oval(spray, [-9 - i * 3, .48, side * (3.53 + i * .77)], [1.3, .47, .62]);
-      }
-    }
-    model.motions.push((t) => { foam.scale.set(size * (.99 + .09 * Math.sin(t * 3.9)), 1, size); });
+  if (ice) {
+    const tack = heading % 3 === 2 ? -.61 : .61;
+    model.motions.push(t => { sail.rotation.y = tack + .16 * Math.sin(t * 1.65); });
+    return;
   }
-  // Sheet to the opposite side on the second diagonal. Otherwise the sail
-  // turns edge-on and hides the ship's markings for the whole crossing.
-  const tack = (heading % 3 === 2 ? -1 : 1) * (ice ? .61 : .48);
+  if (wakes) vesselWake(model, size);
+  // Keep the same face of the sail in view for the whole passage. Trim to
+  // the actual course as the hull turns, without flipping at a vertical heading.
+  const course = -heading * Math.PI / 3;
+  const face = Math.round(course / Math.PI) * Math.PI;
+  const limit = pirate ? 1.31 : .95;
   model.motions.push((t) => {
-    sail.rotation.y = tack + .16 * Math.sin(t * 1.65);
-    if (!ice) {
-      boat.rotation.x = Math.sin(t * 2.3) * .081;
-      boat.rotation.z = Math.cos(t * 1.77) * .044;
-      boat.position.y = wakes ? Math.sin(t * 2.46) * .61 : 0;
-    }
+    const turn = face - (model.root.parent?.rotation.y ?? course);
+    const alignment = Math.cos(turn);
+    const trim = Math.atan2(Math.sin(turn), alignment) * .76 + .31 * alignment;
+    sail.rotation.y = Math.max(-limit, Math.min(limit, trim + .13 * Math.sin(t * 1.65)));
+    const chop = wakes ? Math.sin(t * 3.74) : 0;
+    boat.rotation.x = Math.sin(t * 2.3) * .081 + .018 * chop;
+    boat.rotation.z = Math.cos(t * 1.77) * .044 + .012 * chop;
+    boat.position.y = wakes ? Math.sin(t * 1.77) * .63 - .16 * Math.cos(t * 3.74) : 0;
   });
 }
 

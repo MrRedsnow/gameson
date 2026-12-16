@@ -18,6 +18,8 @@ await build({
     export { makeSea } from "./components/catan/three/sea";
     export { harborLayouts } from "./lib/catan-harbor";
     export { makeAmbient, visibleIsland } from "./components/catan/three/ambient";
+    export { voyage } from "./components/catan/three/voyages";
+    export { ambientPathPoint, pointInAmbientBounds, segmentDistance } from "./lib/catan-ambient";
     export { installWeather } from "./components/catan/three/ambient-weather";
     export { makePieces, makeBuildingPreview } from "./components/catan/three/pieces";
     export { buildingTarget } from "./components/catan/three/building-layout";
@@ -34,6 +36,7 @@ const {
   animal, Miniature, AMBIENT_WILDLIFE_SPRITES, MAX_ISLAND_YAW_DEGREES, MIN_BOARD_ZOOM,
   visibleIsland, installWeather, MeshLambertMaterial, AMBIENT_DURATIONS, isAmbientIceActor, isAmbientSeaActor, isAmbientWildlifeKind,
   ambientRandom, ambientHarborExclusions, createAmbientScene, validDolphinPath, validSailboatPath,
+  voyage, ambientPathPoint, pointInAmbientBounds, segmentDistance,
 } = createRequire(import.meta.url)(output);
 
 test("Sea meshes follow all three coastlines, calm the water at harbors and keep crests below the board", () => {
@@ -57,6 +60,7 @@ test("Sea meshes follow all three coastlines, calm the water at harbors and keep
         assert.equal(Boolean(material.defines.ICE), winter);
         assert.equal(Boolean(material.defines.CHRISTMAS_ICE), winter && detailed);
         assert.equal(Boolean(waves?.value.isDataTexture), detailed && !winter);
+        assert.equal(Boolean(material.uniforms.wakePose), detailed && !winter);
         assert.equal(surface.receiveShadow, detailed && !winter);
         if (waves) {
           assert.ok(waves.value.generateMipmaps);
@@ -122,6 +126,41 @@ test("Sea routes keep clear of the active view's moored boats after switching vi
       for (let i = 0; i < 32; i++) {
         const scene = createAmbientScene(kind, game, bounds, random);
         assert.ok(scene?.path && valid(game.board, bounds, scene.path), kind);
+      }
+    }
+  }
+});
+
+test("Curving 3D voyages protect the wake from shore and both kinds of harbor obstacles", () => {
+  const random = ambientRandom("offshore");
+  for (const tier of ["3-4", "5-6", "7-8"]) {
+    const board = createBoard(max => Math.floor(random() * max), tier);
+    const coast = board.edges.filter(edge => edge.hexes.length === 1);
+    const harbors = ambientHarborExclusions(board, "3d");
+    const w = Math.max(...board.vertices.map(v => v.x)) + 100;
+    for (const pirate of [true, false]) {
+      assert.equal(voyage(board, { x: -110, y: -95, width: 220, height: 190 }, pirate, random), null);
+      for (const [x, y] of [[w, w * 1.65], [w * 2, w], [w * 1.8, w * 1.8]]) {
+        const bounds = { x: -x, y: -y, width: 2 * x, height: 2 * y };
+        const plan = voyage(board, bounds, pirate, random);
+        assert.ok(plan);
+        const scale = pirate ? 1 : .62;
+        const at = p => ambientPathPoint(plan.path, p, plan.pathKind);
+        for (let step = 0; step <= 40; step++) {
+          const p = step / 40;
+          const a = at(p - .001), b = at(p + .001), center = at(p);
+          const yaw = Math.atan2(b.y - a.y, b.x - a.x);
+          assert.ok(pointInAmbientBounds(center, bounds, 41 * scale));
+          // Check the bow and both outer tips of the moving fan, in world space.
+          for (const [along, side] of [[42, 0], [-52, 21], [-52, -21]]) {
+            const point = {
+              x: center.x + scale * (along * Math.cos(yaw) - side * Math.sin(yaw)),
+              y: center.y + scale * (along * Math.sin(yaw) + side * Math.cos(yaw)),
+            };
+            for (const h of harbors) assert.ok(Math.hypot(point.x - h.point.x, point.y - h.point.y) >= h.radius);
+            for (const e of coast) assert.ok(segmentDistance(point, board.vertices[e.a], board.vertices[e.b]) >= 12);
+          }
+        }
       }
     }
   }
@@ -388,6 +427,38 @@ test("The automatic 3D schedule brings the whole living island to both detail le
   }
 });
 
+test("3D pirates arrive automatically, turn with their course and leave moving foam in both quality levels", () => {
+  const game = livingBoard();
+  const view = visibleIsland({ camera: { x: 0, y: 0 }, width: 1150, height: 880 },
+    { yaw: 0, elevation: 48 * Math.PI / 180, fit: 1 });
+  for (const detailed of [false, true]) {
+    const life = makeAmbient(game, false, detailed, true);
+    const pirate = () => life.group.getObjectByName("pirate_ship");
+    life.update(0, false, view);
+    life.update(1, true, view);
+    assert.ok(!pirate(), "A game action delays the first voyage");
+    life.update(1.5, false, view);
+    const ship = pirate();
+    assert.ok(ship);
+    const foam = ship.getObjectsByProperty("isMesh", true).filter(mesh => !mesh.castShadow);
+    const start = ship.position.clone(), yaw = ship.rotation.y;
+    const spray = foam.map(mesh => mesh.position.clone());
+    life.update(4, false, view);
+    assert.ok(ship.position.distanceTo(start) > 40);
+    assert.ok(Math.abs(ship.rotation.y - yaw) > .02);
+    assert.ok(foam.some((mesh, i) => mesh.position.distanceTo(spray[i]) > 1));
+    const traffic = new Set();
+    for (let t = 4.5; t <= 120; t += .5) {
+      life.update(t, false, view);
+      const active = life.group.children.filter(child => isAmbientSeaActor(child.name));
+      assert.ok(active.length <= 1);
+      if (active.length && active[0] !== ship) traffic.add(active[0].name);
+    }
+    for (const kind of ["pirate_ship", "sailboat", "dolphin"]) assert.ok(traffic.has(kind), kind);
+    life.dispose();
+  }
+});
+
 test("Routes follow the tilted camera at the actor's height and keep a voyage when water changes", () => {
   const camera = { x: 145, y: -127 };
   const yaw = MAX_ISLAND_YAW_DEGREES * Math.PI / 180, elevation = 38 * Math.PI / 180, fit = 1.18;
@@ -409,28 +480,39 @@ test("Routes follow the tilted camera at the actor's height and keep a voyage wh
   assert.ok(!life.group.getObjectByName("pirate_ship"), "No offshore voyage over a land-only viewport");
   life.dispose();
 
-  const sea = makeAmbient(game, false, true, true, "pirate_ship");
+  const { surface, wake } = makeSea(game.board, false, true);
+  const sea = makeAmbient(game, false, true, true, "pirate_ship", false, true, undefined, wake);
   sea.update(0);
+  const { wakePose, wakeStrength } = surface.material.uniforms;
+  assert.equal(wakeStrength.value, 0);
   sea.update(1);
   const ship = () => sea.group.getObjectByName("pirate_ship");
   const position = ship().position.clone();
+  assert.equal(wakeStrength.value, 1);
+  assert.deepEqual(wakePose.value.toArray(), [position.x, position.z, Math.cos(ship().rotation.y), -Math.sin(ship().rotation.y)]);
   const parts = () => ship().getObjectsByProperty("isMesh", true).length;
   const sailing = parts();
   sea.setWater(false);
   sea.update(1, false, view);
   assert.deepEqual(ship().position, position);
+  assert.equal(wakeStrength.value, 0);
   assert.ok(parts() < sailing);
   sea.update(2, false, view);
   assert.ok(ship().position.distanceTo(position) > 0);
   sea.setWater(true);
   sea.update(4);
   assert.equal(parts(), sailing);
+  assert.equal(wakeStrength.value, 1);
+  assert.equal(wakePose.value.x, ship().position.x);
   const surf = sea.group.children.filter(child => child.name === "surf");
   assert.ok(surf.some(wave => wave.visible));
   sea.setWater(false);
   sea.update(4);
   assert.ok(surf.every(wave => !wave.visible));
+  assert.equal(wakeStrength.value, 0);
   sea.dispose();
+  surface.material.dispose();
+  surface.geometry.dispose();
 });
 
 test("Moored boats share a single moving mesh with fixed piers and freeze on winter ice", () => {

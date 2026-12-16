@@ -249,15 +249,20 @@ const fragmentShader = common + `
   }
 `;
 
+export type OceanWake = { wakePose: { value: THREE.Vector4 }; wakeStrength: { value: number } };
+
 export function makeSea(board: Board, winter: boolean, detailed: boolean) {
   const { map, span } = coastField(board, detailed);
   const waves = detailed && !winter ? oceanTexture() : null;
   const phase = { value: 0 };
   const overview = { value: 0 };
+  // The scheduler admits one passing vessel at a time.
+  const wake: OceanWake | undefined = waves ? { wakePose: { value: new THREE.Vector4() }, wakeStrength: { value: 0 } } : undefined;
   const material = new THREE.ShaderMaterial({
     lights: !!waves,
     uniforms: {
       time: phase, coast: { value: map }, span: { value: span }, overview,
+      ...wake,
       ...(waves && { waves: { value: waves }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights) }),
     },
     defines: winter ? { ICE: 1, ...(detailed && { CHRISTMAS_ICE: 1 }) } : {},
@@ -278,5 +283,5 @@ export function makeSea(board: Board, winter: boolean, detailed: boolean) {
   function setZoom(zoom: number) {
     overview.value = winter ? 0 : 1 - THREE.MathUtils.smoothstep(zoom, MIN_BOARD_ZOOM, 1.22);
   }
-  return { surface, phase, setZoom };
+  return { surface, phase, setZoom, wake };
 }

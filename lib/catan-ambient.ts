@@ -16,6 +16,8 @@ export type AmbientScene = {
   point?: AmbientPoint; path?: AmbientPoint[]; pathKind?: "bezier" | "polyline"; hexId?: number; sheepIndex?: number;
   roadEdges?: number[]; windFields?: number[]; wildlifeSpecies?: WildlifeSpecies; heading?: number; vertexId?: number;
 };
+type AmbientPlan = Omit<AmbientScene, "id" | "startedAt" | "duration" | "kind"> & { duration?: number };
+type AmbientTiming = { first: readonly [number, number]; repeat: readonly [number, number] };
 
 export function isAmbientSeaCreatureKind(kind: AmbientKind): kind is SeaCreatureKind { return kind === "leviathan" || kind === "sea_serpent"; }
 export function isAmbientIceActor(kind: AmbientKind): kind is IceActorKind {
@@ -170,7 +172,8 @@ export function ambientPath(points: readonly AmbientPoint[], pathKind: AmbientSc
 export function ambientPolylineLength(points: readonly AmbientPoint[]) { return points.slice(1).reduce((sum, point, index) => sum + distance(points[index], point), 0); }
 export const AMBIENT_WALK_SPEED = 20;
 export const AMBIENT_WALK_REST = 1200;
-export function ambientSceneDuration(kind: AmbientKind, details: Pick<AmbientScene, "path">) {
+export function ambientSceneDuration(kind: AmbientKind, details: AmbientPlan) {
+  if (details.duration !== undefined) return details.duration;
   // Even a single starting road gives a villager enough time to be noticed.
   return kind === "pedestrian" && details.path ? Math.max(7000, Math.round(ambientPolylineLength(details.path) / AMBIENT_WALK_SPEED * 1000) + AMBIENT_WALK_REST) : AMBIENT_DURATIONS[kind];
 }
@@ -527,7 +530,7 @@ export function ambientRoadRoute(board: Board, bounds: AmbientBounds, random: ()
   return { roadEdges: roadEdges.slice(0, destination), pathKind: "polyline" as const, path: routeVertices.slice(0, destination + 1).map((id) => ({ x: board.vertices[id].x, y: board.vertices[id].y })) };
 }
 
-export function createAmbientScene(kind: AmbientKind, game: AmbientGame, bounds: AmbientBounds, random: () => number): Omit<AmbientScene, "id" | "startedAt" | "duration" | "kind"> | null {
+export function createAmbientScene(kind: AmbientKind, game: AmbientGame, bounds: AmbientBounds, random: () => number): AmbientPlan | null {
   if (isAmbientWildlifeKind(kind)) return wildlifeRoute(kind, game, bounds, random);
   if (kind === "dolphin") { const path = dolphinPath(game.board, bounds, random); return path ? { path, pathKind: "bezier" } : null; }
   if (kind === "sailboat" || kind === "pirate_ship" || isAmbientIceActor(kind)) return seaPassage(game.board, bounds, random, kind);
@@ -628,9 +631,11 @@ export class AmbientSchedule {
   private available = false;
   private disposed = false;
   private winterEnabled = false;
-  constructor(private random: () => number = Math.random) {}
+  constructor(private random: () => number = Math.random, private timing: Partial<Record<AmbientKind, AmbientTiming>> = {}) {}
   prune(keep: (scene: AmbientScene) => boolean) { this.scenes = this.scenes.filter(keep); }
   private delay(kind: AmbientKind, first = false) {
+    const custom = this.timing[kind];
+    if (custom) return lerp(...(first ? custom.first : custom.repeat), this.random());
     const intervals = this.winterEnabled && kind === "smoke"
       ? (first ? WINTER_SMOKE_FIRST_INTERVAL : WINTER_SMOKE_INTERVAL)
       : (first ? AMBIENT_FIRST_INTERVALS : AMBIENT_INTERVALS)[kind];
