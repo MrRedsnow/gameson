@@ -18,12 +18,13 @@ await build({
     export { makeSea } from "./components/catan/three/sea";
     export { harborLayouts } from "./lib/catan-harbor";
     export { makeAmbient, visibleIsland } from "./components/catan/three/ambient";
-    export { voyage } from "./components/catan/three/voyages";
+    export { swim, voyage } from "./components/catan/three/voyages";
     export { ambientPathPoint, pointInAmbientBounds, segmentDistance } from "./lib/catan-ambient";
     export { installWeather } from "./components/catan/three/ambient-weather";
     export { makePieces, makeBuildingPreview } from "./components/catan/three/pieces";
     export { buildingTarget } from "./components/catan/three/building-layout";
-    export { MeshLambertMaterial, Vector3 } from "three";
+    export { Box3, MeshLambertMaterial, Vector3 } from "three";
+    export { marine } from "./components/catan/three/ambient-travelers";
     export { animal } from "./components/catan/three/ambient-fauna";
     export { Miniature } from "./components/catan/three/ambient-model";
     export { AMBIENT_DURATIONS, AMBIENT_WILDLIFE_SPRITES, ambientRandom, ambientHarborExclusions, createAmbientScene, isAmbientIceActor, isAmbientSeaActor, isAmbientWildlifeKind, validDolphinPath, validSailboatPath } from "./lib/catan-ambient";
@@ -36,7 +37,7 @@ const {
   animal, Miniature, AMBIENT_WILDLIFE_SPRITES, MAX_ISLAND_YAW_DEGREES, MIN_BOARD_ZOOM,
   visibleIsland, installWeather, MeshLambertMaterial, AMBIENT_DURATIONS, isAmbientIceActor, isAmbientSeaActor, isAmbientWildlifeKind,
   ambientRandom, ambientHarborExclusions, createAmbientScene, validDolphinPath, validSailboatPath,
-  voyage, ambientPathPoint, pointInAmbientBounds, segmentDistance,
+  Box3, marine, swim, voyage, ambientPathPoint, pointInAmbientBounds, segmentDistance,
 } = createRequire(import.meta.url)(output);
 
 test("Sea meshes follow all three coastlines, calm the water at harbors and keep crests below the board", () => {
@@ -427,7 +428,7 @@ test("The automatic 3D schedule brings the whole living island to both detail le
   }
 });
 
-test("3D pirates arrive automatically, turn with their course and leave moving foam in both quality levels", () => {
+test("3D sea traffic starts with a turning pirate ship and includes both monsters within two minutes", () => {
   const game = livingBoard();
   const view = visibleIsland({ camera: { x: 0, y: 0 }, width: 1150, height: 880 },
     { yaw: 0, elevation: 48 * Math.PI / 180, fit: 1 });
@@ -454,9 +455,81 @@ test("3D pirates arrive automatically, turn with their course and leave moving f
       assert.ok(active.length <= 1);
       if (active.length && active[0] !== ship) traffic.add(active[0].name);
     }
-    for (const kind of ["pirate_ship", "sailboat", "dolphin"]) assert.ok(traffic.has(kind), kind);
+    for (const kind of ["pirate_ship", "sailboat", "dolphin", "leviathan", "sea_serpent"]) assert.ok(traffic.has(kind), kind);
     life.dispose();
   }
+});
+
+test("3D swimming routes clear the coast, moored boats and harbor signs even in narrow views", () => {
+  for (const [tier, seed, width, height] of [["3-4", 47, 648, 685], ["5-6", 44, 854, 718], ["7-8", 5, 960, 1410]]) {
+    const random = ambientRandom("ocean" + seed);
+    const board = createBoard(max => Math.floor(random() * max), tier);
+    const coast = board.edges.filter(e => e.hexes.length === 1);
+    const ports = ambientHarborExclusions(board, "3d");
+    for (const kind of ["dolphin", "leviathan", "sea_serpent"]) {
+      assert.equal(swim(board, { x: -80, y: -70, width: 160, height: 140 }, kind, random), null);
+      for (const zoom of [1, MIN_BOARD_ZOOM]) {
+        const bounds = { x: -width / (2 * zoom), y: -height / (2 * zoom), width: width / zoom, height: height / zoom };
+        const route = swim(board, bounds, kind, random);
+        assert.ok(route, tier + " " + kind);
+        assert.equal(route.pathKind, "bezier");
+        const clearance = kind === "dolphin" ? 30 : 41;
+        for (let i = 0; i <= 30; i++) {
+          const center = ambientPathPoint(route.path, i / 30, route.pathKind);
+          assert.ok(pointInAmbientBounds(center, bounds, clearance));
+          for (const port of ports) assert.ok(Math.hypot(center.x - port.point.x, center.y - port.point.y) >= port.radius + clearance);
+          for (const edge of coast) assert.ok(segmentDistance(center, board.vertices[edge.a], board.vertices[edge.b]) >= 12 + clearance);
+        }
+      }
+    }
+  }
+});
+
+test("Dolphins clear the waves twice and both monsters emerge and submerge in either 3D style", () => {
+  for (const detailed of [true, false]) for (const kind of ["dolphin", "leviathan", "sea_serpent"]) {
+    const model = new Miniature(detailed);
+    marine(model, kind, false);
+    model.finish();
+    const at = p => {
+      model.pose(p * (kind === "dolphin" ? 8 : 14), p);
+      return new Box3().setFromObject(model.root, true);
+    };
+    if (kind === "dolphin") {
+      for (const p of [.28, .72]) assert.ok(at(p).min.y > 8, "The whole dolphin rises above the surface");
+      for (const p of [0, .5, 1]) assert.ok(at(p).min.y < 0);
+    } else {
+      assert.ok(at(0).max.y < 0);
+      assert.ok(at(.4).max.y > 18);
+      assert.ok(at(1).max.y < 0);
+    }
+  }
+});
+
+test("The detailed sea follows the swimming animal and releases its foam on a leap or water toggle", () => {
+  const game = livingBoard();
+  const { surface, wake } = makeSea(game.board, false, true);
+  const view = () => ({ x: -800, y: -650, width: 1600, height: 1300, harborView: "3d" });
+  for (const kind of ["dolphin", "leviathan", "sea_serpent"]) {
+    const life = makeAmbient(game, false, true, true, kind, false, true, undefined, wake);
+    life.update(0, false, view);
+    life.update(2.24, false, view);
+    assert.equal(wake.swimmer.value.y, kind === "dolphin" ? 0 : 1);
+    life.update(4, false, view);
+    const swimmer = () => life.group.getObjectByName(kind);
+    const at = swimmer().position.clone();
+    assert.equal(wake.swimmer.value.y, 1);
+    assert.equal(wake.wakePose.value.x, at.x);
+    assert.equal(wake.wakePose.value.y, at.z);
+    assert.ok(swimmer().getObjectsByProperty("isMesh", true).some(m => !m.castShadow));
+    life.setWater(false);
+    life.update(4, false, view);
+    assert.equal(wake.wakeStrength.value, 0);
+    assert.deepEqual(swimmer().position, at);
+    assert.ok(swimmer().getObjectsByProperty("isMesh", true).every(m => m.castShadow));
+    life.dispose();
+  }
+  surface.material.dispose();
+  surface.geometry.dispose();
 });
 
 test("Routes follow the tilted camera at the actor's height and keep a voyage when water changes", () => {

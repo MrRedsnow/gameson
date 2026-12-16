@@ -91,6 +91,7 @@ export const oceanFragment = waves + `
   uniform bool receiveShadow;
   uniform vec4 wakePose;
   uniform float wakeStrength;
+  uniform vec2 swimmer;
   #include <common>
   #include <packing>
   #include <shadowmap_pars_fragment>
@@ -182,9 +183,23 @@ export const oceanFragment = waves + `
     if (wakeStrength > 0.) {
       vec2 relative = p - wakePose.xy;
       vec2 course = wakePose.zw;
-      float aft = 31. - dot(relative, course);
+      float along = dot(relative, course);
+      float aft = 31. - along;
       float side = abs(dot(relative, vec2(-course.y, course.x)) + 2.8 * (f.z - .5) + 1.8 * a.x);
-      if (aft > 0. && aft < 96. && side < 30.) {
+      if (swimmer.x > 0.) {
+        // A faint silhouette follows the animal under the water. Only the
+        // part breaking the surface churns up a ribbon of foam on each side.
+        if (abs(along) < 70. && side < 36.) {
+          float outline = length(vec2(along / 48., side / swimmer.x));
+          float contact = swimmer.y;
+          float shade = 1. - smoothstep(.44, 1.45, outline);
+          color *= 1. - wakeStrength * shade * (.29 + .27 * contact);
+          float wash = 1. - smoothstep(.02, .38, abs(outline - 1.));
+          float tail = smoothstep(18., 42., -along) * (1. - smoothstep(42., 70., -along));
+          wash = max(wash, tail * (1. - smoothstep(1., swimmer.x, side)) * .7);
+          foam = max(foam, wash * contact * wakeStrength * (.28 + .54 * f.a));
+        }
+      } else if (aft > 0. && aft < 96. && side < 30.) {
         float fade = wakeStrength * smoothstep(0., 8., aft) * (1. - smoothstep(52., 96., aft));
         float width = 8. * smoothstep(0., 18., aft) + .16 * aft;
         float crest = 1. - smoothstep(.4, 3.4 + .045 * aft, abs(side - width));

@@ -279,23 +279,40 @@ function vessel(model: Miniature, pirate: boolean, ice: boolean, wakes: boolean,
   });
 }
 
+// Keep the shadow and wash in sync with the animal breaking the surface.
+export function monsterSurface(p: number) {
+  const u = Math.max(0, Math.min(1, p / .13, (.97 - p) / .16));
+  return u * u * (3 - 2 * u);
+}
+
 function serpent(model: Miniature) {
-  const head = model.part();
-  head.oval(0x209566, [19, 9, 0], [5, 11, 4.82], -.33);
-  head.oval(0xffcd6b, [22.2, 8, 0], [2.67, 10.1, 3.62], -.33);
-  head.oval(0x70c851, [25, 18, 0], [7, 5.3, 5.37]);
-  head.oval(0xffcd6b, [30, 16.03, 0], [5.25, 1.63, 3.78]);
-  head.oval(0x70c851, [30, 17.96, 0], [5.9, 1.71, 3.84]);
+  // Pivot at the base of the neck so the snout can turn as the body coils.
+  const head = model.part(model.root, [15, 0, 0]);
+  head.oval(0x209566, [4, 9, 0], [5, 11, 4.82], -.33);
+  head.oval(0xffcd6b, [7.2, 8, 0], [2.67, 10.1, 3.62], -.33);
+  head.oval(0x70c851, [10, 18, 0], [7, 5.3, 5.37]);
+  const jaw = model.part(head, [10, 16, 0]);
+  jaw.oval(0xffcd6b, [5, 0, 0], [5.25, 1.63, 3.78]);
+  jaw.oval(0x843d47, [5.6, .85, 0], [4.52, .87, 3.5]);
+  head.oval(0x70c851, [15, 18.36, 0], [5.9, 1.86, 3.84]);
   for (const side of sides) {
-    head.taper(gold, [22, 21, side * 2], [18, 27, side * 4], 1.86, 0);
-    head.oval(gold, [27, 19, side * 4.8], [1.42, 1.44, .85]);
-    head.oval(charcoal, [27.23, 19, side * 5.32], [.42, 1.04, .5]);
-    head.oval(0x175543, [33.54, 19.02, side * 1.4], [.78, .31, .46]);
-    if (model.detailed) head.taper(0x175543, [25, 21, side * 4.1], [29.12, 20.25, side * 3.64], .79, .39);
+    head.taper(gold, [7, 21, side * 2], [3, 27, side * 4], 1.86, 0);
+    head.oval(gold, [12, 19.5, side * 4.8], [1.8, 1.79, 1.09]);
+    head.oval(charcoal, [12.4, 19.8, side * 5.43], [.58, 1.22, .58]);
+    head.oval(0x175543, [18.54, 19.57, side * 1.4], [.78, .31, .46]);
+    head.taper(cream, [17.71, 17.69, side * 2.51], [17.46, 15.9, side * 2.51], .61, .04);
+    if (model.detailed) {
+      head.oval(cream, [12.68, 20.46, side * 5.76], [.28, .28, .28]);
+      head.taper(0x175543, [10, 21, side * 4.1], [14.12, 20.95, side * 3.64], .79, .39);
+    }
   }
-  model.motions.push((t) => {
-    head.position.y = Math.sin(t * 2.36) * 1.4;
-    head.position.z = 3.18 * Math.sin(t * 1.72);
+  model.motions.push((t, p) => {
+    const surface = monsterSurface(p);
+    head.position.y = 1.2 + 1.9 * Math.sin(t * 2.36) - 34 * (1 - surface);
+    head.position.z = 3.48 * Math.sin(t * 1.72);
+    head.rotation.y = -.23 * Math.cos(t * 1.72);
+    head.rotation.z = .06 + .15 * Math.cos(t * 2.36) - .18 * (1 - surface);
+    jaw.rotation.z = -.26 * Math.max(0, Math.sin(t * 1.65)) ** 2;
   });
   const count = model.detailed ? 11 : 8;
   for (let i = 0; i < count; i++) {
@@ -304,15 +321,21 @@ function serpent(model: Miniature) {
     const radius = 5.05 - u * 2.5;
     segment.oval(0x29a16d, [0, 0, 0], [model.detailed ? 5.25 : 7.5, radius, radius]);
     segment.taper(0xe4b165, [0, radius * .64, 0], [-1.56, radius + 2.14, 0], 1.36, .05);
-    model.motions.push((t) => {
-      segment.position.y = .9 + 3.9 * Math.sin(t * 2.36 - u * 9.5);
-      segment.position.z = 3.18 * Math.sin(t * 1.72 - u * 6.5);
+    model.motions.push((t, p) => {
+      // The crest travels from neck to tail. Tilt each section along its
+      // neighbours so the raised arches stay connected on both detail levels.
+      const vertical = t * 2.36 - u * 9.5, lateral = t * 1.72 - u * 6.5;
+      const lift = 1.9 + 4.1 * Math.min(1, u * 3);
+      segment.position.y = 1.2 + lift * Math.sin(vertical) - (34 - 16 * u) * (1 - monsterSurface(p - u * .03));
+      segment.position.z = 3.48 * Math.sin(lateral);
+      segment.rotation.z = Math.atan(.205 * lift * Math.cos(vertical));
+      segment.rotation.y = -.44 * Math.cos(lateral);
     });
   }
 }
 
 function leviathan(model: Miniature) {
-  const slate = 0x527993;
+  const slate = 0x668aa1;
   const dark = 0x24465f;
   const body = model.part();
   body.oval(slate, [1, 1, 0], [26, 12, 11.7]);
@@ -325,84 +348,170 @@ function leviathan(model: Miniature) {
   const tail = model.part(body, [-17, 1, 0]);
   tail.taper(slate, [0, 0, 0], [-13, 1, 0], 8.13, 2.18);
   for (const side of sides) {
-    body.oval(gold, [21, 5.54, 9.12 * side], [1.56, 1.29, .89]);
-    body.oval(charcoal, [21.37, 5.55, 9.82 * side], [.64, .89, .58]);
-    body.oval(dark, [20, 7.23, side * 8.16], [3.77, .97, .81], -.15);
-    body.oval(dark, [1, .63, side * 12.44], [9, 2.39, 3.97], .32, 0, side * .56);
+    body.oval(gold, [21, 5.54, 9.12 * side], [2, 1.76, 1.2]);
+    body.oval(charcoal, [21.57, 5.85, 10.02 * side], [.79, 1.02, .72]);
+    body.oval(dark, [20, 7.29, side * 8.16], [4.27, .99, 1.12], -.15);
+    body.oval(dark, [29, 7.69, side * 2.12], [1.23, .47, .83], -.53);
+    const flipper = model.part(body, [4, 1, side * 9.5]);
+    flipper.oval(dark, [-3, 0, side * 3.3], [9, 2.39, 3.67], .21, 0, side * .48);
+    model.motions.push(t => {
+      flipper.rotation.x = side * (.14 + .54 * Math.sin(t * 2.83));
+      flipper.rotation.y = side * .19 * Math.cos(t * 2.83);
+    });
     tail.oval(dark, [-14.45, 1.58, side * 5], [4.5, 1.46, 7.37], 0, side * -.38, side * -.57);
-    if (model.detailed) for (let i = 0; i < 4; ++i) {
+    for (let i = 0; i < 4; ++i) {
       const x = -13 + i * 4.26;
       body.oval(0x9ebec6, [x, 7.77, side * (9.67 - .013 * x * x)], [2.04, .55, .81], .35);
     }
   }
-  model.motions.push(t => {
-    body.position.y = 1.05 + 2.1 * Math.sin(1.42 * t);
-    body.rotation.z = Math.cos(t * 1.42) * .084;
-    tail.rotation.z = Math.sin(t * 2.83) * .39;
+  model.motions.push((t, p) => {
+    // The snout rises first, then the back rolls through the water. As the
+    // head pitches down the flukes lift clear before following it under.
+    const surface = monsterSurface(p);
+    const crossing = 4 * surface * (1 - surface);
+    const plunge = p > .8 ? crossing : 0;
+    body.position.y = 2.2 + 3.7 * Math.sin(1.42 * t) - 27 * (1 - surface);
+    body.rotation.z = .19 * Math.cos(t * 1.42) + .29 * crossing - .81 * plunge;
+    body.rotation.x = .18 * Math.sin(t * 1.16);
+    tail.rotation.z = .56 * Math.sin(t * 2.83) - .55 * plunge;
+    tail.rotation.y = .17 * Math.cos(t * 1.42);
   });
 }
 
 function creatureWake(model: Miniature, wide: boolean) {
-  const foam = model.part();
-  foam.castShadow = false;
-  for (const side of sides) {
-    for (let i = 0; i < 4; ++i) {
+  // The detailed renderer shades the wash directly on the moving ocean.
+  if (!model.detailed) {
+    const foam = model.part();
+    foam.castShadow = false;
+    for (const side of sides) for (let i = 0; i < 4; ++i) {
       const z = (wide ? 12 : 7) - (i === 0 || i === 3 ? 3 : 0);
       foam.oval(spray, [23 - i * 17, .49, z * side], [5.4 + (i % 2) * 2.2, .54, .71], 0, 0, side * (.24 - .15 * i));
-      if (model.detailed) foam.oval(0x97e2ef, [19 - i * 17, .32, (z + 2.6) * side], [3.6, .32, .47], 0, 0, side * (.28 - .17 * i));
     }
+    model.motions.push((t, p) => {
+      const surface = monsterSurface(p);
+      // The long neck breaks the water first. On the leviathan's final
+      // plunge the last foam belongs to its raised tail instead.
+      foam.position.x = (1 - surface) * (wide && p > .81 ? -21 : 22);
+      foam.scale.set(surface, surface, Math.sqrt(surface) * (1 + .11 * Math.sin(t * 2.7)));
+    });
   }
-  model.motions.push(t => { foam.scale.z = 1 + .11 * Math.sin(t * 2.7); });
+  for (const side of sides) {
+    const splash = model.part();
+    splash.castShadow = false;
+    splash.oval(0x97e2ef, [0, 0, 0], [3.61, .71, .86], 0, 0, side * .37);
+    splash.oval(spray, [-.62, .83, 0], [2.28, .75, .77], -.14, 0, side * .38);
+    for (let i = 0; i < (model.detailed ? 5 : 2); i++) {
+      const height = 2.3 + i % 3;
+      splash.oval(spray, [1.7 - 1.3 * i, height, side * (1 + i * .38)], [.4, .58, .43]);
+    }
+    model.motions.push((t, p) => {
+      const surface = monsterSurface(p);
+      const phase = (t * 1.12 + (side > 0 ? .43 : 0)) % 1;
+      const arc = Math.sin(Math.PI * phase) * surface;
+      const dip = wide && p > .81 ? 44 * (1 - surface) : 0;
+      splash.position.set(23 - 13 * phase - dip, .46, side * ((wide ? 9 : 5) + 4 * phase));
+      splash.scale.set(arc, arc * (1 + 6 * (1 - surface)), arc);
+    });
+  }
+}
+
+const dolphinPhase = (p: number) => (p - (p < .5 ? .13 : .57)) / .3;
+
+function dolphinLeap(progress: number) {
+  const q = dolphinPhase(progress);
+  return Math.max(0, 4 * q * (1 - q));
+}
+
+export function dolphinSurface(p: number) {
+  return 1 - Math.min(1, dolphinLeap(p) * 1.9 + Math.max(0, (p - .9) * 14));
 }
 
 function dolphin(model: Miniature, water: boolean) {
-  const blue = 0x5898de;
+  const blue = 0x79c6fa, fin = 0x387fc4, belly = 0xe8feff;
   const body = model.part();
   body.oval(blue, [1.3, 0, 0], [6.81, 3.11, 2.94]);
-  body.oval(0xe8feff, [2, -.97, 0], [6.29, 2.28, 2.62]);
-  body.oval(blue, [7.6, -.35, 0], [2.9, .88, 1.21]);
-  body.taper(blue, [-1.43, 2, 0], [-3.33, 5.29, 0], 1.38, 0);
+  body.oval(blue, [5.32, .33, 0], [3.04, 2.46, 2.36]);
+  body.oval(belly, [2.22, -1.09, 0], [6.18, 2.16, 2.65]);
+  body.oval(blue, [8, -.46, 0], [2.93, .8, 1.13]);
+  body.oval(belly, [8.14, -.96, 0], [2.58, .48, .98]);
+  body.taper(fin, [-1.45, 2, 0], [-2.63, 4.52, 0], 1.46, .71);
+  body.taper(fin, [-2.63, 4.52, 0], [-4.02, 5.67, 0], .71, .08);
   const tail = model.part(body, [-2.91, 0, 0]);
   tail.taper(blue, [0, 0, 0], [-6.14, 0, 0], 2.3, .64);
+  const flukes = model.part(tail, [-6.14, 0, 0]);
   for (const side of sides) {
-    body.oval(blue, [.2, -.83, side * 3.48], [1.12, .53, 2.48], 0, .41 * side, -.7 * side);
-    body.oval(charcoal, [5.82, .72, side * 2.03], [.71, .74, .59]);
-    body.oval(0xffffff, [6.02, .99, side * 2.48], [.22, .25, .23]);
-    tail.oval(blue, [-6.45, 0, side * 1.71], [1.25, .48, 2.39], 0, -.21 * side, -.49 * side);
+    body.oval(charcoal, [5.82, .72, side * 2.28], [.75, .76, .52]);
+    body.oval(0xffffff, [6.02, 1, side * 2.69], [.23, .24, .22]);
+    flukes.oval(fin, [-.42, 0, side * 1.87], [1.21, .46, 2.54], 0, -.17 * side, -.51 * side);
+    const flipper = model.part(body, [1.3, -.75, side * 2.16]);
+    flipper.oval(fin, [-1.28, 0, side * 1.82], [1.06, .48, 2.84], 0, 0, -.64 * side);
+    model.motions.push((t, p) => {
+      flipper.rotation.x = side * (.4 + .13 * Math.sin(5.2 * t) - .59 * dolphinLeap(p));
+    });
   }
   model.motions.push((t, p) => {
-    tail.rotation.z = Math.sin(t * 6.4) * .34;
-    const arc = Math.max(0, Math.min(1, (p - .25) * 2)) * Math.PI;
-    body.position.y = -.86 + 10 * Math.sin(arc) ** 2;
-    body.rotation.z = .92 * Math.sin(2 * arc);
+    const q = dolphinPhase(p), rise = dolphinLeap(p);
+    const height = p < .5 ? 10.1 : 11.6;
+    // Continue the parabola just under the surface. The nose turns up
+    // before takeoff and the tail follows it into the water on re-entry.
+    const distance = Math.min(1, Math.max(0, -q, q - 1) * 5);
+    const dip = .8 * distance * (1 - distance) ** 2;
+    const swimming = distance ** 2 * (3 - 2 * distance);
+    const dive = Math.max(0, (p - .9) * 10);
+    const pitch = Math.atan((1 - 2 * Math.max(0, Math.min(1, q))) * height / 7.6);
+    body.position.y = -.48 + height * (rise - dip) + .45 * swimming * Math.sin(4.3 * t) - 8 * dive ** 2;
+    body.rotation.z = pitch * (1 - swimming) + .12 * swimming * Math.cos(4.3 * t) - .8 * dive;
+    body.rotation.x = .12 * Math.sin(3 * t) + (p < .5 ? .52 : -.61) * rise;
+    tail.rotation.z = .39 * Math.sin(t * 6.4) * (1 - rise) + .43 * rise;
+    flukes.rotation.z = .43 * Math.sin(t * 6.4 - 1.1) * (1 - rise) + .15 * rise;
   });
   if (!water) return;
-  // The takeoff and landing never overlap, so both can reuse one ripple.
-  const ring = model.part();
-  ring.castShadow = false;
+  if (!model.detailed) {
+    const wake = model.part();
+    wake.castShadow = false;
+    for (const side of sides) {
+      wake.oval(spray, [-.34, .35, side * 3.14], [3.84, .54, .69], 0, 0, side * .21);
+      wake.oval(0xc5faff, [-6.55, .31, side * 4.61], [2.44, .41, .56], 0, 0, side * .24);
+    }
+    model.motions.push((t, p) => {
+      const contact = dolphinSurface(p);
+      wake.visible = contact > 0;
+      wake.scale.set(contact, contact, .97 + .08 * Math.sin(5 * t));
+    });
+  }
+  const ring = model.part(), drops = model.part();
+  ring.castShadow = drops.castShadow = false;
   const count = model.detailed ? 14 : 8;
   for (let i = 0; i < count; ++i) {
     const a = i * Math.PI * 2 / count;
     const x = 5.6 * Math.sin(a), z = 5.6 * Math.cos(a);
-    ring.oval(spray, [x, 0, z], [15 / count, .39, .32], 0, 0, a);
-    if (model.detailed && i % 2 === 0) ring.oval(spray, [x * .81, 1.65 + Math.sin(i), z * .81], [.31, .59, .31]);
+    ring.oval(spray, [x, 0, z], [14 / count, .41, .34], 0, 0, a);
+    drops.oval(spray, [x, 2.65 + 1.42 * Math.sin(i * 2.4), z], [.33, .61, .33]);
+    if (model.detailed && i % 2 === 0) drops.oval(0xffffff, [x * .67, 4.62 + Math.cos(i), z * .67], [.22, .32, .22]);
   }
   model.motions.push((_, p) => {
-    const launch = p < .5;
-    const phase = (p - (launch ? .27 : .66)) * 5;
-    ring.visible = phase >= 0 && phase < 1;
+    const q = dolphinPhase(p);
+    // Water is left behind at the point of contact. The snout hits first,
+    // before the centre crosses the waterline on the downward arc.
+    const launch = q < .5;
+    const age = launch ? (q + .05) / .3 : (q - .83) / .39;
+    ring.visible = drops.visible = age >= 0 && age < 1;
     if (!ring.visible) return;
-    const radius = .32 + .66 * phase;
-    ring.scale.set(radius, .08 + 1.14 * Math.sin(phase * Math.PI), radius);
-    ring.position.set((launch ? -1.42 : 3.73) - 3.73 * phase, .32 - .46 * phase ** 2, 0);
+    const x = launch ? .35 - 9 * age : 7.1 - 11.7 * age;
+    const radius = .19 + .81 * age;
+    ring.scale.set(radius, .5 + Math.sin(age * Math.PI), radius);
+    ring.position.set(x, .31 - 1.1 * age ** 3, 0);
+    const spread = .22 + .96 * age;
+    drops.scale.set(spread, 4 * age * (1 - age) * (launch ? .77 : 1.12), spread);
+    drops.position.set(x, -.24, 0);
   });
 }
 
 export function marine(model: Miniature, kind: "sailboat" | "pirate_ship" | "dolphin" | SeaCreatureKind | IceActorKind, water: boolean, heading = 0) {
   // Keep the enlarged actors within their route planner's clearances.
   if (kind === "dog_sled" || kind === "ice_skater") model.root.scale.setScalar(1.59);
-  else if (kind === "dolphin") model.root.scale.setScalar(1.79);
-  else if (kind === "leviathan" || kind === "sea_serpent") model.root.scale.setScalar(1.17);
+  else if (kind === "dolphin") model.root.scale.setScalar(2.45);
+  else if (kind === "leviathan" || kind === "sea_serpent") model.root.scale.setScalar(1.4);
   if (kind === "ice_skater") {
     traveler(model, true, true);
     iceTrail(model, -.75, .87, 7.71);

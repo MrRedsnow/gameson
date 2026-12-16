@@ -249,15 +249,21 @@ const fragmentShader = common + `
   }
 `;
 
-export type OceanWake = { wakePose: { value: THREE.Vector4 }; wakeStrength: { value: number } };
+export type OceanWake = {
+  wakePose: { value: THREE.Vector4 };
+  wakeStrength: { value: number };
+  swimmer: { value: THREE.Vector2 };
+};
 
 export function makeSea(board: Board, winter: boolean, detailed: boolean) {
   const { map, span } = coastField(board, detailed);
   const waves = detailed && !winter ? oceanTexture() : null;
   const phase = { value: 0 };
   const overview = { value: 0 };
-  // The scheduler admits one passing vessel at a time.
-  const wake: OceanWake | undefined = waves ? { wakePose: { value: new THREE.Vector4() }, wakeStrength: { value: 0 } } : undefined;
+  // The scheduler admits one passing ship or swimmer at a time.
+  const wake: OceanWake | undefined = waves ? {
+    wakePose: { value: new THREE.Vector4() }, wakeStrength: { value: 0 }, swimmer: { value: new THREE.Vector2() },
+  } : undefined;
   const material = new THREE.ShaderMaterial({
     lights: !!waves,
     uniforms: {

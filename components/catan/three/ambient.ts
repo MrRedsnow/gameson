@@ -3,14 +3,14 @@ import type { CatanView } from "@/lib/catan";
 import type { BoardCameraFrame, islandProjection } from "@/lib/catan-camera";
 import {
   AMBIENT_WALK_REST, AmbientSchedule, ambientPathPoint, ambientRandom, ambientSceneValid, createAmbientScene,
-  isAmbientIceActor, isAmbientSeaActor, isAmbientWildlifeKind, pointInAmbientBounds, type AmbientBounds, type AmbientKind, type AmbientScene,
+  isAmbientIceActor, isAmbientSeaActor, isAmbientSeaCreatureKind, isAmbientWildlifeKind, pointInAmbientBounds, type AmbientBounds, type AmbientKind, type AmbientScene,
 } from "@/lib/catan-ambient";
 import { animal, flock, flyer } from "./ambient-fauna";
 import { Miniature } from "./ambient-model";
-import { marine, traveler } from "./ambient-travelers";
+import { dolphinSurface, marine, monsterSurface, traveler } from "./ambient-travelers";
 import { fieldEffect, weather, type TerrainWeather } from "./ambient-weather";
 import type { OceanWake } from "./sea";
-import { SAILBOAT_SCALE, voyage } from "./voyages";
+import { SAILBOAT_SCALE, swim, voyage } from "./voyages";
 
 const turn = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 const flightHeight = (kind: AmbientKind) => kind === "forest_bird" ? 64 : kind === "gull" ? 45 : kind === "butterfly" ? 23 : 0;
@@ -69,11 +69,14 @@ function movingModel(group: THREE.Group, scene: AmbientScene, detailed: boolean,
     group.position.set(point.x, height, point.y);
     model.pose(Math.min(t, duration), kind === "pedestrian" ? movement : p);
     model.material.opacity = Math.min(1, t * 2.5, (1 - p) * scene.duration / 400);
-    if (wake && water && (kind === "pirate_ship" || kind === "sailboat")) {
-      // Express water samples in hull coordinates using the actual smoothed yaw.
-      const scale = kind === "pirate_ship" ? 1 : SAILBOAT_SCALE;
+    if (wake && water && isAmbientSeaActor(kind)) {
+      // Express water samples in local coordinates using the smoothed yaw.
+      const scale = kind === "sailboat" ? SAILBOAT_SCALE : kind === "dolphin" ? .51 : 1;
       wake.wakePose.value.set(point.x, point.y, Math.cos(group.rotation.y) / scale, -Math.sin(group.rotation.y) / scale);
       wake.wakeStrength.value = model.material.opacity;
+      if (kind === "dolphin") wake.swimmer.value.set(15, dolphinSurface(p));
+      else if (isAmbientSeaCreatureKind(kind)) wake.swimmer.value.set(kind === "leviathan" ? 18 : 10, monsterSurface(p));
+      else wake.swimmer.value.set(0, 0);
     }
     if (shadow) shadow.opacity = .54 * model.material.opacity;
   };
@@ -129,17 +132,21 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
   const x = extent("x"), y = extent("y");
   const bounds: AmbientBounds = { x: -x, y: -y, width: 2 * x, height: 2 * y, harborView: "3d" };
   const compact = typeof window !== "undefined" ? window.matchMedia("(max-width: 639px)") : null;
-  const state = { available: true, blocked: false, mobile: false, winterEnabled: winter };
+  const state = { available: true, blocked: false, mobile: false, winterEnabled: winter, preferSea: !winter };
   const random = ambientRandom(game.id + ":island-life");
+  const monsters = { first: [11_000, 16_000], repeat: [25_000, 36_000] } as const;
   const scheduler = new AmbientSchedule(random, {
     pirate_ship: { first: [350, 800], repeat: [40_000, 55_000] },
     sailboat: { first: [18_000, 25_000], repeat: [43_000, 60_000] },
+    dolphin: { first: [4_000, 7_000], repeat: [20_000, 30_000] },
+    leviathan: monsters, sea_serpent: monsters,
   });
   const sky = weather(group, game, bounds, detailed, previewAtmosphere, terrainWeather, winter);
   const create = (kind: AmbientKind, area: AmbientBounds) => {
     // The permanent 3D flock moves independently of the transient wildlife queue.
     if (kind === "sheep") return null;
     if (kind === "pirate_ship" || kind === "sailboat") return voyage(board, area, kind === "pirate_ship", random);
+    if (kind === "dolphin" || isAmbientSeaCreatureKind(kind)) return swim(board, area, kind, random);
     // The 3D desert has a ridge at the back. Its dust rises 65 units
     // farther forward than the path used by the painted tile.
     const region = kind === "desert_dust" ? { ...area, y: area.y - 65 } : area;

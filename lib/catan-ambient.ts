@@ -594,7 +594,7 @@ export function createAmbientScene(kind: AmbientKind, game: AmbientGame, bounds:
   return choose(flights, random) ?? null;
 }
 
-export type AmbientScheduleState = { available: boolean; blocked: boolean; mobile: boolean; winterEnabled?: boolean };
+export type AmbientScheduleState = { available: boolean; blocked: boolean; mobile: boolean; winterEnabled?: boolean; preferSea?: boolean };
 /** Public board changes can invalidate a decorative route while it is running. */
 export function ambientSceneValid(scene: AmbientScene, game: AmbientGame, cleanPasture = true) {
   if (isAmbientWildlifeKind(scene.kind)) {
@@ -678,7 +678,14 @@ export class AmbientSchedule {
     // An action pauses spawning, without destroying the order of waiting kinds.
     // Hidden/disabled views above still discard the queue completely.
     if (state.blocked) return [...this.scenes];
-    const due = [...this.deadlines].filter(([kind, deadline]) => deadline <= now && matchesAmbientSeason(kind, winterEnabled)).sort((a, b) => a[1] - b[1]);
+    // Keep an overdue crossing from waiting behind an entire round of land
+    // animals on narrow screens. The shared cap and one-at-sea limit still apply.
+    const seaFirst = state.preferSea && !this.scenes.some(scene => isAmbientSeaActor(scene.kind));
+    const due = [...this.deadlines].filter(([kind, deadline]) => deadline <= now && matchesAmbientSeason(kind, winterEnabled));
+    due.sort(([a, startA], [b, startB]) => {
+      if (seaFirst && isAmbientSeaActor(a) !== isAmbientSeaActor(b)) return isAmbientSeaActor(a) ? -1 : 1;
+      return startA - startB;
+    });
     for (const [kind] of due) {
       const running = this.scenes.find((scene) => scene.kind === kind);
       if (running) {

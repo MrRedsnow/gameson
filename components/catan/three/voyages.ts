@@ -1,11 +1,19 @@
 import type { Board } from "@/lib/catan";
 import {
   ambientHarborExclusions, ambientSailboatHeading, pointInAmbientBounds,
-  type AmbientBounds, type AmbientPoint,
+  type AmbientBounds, type AmbientPoint, type SeaCreatureKind,
 } from "@/lib/catan-ambient";
 
 // Relative hull size, rounded up to clear the rigging on both tacks.
 export const SAILBOAT_SCALE = .62;
+
+// World-space margins include raised heads, jumping dolphins and the
+// outermost spray. They protect the full animation throughout each turn.
+type Passage = {
+  margin: number; top: number; beam: number; height: number; minLength: number; maxLength: number;
+};
+const dolphin: Passage = { margin: 38, top: 65, beam: 35, height: 55, minLength: 85, maxLength: 224 };
+const monster: Passage = { margin: 50, top: 78, beam: 42, height: 66, minLength: 70, maxLength: 280 };
 
 // Clip a course to one axis of the visible sea. Coordinates along the
 // course are distances from its closest point to the island centre.
@@ -15,17 +23,18 @@ function span(origin: number, direction: number, low: number, high: number) {
   return [Math.min(a, b), Math.max(a, b)];
 }
 
-function courses(board: Board, bounds: AmbientBounds, pirate: boolean, inset: number) {
-  const scale = pirate ? 1 : SAILBOAT_SCALE;
+function courses(board: Board, bounds: AmbientBounds, passage: Passage, inset: number) {
+  const { margin, top, beam, height, minLength, maxLength } = passage;
   const frame = {
-    x: bounds.x + 42 * scale, y: bounds.y + 62 * scale + inset,
-    width: bounds.width - 84 * scale, height: bounds.height - 104 * scale - inset * 2,
+    x: bounds.x + margin, y: bounds.y + top + inset,
+    width: bounds.width - 2 * margin, height: bounds.height - top - margin - inset * 2,
   };
   const candidates: { path: AmbientPoint[]; length: number }[] = [];
   if (frame.width <= 0 || frame.height <= 0) return candidates;
   const harbors = ambientHarborExclusions(board, "3d");
-  for (let i = 0; i < 32; ++i) {
-    const angle = i * Math.PI / 16;
+  const directions = inset === 0 ? 96 : 32;
+  for (let i = 0; i < directions; ++i) {
+    const angle = i * 2 * Math.PI / directions;
     const nx = Math.cos(angle), ny = Math.sin(angle);
     const project = (p: AmbientPoint) => p.x * nx + p.y * ny;
     // Keep every control point seaward of this line, so the entire curve
@@ -33,13 +42,13 @@ function courses(board: Board, bounds: AmbientBounds, pirate: boolean, inset: nu
     // wake through a turn, and the mast projecting north across the water.
     const shore = Math.max(...board.vertices.map(project)) + 12;
     const port = Math.max(...harbors.map(h => project(h.point) + h.radius));
-    const radius = Math.max(shore, port) + Math.max(37, ny * 58) * scale;
+    const radius = Math.max(shore, port) + Math.max(beam, ny * height);
     const xs = span(nx * radius, -ny, frame.x, frame.x + frame.width);
     const ys = span(ny * radius, nx, frame.y, frame.y + frame.height);
     if (!xs || !ys) continue;
     const start = Math.max(xs[0], ys[0]), end = Math.min(xs[1], ys[1]);
-    const length = Math.min(end - start, pirate ? 460 : 350);
-    if (length < 90 * scale) continue;
+    const length = Math.min(end - start, maxLength);
+    if (length < minLength) continue;
     const middle = Math.max(start + length / 2, Math.min(0, end - length / 2));
     const at = (t: number, bend = 0) => {
       const offset = middle + length * (t - .5);
@@ -54,19 +63,42 @@ function courses(board: Board, bounds: AmbientBounds, pirate: boolean, inset: nu
   return candidates;
 }
 
-/** Free headings and a shallow turn let a 3D hull follow the coast even
- * where a full square of painted ship artwork wouldn't fit. */
-export function voyage(board: Board, bounds: AmbientBounds, pirate: boolean, random: () => number) {
+function pickCourse(board: Board, bounds: AmbientBounds, passage: Passage, random: () => number, swimming: boolean) {
   // Prefer water away from the top and bottom controls. If the island fills
   // the view, allow the full frame without relaxing any coastal clearances.
-  let candidates = courses(board, bounds, pirate, bounds.height * .08);
-  if (!candidates.length) candidates = courses(board, bounds, pirate, 0);
+  let candidates = courses(board, bounds, passage, bounds.height * .08);
+  if (!candidates.length) candidates = courses(board, bounds, passage, 0);
   if (!candidates.length) return null;
+  // A side view keeps a leaping animal's head clear of its own tail.
+  if (swimming) {
+    const profiles = candidates.filter(({ path, length }) => Math.abs(path[3].x - path[0].x) >= .55 * length);
+    if (profiles.length) candidates = profiles;
+  }
   // Prefer a long crossing but vary the side of the island and the tack.
   const longest = Math.max(...candidates.map(c => c.length));
   const choices = candidates.filter(c => c.length >= longest * .7);
-  const { path, length } = choices[Math.floor(random() * choices.length)];
-  if (random() < .5) path.reverse();
+  const chosen = choices[Math.floor(random() * choices.length)];
+  if (random() < .5) chosen.path.reverse();
+  return chosen;
+}
+
+export function voyage(board: Board, bounds: AmbientBounds, pirate: boolean, random: () => number) {
+  const scale = pirate ? 1 : SAILBOAT_SCALE;
+  const course = pickCourse(board, bounds, {
+    margin: 42 * scale, top: 62 * scale, beam: 37 * scale, height: 58 * scale,
+    minLength: 90 * scale, maxLength: pirate ? 460 : 350,
+  }, random, false);
+  if (!course) return null;
+  const { path, length } = course;
   const duration = Math.round(1000 * length / (pirate ? 18 : 20));
   return { path, pathKind: "bezier" as const, heading: ambientSailboatHeading(path), duration };
+}
+
+export function swim(board: Board, bounds: AmbientBounds, kind: "dolphin" | SeaCreatureKind, random: () => number) {
+  const jumping = kind === "dolphin";
+  const course = pickCourse(board, bounds, jumping ? dolphin : monster, random, true);
+  if (!course) return null;
+  // Leave time for the leaps and dives even in narrow stretches of water.
+  const seconds = jumping ? Math.max(6, course.length / 28) : Math.max(9, course.length / 20);
+  return { path: course.path, pathKind: "bezier" as const, duration: Math.round(seconds * 1000) };
 }
