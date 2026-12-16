@@ -78,6 +78,29 @@ zooming. Reduced motion keeps a still background. The screenshot shows a sample
 position using the real game components; the artwork and original generation
 prompts are documented in [Catan artwork](assets/catan/README.md).
 
+Each match starts on the animated 2D map. The button above the center-map
+control cycles through four views. Players and spectators choose independently.
+
+| Icon | Island view |
+| --- | --- |
+| Map | Animated 2D |
+| Battery | Still 2D with island life and moving water off |
+| Cube with a sparkle | Detailed 3D with dynamic shadows |
+| Pyramid | Simplified 3D with fewer polygons and a smaller drawing buffer |
+
+Both 3D views use the lobby's Classic or Winter design unless the device has
+a personal override. In Overview, **Lebendige Insel** and **Bewegtes Wasser**
+control the two 3D animations independently. The sea stays frozen in winter.
+Reloading or handing over the device retains the view for this match in this
+tab. When WebGL 2 is unavailable the button cycles between the two 2D views.
+
+Drag the board in any direction. Pinch, scroll or press + and − to zoom.
+The camera lowers from 52° to 45° as you approach the ground. Panning tilts it
+back toward the island center by at most 4° sideways and 2° vertically.
+The WebGL scene and SVG targets share a projection and a single game state.
+The renderer loads on demand. The 36 individual ground textures can be
+regenerated with `node scripts/catan-ground.mjs`.
+
 ### HIVE
 
 The 22-piece base game includes queens, beetles, grasshoppers, spiders and ants.
@@ -180,13 +203,12 @@ incoming offers open the relevant area.
   Local setup roads allow an 800 ms transition before the next handoff.
 - The sea pauses when the island or document is hidden. Its wave cycle lasts
   4.5 seconds; movement strength and camera parallax are separate settings.
-- Optional island atmosphere adds drifting clouds and land shadows, coastal
+- Island atmosphere adds drifting clouds and land shadows, coastal
   surf, occasional sailing boats and larger pirate ships with wakes, gull flocks,
   offshore fog and desert dust. Connected woods and grain fields sway in successive gusts;
   broad sea reflections drift over 45 seconds. Cloud sizes stay legible in the
-  overview and bounded while zooming. The existing atmosphere switch controls
-  these effects, and reduced motion stops them. Camera gestures freeze their
-  movement without resetting cloud or fog positions.
+  overview and bounded while zooming. Reduced motion stops these effects.
+  Camera gestures in 2D freeze movement without resetting cloud or fog positions.
 - Optional resource sounds play for gains or field inspection. They start
   disabled and work offline. The wood sound uses the complete user-provided
   `Wood Planks Falling Sound - Sound Effects_.ogg`, converted to
@@ -261,6 +283,20 @@ npx wrangler dev --config dist/server/wrangler.json --local --persist-to .wrangl
 
 The tests cover game rules, APIs, sessions, UI rendering, map controls, realtime
 updates and Ubuntu setup behavior.
+
+After building, start `node tests/catan-ux-preview.mjs` and run
+`node tests/catan-3d-browser.mjs` in another terminal. It exercises the three
+board sizes, view switching, construction, zoom, missing textures and WebGL loss.
+Screenshots are saved in `.wrangler/catan-3d/`. Run
+`node tests/catan-refinement-performance.mjs measure-3d live --quick` to compare
+the largest board in both seasons and 3D views on desktop and phone viewports.
+Omit `--quick` to measure all sizes. The report identifies the graphics renderer.
+
+Against a running local Worker, use `node tests/catan-local-view-browser.mjs`
+and `node tests/catan-spectator-browser.mjs` for handoffs and live spectators.
+Each accepts a local server URL as its first argument. Set
+`CATAN_DEMO_MIXED_VIEWS=1` for the live demo to play with three different views
+and reconnect one seat before map voting.
 
 For deterministic atmosphere previews, run
 `CATAN_QA_FIXTURE=catan-atmosphere.tsx node tests/catan-ux-preview.mjs`, then

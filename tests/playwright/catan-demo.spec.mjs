@@ -19,6 +19,7 @@ const maxTurns = integerOption("CATAN_DEMO_MAX_TURNS", 300, 1, 3000);
 const hold = integerOption("CATAN_DEMO_HOLD_MS", 15000, 0, 3600000);
 const visibleBrowsers = integerOption("CATAN_DEMO_VISIBLE_BROWSERS", 3, 1, 3);
 const waitForAudio = process.env.CATAN_DEMO_WAIT_FOR_AUDIO !== "0";
+const mixedViews = process.env.CATAN_DEMO_MIXED_VIEWS === "1";
 
 async function tab(page, label) {
   const control = page.locator(".catan-nav-tab").filter({ has: page.getByText(label, { exact: true }) });
@@ -269,6 +270,23 @@ test("sichtbare Catan-Partie mit echter Zufallskarte und hörbaren Sounds", asyn
       .toEqual([2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12]);
     await testInfo.attach("zufaellig-generierte-karte", { body: JSON.stringify(initialBoard, null, 2), contentType: "application/json" });
 
+    // Choose a view locally on each device before voting. Reconnect one player
+    // and verify the same choices after the board is accepted and play resumes.
+    const views = ["map", "simple", "detailed"];
+    if (mixedViews) {
+      for (const [i, seat] of seats.entries()) {
+        const view = seat.page.locator("[data-catan-view]");
+        await expect(view).toHaveAttribute("data-catan-view", "map");
+        for (let n = 0; n < [0, 3, 2][i]; n++) await view.click();
+        await expect(view).toHaveAttribute("data-catan-view", views[i]);
+        await expect(view).toHaveAttribute("aria-busy", "false");
+      }
+      await seats[1].context.setOffline(true);
+      await seats[1].context.setOffline(false);
+      await seats[1].page.reload();
+      await expect(seats[1].page.locator("[data-catan-view]")).toHaveAttribute("data-catan-view", "simple");
+    }
+
     let actions = 0;
     while (game.phase !== "finished" && (!rounds || completedTurns < rounds * seats.length)) {
       expect(game.turn, "Das Zuglimit schützt vor endlosen Bot-Partien.").toBeLessThanOrEqual(maxTurns);
@@ -308,6 +326,10 @@ test("sichtbare Catan-Partie mit echter Zufallskarte und hörbaren Sounds", asyn
       expect(game.phase).toBe("finished");
       const winner = game.players.find((p) => p.id === game.winner);
       expect(rules.victoryPoints(game, winner)).toBeGreaterThanOrEqual(target);
+    }
+    if (mixedViews) for (const [i, seat] of seats.entries()) {
+      await expect(seat.page.locator("[data-catan-view]")).toHaveAttribute("data-catan-view", views[i]);
+      await expect(seat.page.locator(".catan-scene canvas")).toHaveCount(i ? 1 : 0);
     }
     expect(pageErrors).toEqual([]);
     expect(audioErrors).toEqual([]);

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CatanDiceOverlay } from "../../components/catan/dice";
 import { CatanGameUI } from "../../components/catan/game-ui";
+import { ambientRandom } from "../../lib/catan-ambient";
 import { RESOURCES, applyCatanAction, catanView, createCatanGame, legalRoads, legalSettlements, type CatanAction } from "../../lib/catan";
 import { CATAN_MAP_THEME_LABELS, DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "../../lib/catan-map-theme";
 
@@ -12,7 +13,11 @@ const query = new URLSearchParams(window.location.search);
 // Exercise the expanded layout without native fullscreen changing the QA viewport.
 Object.defineProperty(document, "fullscreenEnabled", { value: false });
 function fixture(name: string) {
-  let game = createCatanGame(seats, 12, () => 0);
+  const island = query.get("islandTier");
+  const seed = name === "rich" && query.get("mapSeed");
+  const random = seed ? ambientRandom(seed) : () => 0;
+  let game = createCatanGame(seats, 12, max => Math.floor(random() * max), seats[0].id, "3-4", undefined, island === "7-8" || island === "5-6" ? island : "3-4");
+  if (seed) game.id = seed;
   if (name.startsWith("map-")) {
     const mapId = game.mapVote!.id;
     if (name === "map-waiting") game = applyCatanAction(game, seats[0].id, { type: "map_vote", mapId, accept: true });
@@ -27,7 +32,8 @@ function fixture(name: string) {
   }
   while (game.phase.startsWith("setup")) {
     const id = game.players[game.currentPlayer].id; const road = game.phase === "setup_road";
-    game = applyCatanAction(game, id, { type: "build", building: road ? "road" : "settlement", position: road ? legalRoads(game, id, game.setupVertex)[0] : legalSettlements(game, id, true)[0] }, () => 0);
+    const choices = road ? legalRoads(game, id, game.setupVertex) : legalSettlements(game, id, true);
+    game = applyCatanAction(game, id, { type: "build", building: road ? "road" : "settlement", position: choices[Math.floor(random() * choices.length)] }, () => 0);
   }
   game.turn = 3;
   for (const p of game.players) for (const r of RESOURCES) {

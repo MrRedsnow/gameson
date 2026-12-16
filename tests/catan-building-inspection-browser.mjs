@@ -192,7 +192,7 @@ try {
       await expect(info(page)).toHaveText("Siedlung · Mara");
       const fields = page.getByRole("button", { name: /^Rohstoffton abspielen:/ });
       const field = fields.first();
-      const desert = page.locator(".catan-board > g").filter({ has: page.locator("title", { hasText: /^Feld \d+: Wüste/ }) });
+      const desert = page.locator("[data-catan-ground] > g").filter({ has: page.locator("title", { hasText: /^Feld \d+: Wüste/ }) });
       for (const key of ["Enter", "Space"]) {
         await field.focus(); await page.keyboard.press(key);
         await dismissed(page);

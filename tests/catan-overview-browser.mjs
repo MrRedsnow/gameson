@@ -10,7 +10,7 @@ const browser = await chromium.launch({ headless: true });
 const errors = [];
 const sizes = [[320, 568], [390, 844], [1440, 1000]];
 const overview = (page) => page.locator('[data-catan-menu-panel="uebersicht"]');
-const batterySaver = (page) => page.getByRole("button", { name: "Batteriesparmodus", exact: true });
+const viewButton = (page) => page.locator("[data-catan-view]");
 const centerMap = (page) => page.getByRole("button", { name: "Ganze Insel anzeigen und zentrieren", exact: true });
 const mapDesign = (page) => overview(page).getByRole("combobox", { name: "Kartendesign", exact: true });
 const lobbyMapDesign = (page) => page.getByLabel("Kartendesign der Lobby", { exact: true });
@@ -35,8 +35,24 @@ async function openOverview(page) {
   await page.locator('[data-catan-menu-trigger="uebersicht"]').click();
   await expect(overview(page)).toBeVisible();
 }
-async function assertBatterySaverPlacement(page) {
-  const saver = batterySaver(page);
+async function assertView(page, mode, ambient, water) {
+  const control = viewButton(page);
+  const board = page.locator(".catan-board");
+  await expect(control).toHaveAttribute("data-catan-view", mode);
+  await expect(control).toHaveAttribute("aria-busy", "false", { timeout: 20000 });
+  if (mode === "detailed" || mode === "simple") {
+    await expect(board).toHaveAttribute("data-catan-3d", "true");
+    await expect(page.locator(".catan-scene canvas")).toBeVisible();
+    await expect(board).toHaveAttribute("data-catan-atmosphere-active", String(ambient));
+  } else {
+    await expect(board).not.toHaveAttribute("data-catan-3d", "true");
+    await expect(page.locator(".catan-scene canvas")).toHaveCount(0);
+  }
+  await expect(board).toHaveAttribute("data-catan-ambient-active", String(ambient));
+  await expect(board).toHaveAttribute("data-catan-water-enabled", String(water));
+}
+async function assertViewPlacement(page) {
+  const saver = viewButton(page);
   const center = centerMap(page);
   await expect(saver).toBeInViewport({ ratio: 1 });
   await expect(center).toBeInViewport({ ratio: 1 });
@@ -44,7 +60,7 @@ async function assertBatterySaverPlacement(page) {
     saver.boundingBox(), center.boundingBox(), page.locator(".catan-island-toolbar").boundingBox(),
   ]);
   assert.ok(saverBox && centerBox && toolbarBox, "Both map controls fit in the visible toolbar.");
-  assert.ok(saverBox.y + saverBox.height <= centerBox.y, "The battery saver sits above the center button.");
+  assert.ok(saverBox.y + saverBox.height <= centerBox.y, "The view switch with battery mode sits above the center button.");
   assert.ok(Math.abs(saverBox.x - centerBox.x) < 1, "The two buttons share a column.");
   assert.ok(saverBox.x >= toolbarBox.x && saverBox.x - toolbarBox.x <= 12, "The column sits at the left edge of the map toolbar.");
 }
@@ -112,22 +128,30 @@ async function preferences(page) {
   const island = panel.getByLabel("Lebendige Insel", { exact: true });
   const water = panel.getByLabel("Bewegtes Wasser", { exact: true });
   const closeMenu = panel.getByRole("button", { name: "Menü schließen", exact: true });
-  const saver = batterySaver(page);
+  const control = viewButton(page);
   const board = page.locator(".catan-board");
+  const stored = () => page.evaluate(() => [localStorage.getItem("catan-ambient-enabled"), localStorage.getItem("catan-water-enabled")]);
+  const sceneDraws = () => page.evaluate(() => window.qaSceneDraws);
+  const assertIdle = async () => {
+    await expect.poll(sceneDraws).toBeGreaterThan(0);
+    await page.waitForTimeout(200);
+    const draws = await sceneDraws();
+    await page.waitForTimeout(350);
+    assert.equal(await sceneDraws(), draws, "The static 3D board must stop drawing between interactions.");
+  };
   await mapDesign(page).selectOption("classic");
   await island.scrollIntoViewIfNeeded();
   await expect(island).toBeChecked();
   await expect(water).toBeChecked();
   await island.uncheck();
   await expect(water).toBeChecked();
-  await expect(board).toHaveAttribute("data-catan-ambient-active", "false");
-  await expect(board).toHaveAttribute("data-catan-water-enabled", "true");
   await closeMenu.click();
-  await expect(saver).toHaveAttribute("aria-pressed", "false");
-  await saver.click();
-  await expect(saver).toHaveAttribute("aria-pressed", "true");
-  await expect(board).toHaveAttribute("data-catan-ambient-active", "false");
-  await expect(board).toHaveAttribute("data-catan-water-enabled", "false");
+  await assertView(page, "map", true, true);
+  await expect(control).toHaveAccessibleName(/Wechseln zu Batteriesparen in 2D/);
+  const preferred = await stored();
+  await control.click();
+  await assertView(page, "battery", false, false);
+  await assertViewPlacement(page);
   await expect(page.locator(".catan-sea-surface")).toHaveCSS("opacity", "0");
   await expect(page.locator("[data-catan-sea-ready]")).toHaveAttribute("data-catan-sea-ready", "false");
   const seaBackground = () => page.locator(".catan-world-sea").evaluate((element) => {
@@ -143,41 +167,73 @@ async function preferences(page) {
   const before = await page.evaluate(() => window.qaWaterDraws);
   await page.waitForTimeout(250);
   assert.equal(await page.evaluate(() => window.qaWaterDraws), before, "Disabled water performs no continuous canvas draws.");
-  assert.deepEqual(await page.evaluate(() => [localStorage.getItem("catan-ambient-enabled"), localStorage.getItem("catan-water-enabled")]), ["false", "false"]);
+  assert.deepEqual(await stored(), preferred, "Switching to battery mode preserves both 3D preferences.");
   await openOverview(page);
   await expect(island).not.toBeChecked();
-  await expect(water).not.toBeChecked();
+  await expect(water).toBeChecked();
+  await water.uncheck();
+  await closeMenu.click();
+  assert.deepEqual(await stored(), ["false", "false"]);
+  // Switching local players remounts the same game. Reloading this QA fixture
+  // creates an entirely new game with a fresh view and the same preferences.
+  await qa(page, async () => {
+    await page.getByLabel("Lokales Spiel", { exact: true }).check();
+    await page.getByLabel("Perspektive").selectOption("qa-1");
+  });
+  await assertView(page, "battery", false, false);
   await page.reload();
-  await expect(saver).toHaveAttribute("aria-pressed", "true");
+  await assertView(page, "map", true, true);
+  await expect(page.locator("[data-catan-sea-ready]")).toHaveAttribute("data-catan-sea-ready", "true");
+  await control.press("Enter");
+  await assertView(page, "battery", false, false);
+  await control.press("Enter");
+  await assertView(page, "detailed", false, false);
+  await assertIdle();
   await openOverview(page);
   await island.scrollIntoViewIfNeeded();
   await expect(island).not.toBeChecked();
   await expect(water).not.toBeChecked();
-  await expect(board).toHaveAttribute("data-catan-water-enabled", "false");
-  await island.check();
-  await expect(water).not.toBeChecked();
-  await expect(board).toHaveAttribute("data-catan-ambient-active", "true");
-  await expect(page.locator(".catan-sea-surface")).toHaveCSS("opacity", "0");
   await water.check();
-  await expect(board).toHaveAttribute("data-catan-water-enabled", "true");
-  await expect(page.locator("[data-catan-sea-ready]")).toHaveAttribute("data-catan-sea-ready", "true");
   await closeMenu.click();
-  await expect(saver).toHaveAttribute("aria-pressed", "false");
-  await saver.press("Enter");
-  await expect(saver).toHaveAttribute("aria-pressed", "true");
-  await expect(board).toHaveAttribute("data-catan-ambient-active", "false");
-  await expect(board).toHaveAttribute("data-catan-water-enabled", "false");
+  await assertView(page, "detailed", false, true);
+  await openOverview(page);
+  await island.check();
+  await closeMenu.click();
+  await assertView(page, "detailed", true, true);
+  await openOverview(page);
+  await water.uncheck();
+  await expect(water).not.toBeChecked();
+  await closeMenu.click();
+  await assertView(page, "detailed", true, false);
+  await control.press("Enter");
+  await assertView(page, "simple", true, false);
+  await openOverview(page);
+  await water.check();
+  await closeMenu.click();
+  await assertView(page, "simple", true, true);
+  await openOverview(page);
+  await water.uncheck();
+  await island.uncheck();
+  await closeMenu.click();
+  await assertView(page, "simple", false, false);
+  await assertIdle();
+  await openOverview(page);
+  await water.check();
+  await closeMenu.click();
+  await assertView(page, "simple", false, true);
+  assert.deepEqual(await stored(), ["false", "true"]);
   const resumed = await page.evaluate(() => window.qaWaterDraws);
-  await saver.press("Enter");
-  await expect(saver).toHaveAttribute("aria-pressed", "false");
-  await expect(board).toHaveAttribute("data-catan-ambient-active", "true");
-  await expect(board).toHaveAttribute("data-catan-water-enabled", "true");
+  await control.press("Enter");
+  await assertView(page, "map", true, true);
+  await expect(page.locator("[data-catan-sea-ready]")).toHaveAttribute("data-catan-sea-ready", "true");
   await expect.poll(() => page.evaluate(() => window.qaWaterDraws)).toBeGreaterThan(resumed);
   await openOverview(page);
-  await expect(island).toBeChecked();
+  await expect(island).not.toBeChecked();
   await expect(water).toBeChecked();
+  await island.check();
+  assert.deepEqual(await stored(), ["true", "true"]);
   await page.reload();
-  await expect(saver).toHaveAttribute("aria-pressed", "false");
+  await assertView(page, "map", true, true);
   await openOverview(page);
   await expect(island).toBeChecked();
   await expect(water).toBeChecked();
@@ -289,24 +345,33 @@ async function winterInteractions(page) {
   assert.equal(await page.evaluate(() => window.qaWaterDraws), frozenDraws, "Frozen water performs no canvas draws during camera movement or idle.");
   assert.equal(await page.evaluate(() => localStorage.getItem("catan-water-enabled")), "true", "The ice leaves the preferred water animation setting in storage.");
 
-  await batterySaver(page).click();
-  await expect(batterySaver(page)).toHaveAttribute("aria-pressed", "true");
+  await viewButton(page).click();
+  await assertView(page, "battery", false, false);
   await expect(snow).toBeHidden();
   await expect(smoke).toHaveCount(0);
   await assertFrozenSea(page);
   await expect(terrainAtlas(page)).toHaveAttribute("href", "/catan/terrain-atlas-winter-v1.jpg");
-  await batterySaver(page).click();
+  await viewButton(page).click();
+  await assertView(page, "detailed", true, false);
   await expect(snow).toBeVisible();
   await openOverview(page);
   const livingIsland = panel.getByRole("checkbox", { name: "Lebendige Insel", exact: true });
   await livingIsland.uncheck();
   await expect(panel.getByRole("checkbox", { name: "Bewegtes Wasser", exact: true })).toBeChecked();
   await closeMenu.click();
-  await assertFrozenSea(page);
+  await assertView(page, "detailed", false, false);
+  await expect(snow).toBeHidden();
+  await viewButton(page).click();
+  await assertView(page, "simple", false, false);
   await expect(snow).toBeHidden();
   await openOverview(page);
   await livingIsland.check();
   await closeMenu.click();
+  await assertView(page, "simple", true, false);
+  await expect(snow).toBeVisible();
+  await viewButton(page).click();
+  await assertView(page, "map", true, false);
+  await assertFrozenSea(page);
   await expect(snow).toBeVisible();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await assertFrozenSea(page);
@@ -332,6 +397,18 @@ async function winterInteractions(page) {
     await expect(winterPlay(page)).toHaveCount(1);
     await openOverview(secondTab);
     await expect(mapDesign(secondTab)).toHaveValue("");
+    const otherIsland = overview(secondTab).getByLabel("Lebendige Insel", { exact: true });
+    const otherWater = overview(secondTab).getByLabel("Bewegtes Wasser", { exact: true });
+    await otherIsland.uncheck();
+    await otherWater.uncheck();
+    await openOverview(page);
+    await expect(livingIsland).not.toBeChecked();
+    await expect(panel.getByLabel("Bewegtes Wasser", { exact: true })).not.toBeChecked();
+    await closeMenu.click();
+    await assertView(page, "map", true, false);
+    await expect(snow).toBeVisible();
+    await otherIsland.check();
+    await otherWater.check();
     await mapDesign(secondTab).selectOption("winter");
     await assertFrozenSea(secondTab);
     await mapDesign(secondTab).selectOption("");
@@ -430,6 +507,12 @@ try {
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(error.message));
     await page.addInitScript(() => {
+      window.qaSceneDraws = 0;
+      const render = WebGL2RenderingContext.prototype.drawArrays;
+      WebGL2RenderingContext.prototype.drawArrays = function (...args) {
+        if (this.canvas.parentElement?.classList.contains("catan-scene")) window.qaSceneDraws++;
+        return render.apply(this, args);
+      };
       window.qaWaterDraws = 0;
       const original = WebGLRenderingContext.prototype.drawArrays;
       WebGLRenderingContext.prototype.drawArrays = function (...args) {
@@ -446,7 +529,7 @@ try {
     await qa(page, () => page.getByLabel("Prüfsituation").selectOption("overview-stats"));
     for (const expanded of [false, true]) {
       if (expanded) await page.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
-      await assertBatterySaverPlacement(page);
+      await assertViewPlacement(page);
       for (const largeText of [false, true]) {
         await qa(page, () => page.getByLabel("Text 200%", { exact: true }).setChecked(largeText));
         await openOverview(page);

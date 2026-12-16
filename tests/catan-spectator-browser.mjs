@@ -58,8 +58,15 @@ try {
   await expect(board).toBeVisible();
   await expect(viewer.getByRole("button", { name: /^(Akzeptieren|Ablehnen|Würfeln|Zug beenden|Bauen bestätigen)$/ })).toHaveCount(0);
   await expect(viewer.getByRole("button", { name: /Handel öffnen|Entwicklungskarten öffnen|Bauen öffnen/ })).toHaveCount(0);
-  const settlement = board.locator("[data-catan-building]");
+  const settlement = board.locator("[data-catan-building-target]");
   await expect(settlement).toHaveCount(0);
+  const view = viewer.locator("[data-catan-view]");
+  await expect(view).toHaveAttribute("data-catan-view", "map");
+  await view.click();
+  await expect(view).toHaveAttribute("data-catan-view", "battery");
+  await view.click();
+  await expect(board).toHaveAttribute("data-catan-3d", "true", { timeout: 20000 });
+  await expect(view).toHaveAttribute("data-catan-view", "detailed");
 
   const players = [host, ben, clara];
   const vote = { type: "map_vote", mapId: state.game.mapVote.id, accept: true };
@@ -69,10 +76,21 @@ try {
   const position = legalSettlements(state.game, active.id, true)[0];
   await action(session, state, "move", { type: "build", building: "settlement", position });
   await expect(settlement).toHaveCount(1, { timeout: 15000 });
-  await expect(settlement).toHaveAttribute("data-catan-building", String(position));
+  await expect(settlement).toHaveAttribute("data-catan-building-target", String(position));
+  await expect(view).toHaveAttribute("data-catan-view", "detailed");
+  await expect(board).toHaveAttribute("data-catan-3d", "true", { timeout: 20000 });
+  await expect(board.locator("[data-catan-build-target]")).toHaveCount(0);
+  await view.click();
+  await expect(view).toHaveAttribute("data-catan-view", "simple");
+  await expect(view).toHaveAttribute("aria-busy", "false", { timeout: 20000 });
 
   await viewer.reload();
+  await expect(view).toHaveAttribute("data-catan-view", "simple", { timeout: 15000 });
+  await expect(board).toHaveAttribute("data-catan-3d", "true", { timeout: 20000 });
   await expect(settlement).toHaveCount(1);
+  await view.click();
+  await expect(view).toHaveAttribute("data-catan-view", "map");
+  await expect(board.locator("[data-catan-building]")).toHaveAttribute("data-catan-building", String(position));
   await viewer.getByRole("button", { name: "Übersicht öffnen", exact: true }).click();
   await expect(viewer.getByRole("heading", { name: "Spieler", exact: true })).toBeVisible();
   await expect(viewer.getByRole("button", { name: /^Deine Meldungen/ })).toHaveCount(0);

@@ -1,0 +1,165 @@
+// Real local play, separate from the QA fixture. Run with the built app:
+// node tests/catan-local-view-browser.mjs http://127.0.0.1:3018
+import assert from "node:assert/strict";
+import { chromium, expect } from "@playwright/test";
+import { legalSettlements, resourceCount } from "../lib/catan.ts";
+
+const baseURL = process.argv[2] ?? "http://127.0.0.1:3000";
+const names = ["Mara", "Noah", "Ines"];
+const browser = await chromium.launch({ headless: true, args: ["--enable-unsafe-swiftshader"] });
+const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+const errors = [], writes = [];
+context.on("page", page => page.on("pageerror", error => errors.push(error.message)));
+context.on("request", request => {
+  if (new URL(request.url()).pathname === "/api/catan" && request.method() !== "GET") writes.push(request.method());
+});
+const page = await context.newPage();
+const graphics = /\/(?:catan\/ground\/|_next\/static\/chunks\/(?:three\.module|scene)-)/;
+const downloads = [];
+page.on("request", request => {
+  if (graphics.test(request.url())) downloads.push(request.url());
+});
+const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("gameson-catan-local-v1")));
+const view = tab => tab.locator("[data-catan-view]");
+const button = (tab, name) => tab.getByRole("button", { name, exact: true });
+
+async function start(replace = false) {
+  await page.getByRole("button", { name: /^Ein Gerät für alle/ }).click();
+  for (const [i, name] of names.entries()) await page.getByLabel(`Name von Person ${i + 1}`).fill(name);
+  await button(page, "Partie starten").click();
+  if (replace) await button(page, "Neue Partie starten").click();
+  await expect(page).toHaveURL(new URL("/catan?local=1", baseURL).href);
+}
+
+async function locked(tab, name) {
+  await expect(tab.locator(".catan-handoff h1 span")).toHaveText(name);
+  await expect(button(tab, "Ich bin " + name)).toBeVisible();
+  // Hidden controls and accessible hand summaries must be unmounted as well.
+  await expect(tab.locator(".catan-play, .catan-hand-bar, .catan-scene canvas, .catan-board, [aria-label^='Deine Rohstoffe']")).toHaveCount(0);
+}
+
+async function ready(tab, mode) {
+  await expect(view(tab)).toHaveAttribute("data-catan-view", mode);
+  await expect(view(tab)).toHaveAttribute("aria-busy", "false", { timeout: 20000 });
+  if (mode === "map") await expect(tab.locator(".catan-scene canvas")).toHaveCount(0);
+  else {
+    await expect(tab.locator(".catan-board")).toHaveAttribute("data-catan-3d", "true");
+    await expect(tab.locator(".catan-scene canvas")).toBeVisible();
+  }
+}
+
+async function unlock(tab, name, mode) {
+  await locked(tab, name);
+  await button(tab, "Ich bin " + name).click();
+  await ready(tab, mode);
+}
+
+async function place(target) {
+  await target.press("Enter");
+  await expect(target).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Bauen bestätigen").click();
+}
+
+async function checkHand(player) {
+  await expect(page.locator(".catan-status-player-name")).toHaveText(player.name);
+  for (const [resource, count] of Object.entries(player.resources)) {
+    await expect(page.locator(`.catan-hand-bar [data-catan-resource="${resource}"] b`)).toHaveText(String(count));
+  }
+  await expect(page.locator(".catan-hand-total b")).toHaveText(String(resourceCount(player.resources)));
+}
+
+try {
+  await page.goto("/catan");
+  await start();
+  const initial = await saved();
+  await unlock(page, names[0], "map");
+  await view(page).click();
+  await expect(view(page)).toHaveAttribute("data-catan-view", "battery");
+  assert.deepEqual(downloads, [], "Opening a match in 2D must not fetch the 3D bundle or any ground images.");
+  await view(page).click();
+  await ready(page, "detailed");
+  assert.ok(downloads.some(url => url.includes("/ground/")));
+  assert.ok(downloads.some(url => url.includes("/scene-")));
+  assert.deepEqual(await saved(), initial, "Changing the view must not write to the saved game.");
+  await button(page, "Akzeptieren").click();
+  await unlock(page, names[1], "detailed");
+  await view(page).click();
+  await ready(page, "simple");
+  await button(page, "Akzeptieren").click();
+  await unlock(page, names[2], "simple");
+  await button(page, "Akzeptieren").click();
+
+  // The random first builder can also be the last voter. During the snake
+  // draft the third player builds twice before handing over the device.
+  let actor = names[2];
+  for (let turn = 0; turn <= names.length; turn++) {
+    const game = await saved();
+    assert.equal(game.phase, "setup_settlement");
+    assert.equal(game.setupIndex, turn);
+    const player = game.players[game.currentPlayer];
+    if (actor !== player.name) await unlock(page, player.name, "simple");
+    await ready(page, "simple");
+    await checkHand(player);
+    actor = player.name;
+    const vertex = legalSettlements(game, player.id, true).find(id => game.board.vertices[id].hexes.length === 3);
+    assert.notEqual(vertex, undefined);
+    await place(button(page, `Siedlung auf Kreuzung ${vertex + 1} bauen`));
+    await expect(page.locator("[data-catan-building-target]")).toHaveCount(turn + 1);
+    if (turn < names.length) await place(page.getByRole("button", { name: /^Straße auf Weg/ }).first());
+  }
+
+  // This hand now contains real resources. Exercise both manual locking and
+  // an unprompted page reload while the hand is visible.
+  const privateGame = await saved();
+  const owner = privateGame.players[privateGame.currentPlayer];
+  assert.ok(resourceCount(owner.resources) > 0);
+  await checkHand(owner);
+  await page.locator('[data-catan-menu-trigger="uebersicht"]').click();
+  await button(page, "Handkarten verdecken").click();
+  await unlock(page, actor, "simple");
+  await checkHand(owner);
+  await page.reload();
+  await unlock(page, actor, "simple");
+  await checkHand(owner);
+  assert.deepEqual(await saved(), privateGame);
+  await place(page.getByRole("button", { name: /^Straße auf Weg/ }).first());
+  const next = await saved();
+  const recipient = next.players[next.currentPlayer];
+  assert.notEqual(recipient.name, actor);
+  assert.equal(resourceCount(recipient.resources), 0);
+  await locked(page, recipient.name);
+  await page.getByRole("link", { name: "Zur Spielauswahl" }).click();
+  await button(page, "Lokale Partie fortsetzen").click();
+  await unlock(page, recipient.name, "simple");
+  await checkHand(recipient);
+  assert.deepEqual(await saved(), next);
+
+  // A separate tab sees the saved match, but does not inherit the 3D choice.
+  const separate = await context.newPage();
+  await separate.goto("/catan?local=1");
+  await unlock(separate, recipient.name, "map");
+  await separate.close();
+  await page.goto("/catan?menu=1");
+  await start(true);
+  assert.notEqual((await saved()).id, initial.id);
+  await unlock(page, names[0], "map");
+  // A missing model bundle must not prevent a local map vote. Block service
+  // workers here so a prior offline cache cannot hide the simulated failure.
+  const missing = await browser.newPage({ baseURL, serviceWorkers:"block" });
+  const data = await saved();
+  await missing.addInitScript(game => localStorage.setItem("gameson-catan-local-v1", JSON.stringify(game)), data);
+  await missing.route("**/chunks/scene-*.js", route => route.abort());
+  await missing.goto("/catan?local=1");
+  await unlock(missing, names[0], "map");
+  await view(missing).click();
+  await view(missing).click();
+  await expect(missing.getByText(/3D ist gerade nicht verfügbar/)).toBeVisible({timeout:15000});
+  await ready(missing, "map");
+  await expect(button(missing, "Akzeptieren")).toBeEnabled();
+  await missing.close();
+  assert.deepEqual(writes, [], "Local players must never submit online game actions.");
+  assert.deepEqual(errors, [], "Browser errors");
+  console.log("Local 3D vote, construction handoffs, private hand, reload, resume, separate tab and fresh match passed.");
+} finally {
+  await browser.close();
+}

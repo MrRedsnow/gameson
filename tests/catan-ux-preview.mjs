@@ -28,7 +28,8 @@ await bundle.watch(); await bundle.rebuild();
 const server = createServer(async (req, res) => {
   try {
     const path = new URL(req.url, "http://127.0.0.1").pathname;
-    if (path.startsWith("/catan/") && artwork.has(path.slice("/catan/".length))) {
+    if ((path.startsWith("/catan/") && artwork.has(path.slice("/catan/".length))) ||
+        /^\/catan\/ground\/(classic|winter)-(wood|grain|brick|ore|wool|desert)-[012]\.jpg$/.test(path)) {
       res.setHeader("content-type", path.endsWith(".png") ? "image/png" : "image/jpeg");
       res.setHeader("cache-control", "no-store");
       res.end(await readFile(resolve(root, "public", path.slice(1))));

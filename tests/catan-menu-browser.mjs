@@ -26,8 +26,10 @@ async function qa(page, change) {
 async function scenario(page, name) {
   await qa(page, () => page.getByLabel("Prüfsituation").selectOption(name));
 }
-async function loadPreview(page) {
-  await page.goto(baseURL);
+async function loadPreview(page, theme) {
+  const url = new URL(baseURL);
+  if (theme) url.searchParams.set("defaultMapTheme", theme);
+  await page.goto(url.href);
   await expect(page.locator(".catan-board")).toBeVisible();
   await expect(page.locator(".catan-nav .sr-only").first()).toHaveCSS("position","absolute");
 }
@@ -187,7 +189,7 @@ async function assertResourceHand(page, { expanded, mobile }) {
     assert.ok(width >= page.viewportSize().width - 12, "The fullscreen hand fills the viewport inside its side padding");
     assert.ok(height >= 42 && height <= 46, "Fullscreen mobile tiles leave room above and below their contents");
   } else {
-    assert.ok(width <= 400 && height <= 40, "The mobile hand stays compact in normal view");
+    assert.ok(width <= 400 && height === 44, "The compact mobile row retains its 44px tiles in normal view");
   }
   assert.ok(await tiles.evaluateAll((entries) => entries.every((tile) => {
     const style = getComputedStyle(tile);
@@ -331,7 +333,7 @@ try {
     page.on("pageerror", (error) => errors.push(error.message));
     // Exercise the supported expanded layout even without native fullscreen.
     await page.addInitScript(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
-    await loadPreview(page);
+    await loadPreview(page, "classic");
     await expect(page.locator(".catan-board")).toBeVisible();
     await page.evaluate(() => {
       window.qaBoard = document.querySelector(".catan-board");
@@ -531,7 +533,7 @@ try {
   const widePhone = await browser.newPage({ viewport: { width: 956, height: 440 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
   widePhone.on("pageerror", (error) => errors.push(error.message));
   await widePhone.addInitScript(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
-  await loadPreview(widePhone);
+  await loadPreview(widePhone, "classic");
   await widePhone.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
   await assertResourceHand(widePhone, { expanded: true, mobile: true });
   await widePhone.close();
@@ -623,7 +625,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
-  await loadPreview(page);
+  await loadPreview(page, "classic");
   const build = menu(page, "bauen");
   const road = build.locator(".catan-build-choice").filter({ has: page.locator("strong", { hasText: /^Straße$/ }) });
   const development = build.locator(".catan-build-choice").filter({ hasText: "Entwicklungskarte kaufen" });

@@ -2,15 +2,15 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import {
-  BoardCameraFrameScheduler, BoardGestureController, cameraMetrics, fitCamera, resizeCamera, zoomCamera,
+  BoardCameraFrameScheduler, BoardGestureController, cameraMetrics, fitCamera, resizeCamera, transformIslandCamera, zoomCamera,
   type BoardBounds, type BoardCameraFrame, type BoardGestureResult, type ScreenPoint, type ViewportSize,
 } from "@/lib/catan-camera";
 
 const WHEEL_IDLE_MS = 160;
 
-type BoardCameraOptions = { onFrame?: (frame: BoardCameraFrame) => void; coordinateRef?: RefObject<Element | null> };
+type BoardCameraOptions = { onFrame?: (frame: BoardCameraFrame) => void; coordinateRef?: RefObject<Element | null>; tilted?: boolean };
 
-export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: viewportWidth, height: viewportHeight }: ViewportSize, { onFrame, coordinateRef }: BoardCameraOptions = {}) {
+export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: viewportWidth, height: viewportHeight }: ViewportSize, { onFrame, coordinateRef, tilted = false }: BoardCameraOptions = {}) {
   const bounds = useMemo(() => ({ x, y, width, height }), [x, y, width, height]);
   const size = useMemo(() => ({ width: viewportWidth, height: viewportHeight }), [viewportWidth, viewportHeight]);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -51,9 +51,9 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
   }, [snapshot, setInteractionActive]);
 
   useLayoutEffect(() => {
-    controller.current!.updateViewport(bounds, size);
+    controller.current!.updateViewport(bounds, size, tilted);
     coordinateRect.current = null;
-  }, [bounds, size]);
+  }, [bounds, size, tilted]);
 
   useLayoutEffect(() => {
     frameContext.current = { bounds, size, onFrame };
@@ -134,7 +134,9 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? size.height : 1;
       const delta = Math.max(-600, Math.min(600, event.deltaY * unit));
       const factor = Math.exp(-delta * (event.ctrlKey ? .01 : .002));
-      const next = zoomCamera(controller.current!.camera, bounds, size, factor, pointAt(event.clientX, event.clientY, wheelIdle.current === null));
+      const anchor = pointAt(event.clientX, event.clientY, wheelIdle.current === null);
+      const next = tilted ? transformIslandCamera(controller.current!.camera, bounds, size, factor, anchor, anchor)
+        : zoomCamera(controller.current!.camera, bounds, size, factor, anchor);
       if (wheelIdle.current !== null) clearTimeout(wheelIdle.current);
       wheelIdle.current = setTimeout(() => {
         wheelIdle.current = null;
@@ -147,7 +149,7 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
     // and trackpad pinch confined to this viewport without changing page gestures.
     node.addEventListener("wheel", wheel, { passive: false });
     return () => node.removeEventListener("wheel", wheel);
-  }, [bounds, size, pointAt, publish]);
+  }, [bounds, size, pointAt, publish, tilted]);
 
   useEffect(() => {
     const outside = (event: PointerEvent) => {

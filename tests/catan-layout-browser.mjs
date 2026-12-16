@@ -145,14 +145,16 @@ async function auditFrame(page, fittedBoard) {
     const baseline = result.toolbar.bottom - 8;
     assert.ok(result.toolbar.top >= result.hand.bottom, `Toolbar overlaps resources: ${context}`);
     assert.ok(result.toolbar.bottom <= result.nav.top + 1, `Toolbar overlaps navigation: ${context}`);
-    assert.ok(result.leftButtons.length === 1 && result.fit, `The map reset must be the only visible map control: ${context}`);
+    const [view, reset] = result.leftButtons;
+    assert.ok(result.leftButtons.length === 2 && result.fit, `Map view and reset must both be visible: ${context}`);
+    assert.ok(view.bottom <= reset.top && Math.abs(view.left - reset.left) <= 1, `The view switch must sit above reset: ${context}`);
     const { toggle, sound } = result;
     assert.ok(toggle && sound, `The fullscreen and sound controls must be visible on the map: ${context}`);
     assert.ok(toggle.bottom <= sound.top && Math.abs(toggle.left - sound.left) <= 1, `The fullscreen toggle must sit above the sound control: ${context}`);
     if (compact) {
       const { actions, leftButtons, rightButtons, toolbar } = result;
       assert.equal(rightButtons.length, 2, `Mobile map tools must include fullscreen and sound: ${context}`);
-      const row = [...leftButtons, sound];
+      const row = [reset, sound];
       for (const [index, button] of row.entries()) {
         assert.ok(button.width >= 43 && button.height >= 43, `Mobile map and sound controls need 44px targets: ${context}`);
         assert.ok(Math.abs(button.bottom - row[0].bottom) <= 1, `Mobile map and sound controls need a shared row: ${context}`);

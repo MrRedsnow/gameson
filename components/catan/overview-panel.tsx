@@ -135,7 +135,7 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
     </button>)}</div>
     {(onAmbientChange || onWaterChange || onMapThemeChange) && <div className="catan-animation-preferences" role="group" aria-labelledby={appearanceId}>
       <h4 id={appearanceId}>Darstellung</h4>
-      <p className="catan-inline-hint">Deine Auswahl wird auf diesem Gerät gespeichert. Schalte Animationen aus, um Akku zu sparen.</p>
+      <p className="catan-inline-hint">Die Animationseinstellungen gelten für beide 3D-Ansichten und bleiben auf diesem Gerät gespeichert.</p>
       {onMapThemeChange && <label htmlFor={mapThemeId} className="catan-ambient-preference catan-map-theme-preference">
         <span><strong id={`${mapThemeId}-label`}>Kartendesign</strong><small id={`${mapThemeId}-description`}>Vorgabe ist {CATAN_MAP_THEME_LABELS[defaultMapTheme]}</small></span>
         <select id={mapThemeId} aria-labelledby={`${mapThemeId}-label`} aria-describedby={`${mapThemeId}-description`} value={mapThemeOverride ?? ""} onChange={(event) => {

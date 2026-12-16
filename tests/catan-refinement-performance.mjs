@@ -5,6 +5,10 @@
 // node tests/catan-refinement-performance.mjs measure final
 // node tests/catan-refinement-performance.mjs compare baseline final
 // node tests/catan-refinement-performance.mjs serve baseline [port]
+// With node tests/catan-ux-preview.mjs running on CATAN_QA_PORT (default 3002):
+// node tests/catan-refinement-performance.mjs measure-3d live --quick
+// Omit --quick for all island sizes. Replace live with a frozen snapshot name
+// for a production bundle. The separate report is measurements-3d.json.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -20,7 +24,9 @@ const detailStyles = ["resource-feedback.css", "event-notice.css", "board-effect
 const sizes = [[390, 844], [1440, 1000]];
 const durationMs = 6000;
 const runs = 3;
-const [command = "measure", name = "baseline", other = "final"] = process.argv.slice(2);
+const randomSeed = 0xCA7A2026;
+const quick = process.argv.includes("--quick");
+const [command = "measure", name = command === "measure-3d" ? "live" : "baseline", other = "final"] = process.argv.slice(2).filter(arg => arg !== "--quick");
 assert.match(name, /^[a-z0-9-]+$/, "Use a simple snapshot name.");
 const dir = resolve(output, name);
 const percentile = (values, fraction) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) * fraction)] ?? 0;
@@ -53,7 +59,8 @@ async function serve(port = 0) {
       const file = resolve(dir, pathname === "/" ? "index.html" : `.${pathname}`);
       if (!file.startsWith(`${dir}${sep}`)) { res.writeHead(403).end(); return; }
       const content = await readFile(file);
-      res.setHeader("Content-Type", file.endsWith(".html") ? "text/html" : file.endsWith(".js") ? "text/javascript" : file.endsWith(".css") ? "text/css" : file.endsWith(".png") ? "image/png" : "image/jpeg");
+      const types = { html: "text/html", js: "text/javascript", css: "text/css", png: "image/png", jpg: "image/jpeg", webp: "image/webp", glb: "model/gltf-binary", json: "application/json" };
+      res.setHeader("Content-Type", types[file.split(".").at(-1)] ?? "application/octet-stream");
       res.setHeader("Cache-Control", "no-store");
       res.end(content);
     } catch (error) { res.writeHead(error.code === "ENOENT" ? 404 : 500).end(error.message); }
@@ -62,12 +69,24 @@ async function serve(port = 0) {
   return { server, url: `http://127.0.0.1:${server.address().port}` };
 }
 
-async function sample(page, scenario) {
-  await fixture(page, scenario === "menu" ? "history" : "rich");
-  await page.waitForTimeout(800);
+async function observeFrames(page) {
   await page.evaluate(() => {
-    const state = { start: performance.now(), frames: [], tasks: [], cancelled: false };
+    const state = { start: performance.now(), frames: [], tasks: [], renders: [], cancelled: false };
     window.catanPerformanceSample = state;
+    // Three.js can skip browser frames. Count one GL submission per browser
+    // frame, coalescing shadow and main passes. This is not a GPU fence.
+    const gl = document.querySelector(".catan-scene canvas")?.getContext("webgl2");
+    if (gl) {
+      const clear = gl.clear;
+      gl.clear = function(mask) {
+        if (state.rendered !== state.frames.length) {
+          state.rendered = state.frames.length;
+          state.renders.push(performance.now());
+        }
+        return clear.call(this, mask);
+      };
+      state.restore = () => { delete gl.clear; };
+    }
     if (PerformanceObserver.supportedEntryTypes.includes("longtask")) {
       state.observer = new PerformanceObserver((list) => state.tasks.push(...list.getEntries().map((entry) => ({ start: entry.startTime, duration: entry.duration }))));
       state.observer.observe({ type: "longtask" });
@@ -75,6 +94,12 @@ async function sample(page, scenario) {
     const frame = (time) => { if (state.cancelled) return; state.frames.push(time); state.raf = requestAnimationFrame(frame); };
     state.raf = requestAnimationFrame(frame);
   });
+}
+
+async function sample(page, scenario) {
+  await fixture(page, scenario === "menu" ? "history" : "rich");
+  await page.waitForTimeout(800);
+  await observeFrames(page);
   const began = Date.now();
   if (scenario === "pan-zoom") {
     const board = page.locator(".catan-board");
@@ -109,15 +134,30 @@ async function sample(page, scenario) {
     }
   }
   await page.waitForTimeout(Math.max(0, durationMs - (Date.now() - began)));
+  return finishSample(page, scenario);
+}
+
+async function finishSample(page, scenario) {
   const raw = await page.evaluate(() => {
     const state = window.catanPerformanceSample;
     state.tasks.push(...(state.observer?.takeRecords() ?? []).map((entry) => ({ start: entry.startTime, duration: entry.duration })));
     state.cancelled = true; cancelAnimationFrame(state.raf); state.observer?.disconnect();
+    state.restore?.();
+    delete window.catanPerformanceSample;
     const intervals = state.frames.slice(1).map((time, index) => time - state.frames[index]);
+    const renders = state.renders.slice(1).map((time, index) => time - state.renders[index]);
     const tasks = state.tasks.filter((task) => task.start >= state.start);
-    return { intervals, duration: performance.now() - state.start, tasks, gameId: window.catanQaDeterminism.uuids.at(-2), longTasksSupported: PerformanceObserver.supportedEntryTypes.includes("longtask") };
+    return { intervals, renders, duration: performance.now() - state.start, tasks, gameId: window.catanQaDeterminism?.uuids.at(-2), longTasksSupported: PerformanceObserver.supportedEntryTypes.includes("longtask") };
   });
   const median = percentile(raw.intervals, .5);
+  if (scenario === "3d") {
+    // Slow software WebGL is itself a useful measurement. Never report
+    // browser refresh cadence as scene FPS, even if a run is GPU-bound.
+    assert.ok(raw.renders.length > 0 && raw.intervals.length > 0, "The scene must repaint during interaction.");
+    return { durationMs: raw.duration, browserFrames: raw.intervals.length + 1, medianMs: median, p95Ms: percentile(raw.intervals, .95),
+      sceneFrames: raw.renders.length + 1, sceneMedianMs: percentile(raw.renders, .5), sceneP95Ms: percentile(raw.renders, .95),
+      longTaskCount: raw.tasks.length, longTaskMaxMs: Math.max(0, ...raw.tasks.map(task => task.duration)) };
+  }
   assert.ok(raw.intervals.length >= 100, "At least 100 browser frames are required per run.");
   // Approximation against the browser's refresh cadence, not a GPU present counter.
   const estimatedDropped = raw.intervals.reduce((sum, interval) => sum + Math.max(0, Math.round(interval / median) - 1), 0);
@@ -125,14 +165,25 @@ async function sample(page, scenario) {
 }
 
 async function inventory(page, requests) {
-  const paths = [...new Set(requests.filter((path) => path.startsWith("/catan/")))].sort();
+  const imageRequests = requests.filter(path => path.startsWith("/catan/") && /\.(?:png|jpe?g|webp|avif|svg)$/i.test(path));
+  const paths = [...new Set(imageRequests)].sort();
   const images = [];
   for (const path of paths) {
     const content = await readFile(resolve(dir, `.${path}`));
     const dimensions = await page.evaluate(async (path) => { const image = new Image(); image.src = path; await image.decode(); return { width: image.naturalWidth, height: image.naturalHeight }; }, path);
     images.push({ path, bytes: content.byteLength, sha256: createHash("sha256").update(content).digest("hex"), ...dimensions });
   }
-  return { requests: requests.filter((path) => path.startsWith("/catan/")), imageRequests: requests.filter((path) => path.startsWith("/catan/")).length, uniqueImages: images.length, images, imageBytes: images.reduce((sum, image) => sum + image.bytes, 0) };
+  return { requests: requests.filter((path) => path.startsWith("/catan/")), imageRequests: imageRequests.length, uniqueImages: images.length, images, imageBytes: images.reduce((sum, image) => sum + image.bytes, 0) };
+}
+
+function seedScene(seed) {
+  const state = { random: seed, uuids: [] };
+  window.catanQaDeterminism = state;
+  Object.defineProperty(crypto, "randomUUID", { value: () => {
+    const id = `00000000-0000-4000-8000-${(state.uuids.length + 1).toString(16).padStart(12, "0")}`;
+    state.uuids.push(id); return id;
+  } });
+  Math.random = () => { state.random = (Math.imul(1664525, state.random) + 1013904223) >>> 0; return state.random / 0x100000000; };
 }
 
 async function measure() {
@@ -140,22 +191,14 @@ async function measure() {
   let browser;
   try {
     browser = await chromium.launch({ headless: true });
-    const report = { snapshot: name, measuredAt: new Date().toISOString(), browser: browser.version(), headless: true, reducedMotion: "no-preference", deviceScaleFactor: 1, randomSeed: 0xCA7A2026, uuidSequence: "00000000-0000-4000-8000-000000000001", durationMs, runs, environment: {}, samples: [], inventory: {} };
+    const report = { snapshot: name, measuredAt: new Date().toISOString(), browser: browser.version(), headless: true, reducedMotion: "no-preference", deviceScaleFactor: 1, randomSeed, uuidSequence: "00000000-0000-4000-8000-000000000001", durationMs, runs, environment: {}, samples: [], inventory: {} };
     for (const [width, height] of sizes) {
       const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: width < 1024, reducedMotion: "no-preference" });
-      await page.addInitScript((seed) => {
-        const state = { random: seed, uuids: [] };
-        window.catanQaDeterminism = state;
-        Object.defineProperty(crypto, "randomUUID", { value: () => {
-          const id = `00000000-0000-4000-8000-${(state.uuids.length + 1).toString(16).padStart(12, "0")}`;
-          state.uuids.push(id); return id;
-        } });
-        Math.random = () => { state.random = (Math.imul(1664525, state.random) + 1013904223) >>> 0; return state.random / 0x100000000; };
-      }, report.randomSeed);
+      await page.addInitScript(seedScene, randomSeed);
       const requests = [], errors = [];
       page.on("request", (request) => requests.push(new URL(request.url()).pathname));
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(url); await expect(page.locator(".catan-board")).toBeVisible();
+      await page.goto(url + "/?defaultMapTheme=classic"); await expect(page.locator(".catan-board")).toBeVisible();
       await page.evaluate(async () => { await document.fonts.ready; await Promise.all([...document.images].map((image) => image.decode().catch(() => {}))); });
       await expect(page.locator(".catan-world-sea")).toHaveAttribute("data-catan-sea-ready", "true");
       await page.waitForTimeout(2000);
@@ -189,6 +232,126 @@ async function measure() {
     await writeFile(resolve(dir, "measurements.json"), JSON.stringify(report, null, 2));
     console.log(`Saved ${dir}/measurements.json`);
   } finally { await browser?.close(); await new Promise((done) => server.close(done)); }
+}
+
+async function sceneBuffer(canvas) {
+  const buffer = await canvas.evaluate(element => {
+    const gl = element.getContext("webgl2");
+    if (!gl || gl.isContextLost()) throw new Error("Missing WebGL2 scene context.");
+    const debug = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+    const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+    const samples = gl.getParameter(gl.SAMPLES);
+    const bits = [gl.RED_BITS, gl.GREEN_BITS, gl.BLUE_BITS, gl.ALPHA_BITS, gl.DEPTH_BITS, gl.STENCIL_BITS].map(key => gl.getParameter(key));
+    // Estimated storage of this drawing buffer only. Textures, shadow maps,
+    // driver alignment and swap-chain copies are not observable through WebGL.
+    const estimatedBytes = width * height * Math.max(1, samples) * bits.reduce((a, b) => a + b) / 8;
+    return { renderer, width, height, pixels: width * height, samples, rgbaDepthStencilBits: bits, estimatedBytes };
+  });
+  assert.ok(buffer.pixels > 0 && buffer.estimatedBytes > 0);
+  return buffer;
+}
+
+async function exerciseScene(page) {
+  const board = page.locator(".catan-board");
+  const box = await board.boundingBox();
+  const x = box.x + box.width * .45, y = box.y + box.height * .45;
+  await page.mouse.move(x, y);
+  await observeFrames(page);
+  await page.waitForTimeout(quick ? 750 : durationMs);
+  // End-to-end automation latency, including event delivery and DOM feedback.
+  const start = performance.now();
+  await page.mouse.wheel(0, -180);
+  await expect(board).not.toHaveAttribute("data-zoom", "1");
+  const zoomMs = performance.now() - start;
+  const from = await board.getAttribute("viewBox");
+  await page.mouse.down();
+  await page.mouse.move(x + box.width * .11, y + box.height * .07, { steps: quick ? 3 : 12 });
+  await page.mouse.up();
+  await expect(board).not.toHaveAttribute("viewBox", from);
+  await page.locator(".catan-map-overview").click();
+  await expect(board).toHaveAttribute("data-zoom", "1");
+  const navigationMs = performance.now() - start;
+  const panel = page.locator('[data-catan-menu-panel="uebersicht"]');
+  await page.locator('[data-catan-menu-trigger="uebersicht"]').click();
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Menü schließen", exact: true }).click();
+  await expect(panel).toBeHidden();
+  const menuMs = performance.now() - start - navigationMs;
+  await expect(board).toHaveAttribute("data-catan-3d", "true");
+  return { zoomMs, navigationMs, menuMs, ...await finishSample(page, "3d") };
+}
+
+async function measureScene(browser, url, width, height, tier, theme) {
+  const mobile = width < 1024;
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: mobile ? 2 : 1, hasTouch: mobile, reducedMotion: "no-preference" });
+  const session = await page.context().newCDPSession(page);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const result = { width, height, deviceScaleFactor: mobile ? 2 : 1, tier, theme, modes: {} };
+  const button = page.locator("[data-catan-view]");
+  const canvas = page.locator(".catan-scene canvas");
+  const heap = async () => {
+    await session.send("HeapProfiler.collectGarbage");
+    return session.send("Runtime.getHeapUsage");
+  };
+  try {
+    await page.addInitScript(seedScene, randomSeed);
+    await page.goto(url + "/?" + new URLSearchParams({ defaultMapTheme: theme, islandTier: tier }));
+    await expect(button).toHaveAttribute("data-catan-view", "map");
+    await expect(page.locator(".catan-hex-border")).toHaveCount({ "3-4": 19, "5-6": 29, "7-8": 43 }[tier]);
+    assert.equal(await page.locator(".catan-play").getAttribute("data-catan-theme"), theme === "winter" ? "winter" : null);
+    result.beforeHeap = await heap();
+    await button.click();
+    await expect(button).toHaveAttribute("data-catan-view", "battery");
+    for (const mode of ["detailed", "simple"]) {
+      const start = performance.now();
+      await button.click();
+      await expect(button).toHaveAttribute("data-catan-view", mode);
+      await expect(button).toHaveAttribute("aria-busy", "false", { timeout: 30000 });
+      await expect(canvas).toBeVisible();
+      await expect(page.locator(".catan-board")).toHaveAttribute("data-catan-3d", "true");
+      const readyMs = performance.now() - start;
+      const buffer = await sceneBuffer(canvas);
+      const maxPixels = mode === "detailed" ? 3400000 : 950000;
+      // One pixel of rounding per axis is permitted at the dynamic resolution cap.
+      assert.ok(buffer.pixels <= maxPixels + buffer.width + buffer.height, "Scene exceeded the drawing-buffer budget.");
+      const samples = [];
+      for (let run = 1; run <= runs; run++) {
+        const sample = { run, ...await exerciseScene(page), heap: await session.send("Runtime.getHeapUsage") };
+        samples.push(sample);
+        console.log(`${width}x${height} ${tier} ${theme} ${mode} ${run}/${runs}: scene p50/p95 ${sample.sceneMedianMs.toFixed(1)}/${sample.sceneP95Ms.toFixed(1)} ms, ${buffer.pixels} px, heap ${(sample.heap.usedSize / 1048576).toFixed(1)} MiB`);
+      }
+      result.modes[mode] = { readyMs, buffer, samples, retainedHeap: await heap() };
+    }
+    await button.click();
+    await expect(button).toHaveAttribute("data-catan-view", "map");
+    await expect(canvas).toHaveCount(0);
+    result.afterHeap = await heap();
+    assert.deepEqual(errors, [], "Browser errors");
+    return result;
+  } finally { await page.close(); }
+}
+
+async function measure3d() {
+  const host = name === "live" ? { url: "http://127.0.0.1:" + Number(process.env.CATAN_QA_PORT ?? 3002) } : await serve();
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true, args: ["--enable-unsafe-swiftshader"] });
+    const report = { snapshot: name, measuredAt: new Date().toISOString(), browser: browser.version(), randomSeed, quick, runs, cases: [] };
+    await mkdir(dir, { recursive: true });
+    const path = resolve(dir, "measurements-3d.json");
+    for (const [width, height] of sizes) for (const tier of quick ? ["7-8"] : ["3-4", "5-6", "7-8"]) {
+      for (const theme of ["classic", "winter"]) {
+        report.cases.push(await measureScene(browser, host.url, width, height, tier, theme));
+        await writeFile(path, JSON.stringify(report, null, 2));
+      }
+    }
+    console.log("Saved " + path);
+  } finally {
+    await browser?.close();
+    if (host.server) await new Promise(done => host.server.close(done));
+  }
 }
 
 async function compare() {
@@ -237,6 +400,7 @@ async function compare() {
 
 if (command === "freeze") await freeze();
 else if (command === "measure") await measure();
+else if (command === "measure-3d") await measure3d();
 else if (command === "compare") await compare();
 else if (command === "serve") {
   const { server, url } = await serve(Number(process.argv[4] ?? 3004));

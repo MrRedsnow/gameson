@@ -102,6 +102,50 @@ export function zoomCamera(camera: BoardCamera, bounds: BoardBounds, size: Viewp
   return transformCamera(camera, bounds, size, factor, anchor, anchor);
 }
 
+// The orthographic 3D camera and the SVG targets share this ground-plane transform.
+// Coordinates on the board correspond to (x, 0, y) in the miniature scene.
+export function islandProjection(camera: BoardCamera, bounds: BoardBounds, size: ViewportSize) {
+  const center = fitCamera(bounds);
+  const x = (camera.x - center.x) / (.36 * bounds.width);
+  const y = (camera.y - center.y) / (.36 * bounds.height);
+  const radius = Math.hypot(x, y);
+  const t = Math.min(1, radius);
+  const near = clamp((camera.zoom - 1) / 1.75, 0, 1);
+  const turn = (.72 + .28 * near) * t * t * (3 - 2 * t) / (radius || 1);
+  const yaw = 4 * x * turn * Math.PI / 180;
+  const elevation = (52 - near * 7 - 2 * y * turn) * Math.PI / 180;
+  const cos = Math.cos(yaw), sin = Math.sin(yaw), tilt = Math.sin(elevation);
+  // Use the vertical space recovered by foreshortening on a wide screen.
+  const fit = Math.min(1.22, Math.max(1, (size.width / positive(size.height)) * bounds.height / positive(bounds.width)));
+  const a = cos * fit, b = sin * tilt * fit, c = -sin * fit, d = cos * tilt * fit;
+  const transform = `matrix(${a} ${b} ${c} ${d} ${(1 - a) * camera.x - c * camera.y} ${(1 - d) * camera.y - b * camera.x})`;
+  const upright = `matrix(${cos},${-sin},${sin / tilt},${cos / tilt},0,0)`;
+  return { yaw, elevation, fit, transform, upright, a, b, c, d };
+}
+
+export function islandPoint(camera: BoardCamera, bounds: BoardBounds, size: ViewportSize, point: ScreenPoint) {
+  const { scale } = cameraMetrics(bounds, size, camera);
+  const { a, b, c, d } = islandProjection(camera, bounds, size);
+  const determinant = scale * (a * d - b * c);
+  const u = (point.x - size.width / 2) / determinant;
+  const v = (point.y - size.height / 2) / determinant;
+  return { x: camera.x + d * u - c * v, y: camera.y - b * u + a * v };
+}
+
+export function transformIslandCamera(camera: BoardCamera, bounds: BoardBounds, size: ViewportSize, factor: number, from: ScreenPoint, to: ScreenPoint) {
+  const anchor = islandPoint(camera, bounds, size, from);
+  const next = { ...camera, zoom: clamp(camera.zoom * factor, MIN_BOARD_ZOOM, MAX_BOARD_ZOOM) };
+  // Changing the focus changes the angle slightly. Refine the inverse until
+  // the ground point is back under the fingers, even on a diagonal pinch.
+  for (let i = 0; i < 10; i++) {
+    const point = islandPoint(next, bounds, size, to);
+    next.x += anchor.x - point.x;
+    next.y += anchor.y - point.y;
+    if (Math.hypot(anchor.x - point.x, anchor.y - point.y) < .001) break;
+  }
+  return constrainCamera(next, bounds, size);
+}
+
 type GestureReference = { camera: BoardCamera; point: ScreenPoint; distance: number; ids: number[] };
 type CameraReference = { camera: BoardCamera; bounds: BoardBounds; size: ViewportSize };
 export type BoardGestureResult = { camera: BoardCamera; capture: number[]; interactionActive: boolean };
@@ -119,6 +163,7 @@ export class BoardGestureController {
   private cameraReference: CameraReference;
   private gestureSuppressed = false;
   private clickBlocked = false;
+  private tilted = false;
 
   constructor(bounds: BoardBounds, size: ViewportSize) {
     this.bounds = bounds;
@@ -152,7 +197,8 @@ export class BoardGestureController {
     this.camera = camera;
   }
 
-  updateViewport(bounds: BoardBounds, size: ViewportSize) {
+  updateViewport(bounds: BoardBounds, size: ViewportSize, tilted = false) {
+    this.tilted = tilted;
     const chosen = this.cameraReference;
     this.bounds = bounds;
     this.size = size;
@@ -187,14 +233,16 @@ export class BoardGestureController {
     const a = this.pointers.get(reference.ids[0])!;
     const b = reference.ids.length === 2 ? this.pointers.get(reference.ids[1]) : undefined;
     if (b) {
-      this.chooseCamera(transformCamera(reference.camera, this.bounds, this.size, distance(a, b) / reference.distance, reference.point, midpoint(a, b)));
+      const transform = this.tilted ? transformIslandCamera : transformCamera;
+      this.chooseCamera(transform(reference.camera, this.bounds, this.size, distance(a, b) / reference.distance, reference.point, midpoint(a, b)));
     } else {
       const dx = a.x - reference.point.x;
       const dy = a.y - reference.point.y;
       if (!this.gestureSuppressed && Math.hypot(dx, dy) < BOARD_PAN_THRESHOLD) return this.result();
       this.gestureSuppressed = true;
       this.clickBlocked = true;
-      this.chooseCamera(panCamera(reference.camera, this.bounds, this.size, dx, dy));
+      this.chooseCamera(this.tilted ? transformIslandCamera(reference.camera, this.bounds, this.size, 1, reference.point, a)
+        : panCamera(reference.camera, this.bounds, this.size, dx, dy));
     }
     return this.result([...this.pointers.keys()]);
   }

@@ -239,8 +239,11 @@ export function CatanAmbientIsland({ game, artId, viewBox, active, interacting, 
       disposed = true; schedule.dispose(); if (timer !== undefined) clearTimeout(timer);
       playbackAllowed.current = false; playbackRef.current?.(false);
       tickRef.current = null;
-      svg?.setAttribute("data-catan-ambient-active", "false");
-      svg?.setAttribute("data-catan-atmosphere-active", "false");
+      // The 3D board reuses this SVG for the weather and playable targets.
+      if (svg && svg.getAttribute("data-catan-3d") !== "true") {
+        svg.setAttribute("data-catan-ambient-active", "false");
+        svg.setAttribute("data-catan-atmosphere-active", "false");
+      }
       document.removeEventListener("visibilitychange", tick);
       motion.removeEventListener("change", tick); compact.removeEventListener("change", tick);
       setScenes([]);

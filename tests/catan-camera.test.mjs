@@ -18,6 +18,7 @@ after(() => rm(output, { force: true }));
 const {
   fitCamera, cameraMetrics, constrainCamera, panCamera, zoomCamera, transformCamera,
   BoardCameraFrameScheduler, BoardGestureController, MIN_BOARD_ZOOM,
+  islandProjection, islandPoint, transformIslandCamera,
 } = createRequire(import.meta.url)(output);
 const bounds = { x: -400, y: -300, width: 800, height: 600 };
 const size = { width: 400, height: 300 };
@@ -30,6 +31,61 @@ const samePoint = (actual, expected) => { near(actual.x, expected.x, "x"); near(
 const controller = () => new BoardGestureController(bounds, size);
 const down = (gesture, id, x, y) => gesture.pointerDown({ id, x, y });
 const move = (gesture, id, x, y) => gesture.pointerMove({ id, x, y });
+
+test("3D blickt beim Zoomen tiefer und schwenkt auch am Rand nur leicht zur Inselmitte", () => {
+  const degrees = value => value * 180 / Math.PI;
+  for (const zoom of [.55, 1, 3, 6]) {
+    const center = { ...fitCamera(bounds), zoom };
+    const angle = zoom <= 1 ? 52 : 45;
+    const projection = islandProjection(center, bounds, size);
+    near(projection.yaw, 0);
+    near(degrees(projection.elevation), angle);
+    for (const x of [-800, 0, 800]) for (const y of [-600, 0, 600]) {
+      const { yaw, elevation } = islandProjection(constrainCamera({ x, y, zoom }, bounds, size), bounds, size);
+      assert.equal(Math.sign(yaw), Math.sign(x));
+      assert.ok(Math.abs(degrees(yaw)) <= 4.00001);
+      assert.ok(Math.abs(degrees(elevation) - angle) <= 2.00001);
+      if (y) assert.equal(Math.sign(angle - degrees(elevation)), Math.sign(y));
+    }
+  }
+});
+
+test("In 3D bleiben Mauszeiger und bewegter Pinch-Mittelpunkt auf demselben Punkt am Boden", () => {
+  for (const size of [{width:390,height:844}, {width:844,height:390}, {width:1440,height:1000}]) {
+    const from = { x: size.width * .58, y: size.height * .44 };
+    const to = { x: size.width * .48, y: size.height * .53 };
+    const camera = { x: 74, y: -35, zoom: 1.4 };
+    const anchor = islandPoint(camera, bounds, size, from);
+    for (const destination of [from, to]) {
+      const next = transformIslandCamera(camera, bounds, size, 2.3, from, destination);
+      const { a,b,c,d } = islandProjection(next, bounds, size);
+      const { scale } = cameraMetrics(bounds, size, next);
+      const x = anchor.x - next.x, y = anchor.y - next.y;
+      assert.ok(Math.abs((a*x+c*y)*scale + size.width/2 - destination.x) < .01);
+      assert.ok(Math.abs((b*x+d*y)*scale + size.height/2 - destination.y) < .01);
+    }
+  }
+});
+
+test("3D-Gesten unterdrücken den anschließenden Klick und behalten beim Umschalten den Ausschnitt", () => {
+  const gesture = controller();
+  gesture.updateViewport(bounds, size, true);
+  down(gesture, 1, 160, 150);
+  down(gesture, 2, 240, 150);
+  move(gesture, 2, 360, 140);
+  gesture.pointerUp(2);
+  move(gesture, 1, 201, 168);
+  gesture.pointerUp(1);
+  assert.ok(gesture.suppressClick());
+  const chosen = gesture.camera;
+  gesture.updateViewport(bounds, size, false);
+  assert.deepEqual(gesture.camera, chosen);
+  gesture.updateViewport(bounds, size, true);
+  assert.deepEqual(gesture.camera, chosen);
+  down(gesture, 1, 50, 50);
+  gesture.pointerUp(1);
+  assert.equal(gesture.suppressClick(), false);
+});
 
 const frameQueue = () => {
   let id = 0;
