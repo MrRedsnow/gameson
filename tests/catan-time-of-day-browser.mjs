@@ -28,12 +28,16 @@ try {
   const view = page.locator("[data-catan-view]");
   const board = page.locator(".catan-board-viewport");
   const active = time => expect(board).toHaveAttribute("data-catan-time-of-day", time, { timeout: 20000 });
-  const tokenColors = () => board.evaluate(root => {
+  const tokenStyle = () => board.evaluate(root => {
     const style = selector => getComputedStyle(root.querySelector(".catan-token:not([data-blocked]) " + selector));
     return {
-      face: style(".catan-token-face").fill, glow: style(".catan-token-glow").display,
-      normal: style(".catan-number-label[data-catan-number-hot=false]").fill,
-      hot: style(".catan-number-label[data-catan-number-hot=true]").fill,
+      glow: style(".catan-token-glow").display,
+      colors: {
+        face: style(".catan-token-face").fill, edge: style(".catan-token-face").stroke,
+        rim: style(".catan-token-rim").stroke,
+        normal: style(".catan-number-label[data-catan-number-hot=false]").fill,
+        hot: style(".catan-number-label[data-catan-number-hot=true]").fill,
+      },
     };
   });
   const menu = page.locator('[data-catan-menu-panel="uebersicht"]');
@@ -46,7 +50,7 @@ try {
   await view.click();
   await view.click();
   await active("morning");
-  const day = await tokenColors();
+  const day = await tokenStyle();
   const canvas = await page.locator(".catan-scene canvas").elementHandle();
   await open();
   await expect(picker).toHaveValue("");
@@ -58,18 +62,18 @@ try {
   await open();
   await picker.selectOption("night");
   await active("night");
-  const night = await tokenColors();
-  const face = luminance(night.face);
+  const night = await tokenStyle();
+  const face = luminance(night.colors.face);
   assert.equal(day.glow, "none");
   assert.notEqual(night.glow, "none");
-  assert.ok(face < .7 * luminance(day.face), "Night discs must be noticeably darker");
-  assert.notEqual(night.normal, night.hot, "Six and eight must remain distinct");
-  for (const ink of [night.normal, night.hot].map(luminance)) {
+  assert.deepEqual(night.colors, day.colors, "Night must retain the original disc, rim and numeral colors");
+  assert.notEqual(night.colors.normal, night.colors.hot, "Six and eight must remain distinct");
+  for (const ink of [night.colors.normal, night.colors.hot].map(luminance)) {
     assert.ok((Math.max(face, ink) + .05) / (Math.min(face, ink) + .05) >= 4.5, "Night numbers must remain legible");
   }
   await picker.selectOption("");
   await active("morning");
-  assert.deepEqual(await tokenColors(), day);
+  assert.deepEqual(await tokenStyle(), day);
   await close();
   assert.ok(await canvas.evaluate(node => node.isConnected), "A time change must retain the camera and WebGL canvas");
   assert.equal(samples, 0, "A lobby snapshot already supplies the time");
@@ -84,7 +88,7 @@ try {
   await view.click();
   await view.click();
   await active("night");
-  assert.deepEqual(await tokenColors(), night, "Automatic winter night uses the same token colors");
+  assert.deepEqual(await tokenStyle(), night, "Automatic winter night uses the same token colors");
   assert.equal(samples, 1);
   assert.deepEqual(errors, []);
   console.log("Lobby, persönliche Tageszeit, automatischer Wechsel, lokale Serverzeit und 2D geprüft.");

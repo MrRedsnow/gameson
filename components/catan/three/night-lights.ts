@@ -60,8 +60,8 @@ function lightPass(span: number, detailed: boolean) {
       void main() {
         float distanceXZ = length(offset);
         if (distanceXZ >= source.w) discard;
-        // The entire disc emits diffuse light. Fade out at the inscribed
-        // radius of the hex without tracing another shadow ray per pixel.
+        // Let neighboring discs overlap softly at the sides of each hex,
+        // fading out just before the corners.
         if (emission.z > 0.) {
           float pool = 1. - smoothstep(11., source.w, distanceXZ);
           gl_FragColor = vec4(0., emission.z * pool, 0., 1.);
@@ -115,10 +115,10 @@ function lightPass(span: number, detailed: boolean) {
       road: { radius: 18, ambient: .54, cone: 0 },
       pasture: { radius: 29, ambient: .85, cone: 0 },
       mine: { radius: 16, ambient: .83, cone: 0 },
-      token: { radius: 46, ambient: 0, cone: 0 },
+      token: { radius: 53, ambient: 0, cone: 0 },
     };
     const data = lights.flatMap(({ point, kind }) => [...point, profile[kind].radius]);
-    const strength = lights.flatMap(({ kind }) => [profile[kind].ambient, profile[kind].cone, kind === "token" ? .26 : 0]);
+    const strength = lights.flatMap(({ kind }) => [profile[kind].ambient, profile[kind].cone, kind === "token" ? .33 : 0]);
     const directions = lights.flatMap(lamp => lamp.kind === "window" ? lamp.direction : [0, 0]);
     geometry.setAttribute("lamp", new THREE.InstancedBufferAttribute(new Float32Array(data), 4));
     geometry.setAttribute("strength", new THREE.InstancedBufferAttribute(new Float32Array(strength), 3));

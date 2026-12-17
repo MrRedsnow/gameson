@@ -25,10 +25,10 @@ export function lightIsland(sun: DirectionalLight, sky: HemisphereLight, time: I
     case "night":
       sun.position.set(290, 595, -365);
       sun.color.setHex(0xa6caff);
-      sun.intensity = 1.04;
+      sun.intensity = 1.38;
       sky.color.setHex(0x879fe3);
       sky.groundColor.setHex(0x706099);
-      sky.intensity = .84;
+      sky.intensity = .98;
       break;
     case "noon":
       sun.position.set(-420, 590, 275);
@@ -70,7 +70,7 @@ export const skyReflection = `
         float lantern = texture2D(nightMap, uvLight).r;
         sea += vec3(.49, .24, .06) * lantern * (.48 + .52 * gleam);
       }
-      return sea + vec3(.62, .83, 1.) * path * (.12 + .49 * gleam);
+      return sea + vec3(.62, .83, 1.) * path * (.15 + .55 * gleam);
     }
     vec3 tint = dawn ? vec3(.89, .84, .99) : vec3(.71, .47, .83);
     vec3 sea = waterColor * tint + (dawn ? vec3(.09,.03,.07) : vec3(.16,.018,.05));

@@ -149,7 +149,7 @@ const HexNumber = memo(function HexNumber({ artId, hex, blocked = false, tilted 
     <g className="catan-upright">
       <g className="catan-token-size">
         <circle cy="1.8" r="20" fill="#312a21" fillOpacity=".42" />
-        <circle className="catan-token-glow" r="31" display="none" fill={`url(#${artId}-token-light)`} />
+        <circle className="catan-token-glow" r="35" display="none" fill={`url(#${artId}-token-light)`} />
         <circle className="catan-token-face" r="19.5" fill={blocked ? "#cfbfa8" : "#fff0ce"} stroke="#78532b" strokeWidth="1.4" />
         <circle className="catan-token-rim" r="17.2" fill="none" stroke="#cfac70" strokeWidth=".85" />
         <g transform={hex.number >= 10 ? "scale(.86)" : undefined}>
@@ -472,8 +472,8 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         <title>Catan – Spielbrett</title>
         {tilted && <defs>
           <radialGradient id={`${artId}-token-light`}>
-            <stop offset="62%" stopColor="#ffdc8a" stopOpacity=".36" />
-            <stop offset="78%" stopColor="#ffbd61" stopOpacity=".11" />
+            <stop offset="56%" stopColor="#ffdc8a" stopOpacity=".4" />
+            <stop offset="74%" stopColor="#ffbd61" stopOpacity=".14" />
             <stop offset="100%" stopColor="#ffbd61" stopOpacity="0" />
           </radialGradient>
         </defs>}

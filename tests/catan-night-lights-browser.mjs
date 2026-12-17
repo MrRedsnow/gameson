@@ -97,7 +97,10 @@ function measure(detailed) {
     const ambient = sample(0, 15);
     lighting.setLights([{ kind: "token", point: [0, 0, 0] }]);
     render();
-    const token = { ambient, near: sample(0, 15), opposite: sample(0, -15), mid: sample(0, 32), far: sample(0, 48) };
+    const token = {
+      ambient, near: sample(0, 15), opposite: sample(0, -15),
+      mid: sample(0, 32), edge: sample(0, 46), outside: sample(0, 55),
+    };
     lighting.setLights([]);
     render();
     token.off = sample(0, 15);
@@ -144,11 +147,15 @@ try {
     for (const probe of Object.keys(baseline)) {
       assert.ok(Math.abs(unlit[probe] - baseline[probe]) < 2, "Switching off a window must clear its glow");
     }
-    const { near, opposite, mid, far, ambient } = result.token;
-    assert.ok(near > ambient + 5, "A number token must visibly light the floor");
+    const { near, opposite, mid, edge, outside, ambient } = result.token;
+    // The previous glow measured 93 and 62 against an ambient red channel of 30.
+    // Compare gains so a brighter background alone cannot satisfy these checks.
+    assert.ok(near - ambient > 63 + 5, "Token light must be brighter at 15 units");
+    assert.ok(mid - ambient > 32 + 5, "Token light must be brighter at 32 units");
     assert.ok(Math.abs(near - opposite) <= 3, "Token light must spread equally to both sides");
-    assert.ok(mid < near && mid > ambient, "Token light must fade with distance");
-    assert.ok(Math.abs(far - ambient) < 2, "Token light must fade out by 48 units");
+    assert.ok(near > mid && mid > edge, "Token light must fade with distance");
+    assert.ok(edge > ambient + 5, "Token light must still be visible at 46 units");
+    assert.ok(Math.abs(outside - ambient) < 2, "Token light must fade out by 55 units");
     assert.ok(Math.abs(result.token.off - ambient) < 2, "Switching off a token must clear its glow");
   }
 } finally {
