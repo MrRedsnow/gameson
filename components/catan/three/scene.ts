@@ -14,6 +14,7 @@ import { makeSea } from "./sea";
 import { makeTimeScenery } from "./time-scenery";
 import { makeNightLighting } from "./night-lights";
 import { makeMines } from "./mines";
+import { makeOasis } from "./oasis";
 
 export type SceneFrame = { width: number; height: number; centerX: number; centerY: number };
 export type SceneState = {
@@ -68,6 +69,8 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
   const sea = makeSea(game.board, winter, detailed);
   const mines = makeMines(ground.mines, winter, detailed);
   world.add(sea.surface, mines.group);
+  const oasis = ground.oasis && makeOasis(ground.oasis, winter, detailed);
+  if (oasis) world.add(oasis.group);
   // Wait for downloads before allocating another graphics context. A cancelled
   // view change can otherwise exhaust the browser's context limit on slow links.
   const canvas = document.createElement("canvas");
@@ -156,6 +159,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
       if (snapshot.ambient) {
         life?.update(elapsed, effects.length > 0, viewport);
         mines.update(elapsed);
+        if (oasis?.group.visible) oasis.update(elapsed, snapshot.water);
         scenery?.update(elapsed);
       }
       if (snapshot.water) sea.phase.value += delta * 1.3;
@@ -195,6 +199,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     if (before?.time !== state.time) {
       lightIsland(sun, sky, state.time, winter, detailed);
       mines.setNight(state.time === "night");
+      if (oasis) oasis.group.visible = state.time === "night";
       sea.setTime(state.time);
       twilight.value = state.time === "night" ? 1 : state.time === "evening" ? .55 : 0;
       renderer.shadowMap.needsUpdate = detailed;
@@ -232,6 +237,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
       world.add(life.group);
       elapsed = 0;
       mines.update(0);
+      oasis?.update(0, state.water);
       renderer.shadowMap.needsUpdate = detailed;
       dirty = true;
     } else {

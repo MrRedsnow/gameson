@@ -4,6 +4,7 @@ import { ambientRandom } from "@/lib/catan-ambient";
 import { installWeather, type TerrainWeather } from "./ambient-weather";
 import { christmasFir, fenceGarland, present } from "./terrain-christmas";
 import type { MineSite } from "./mines";
+import type { OasisSite } from "./oasis";
 import { Scenery, ring, turn, type Point } from "./terrain-model";
 
 export function groundVariant({ q, r }: Pick<Hex, "q" | "r">) {
@@ -43,6 +44,7 @@ const bark = [0x945126, 0x6a371f, 0xaa6932, 0x824321];
 const pine = [0x035348, 0x00775c, 0x2cab54, 0x0c8b66, 0x10884d, 0x01583e];
 const brush = [0x478d1c, 0x96bd20, 0x3e9c30, 0xbbd729];
 const straw = [0xffb211, 0xffdf46, 0xf89a0e, 0xffbf22, 0xffed86];
+const oasisX = 25, oasisZ = -10;
 
 /** All field decoration stays in local board units. A separate seed for each
  * anchor keeps placement independent of the detail level, weather and turns. */
@@ -445,14 +447,22 @@ class Landscape {
     this.terrace(-24 * s, -12, 10.1, 24, true);
     this.terrace(-30 * s, -2, 7, 14, true);
     this.terrace(24 * s, 17, 8, 13, true);
-    for (const [x, z] of [[22,-6], [-17,18], [8,33], [-8,-34]]) this.grass(x * s, z, 4.1, true);
+    for (const [x, z] of [[-17,18], [8,33], [-8,-34]]) this.grass(x * s, z, 4.1, true);
+  }
+
+  // Follow the slanted, elliptical shoreline on either orientation of the desert.
+  private oasisDistance(x: number, z: number) {
+    const dx = x * this.sign - oasisX;
+    return Math.hypot(.67 * dx, z - oasisZ - dx / 6);
   }
 
   // Sculpt the actual painted sand surface. Fade out at the robber's base
   // and at the rim so adjoining roads and settlements always meet the floor.
   dune(x: number, z: number) {
     const radius = Math.hypot(x, z);
-    const envelope = Math.max(0, Math.min(1, (radius - 14) / 9, (41 - radius) / 11));
+    // On the coarser mesh, flatten a wider strip so no triangle crosses the water.
+    const bank = this.oasisDistance(x, z) - (this.detailed ? 10 : 13.5);
+    const envelope = Math.max(0, Math.min(1, (radius - 14) / 9, (41 - radius) / 11, bank / 6));
     const a = [.2, -.75, .84][this.variant];
     const u = x * Math.cos(a) + z * Math.sin(a);
     const v = -x * Math.sin(a) + z * Math.cos(a);
@@ -478,6 +488,7 @@ class Landscape {
       if (this.festive && hex.resource === "wood" && x * this.sign > 0 && z > 18) continue;
       if (hex.resource === "wool" && Math.abs(z) < 27) continue;
       if (hex.resource === "ore" && x * this.sign < 0 && z > 0) continue;
+      if (hex.resource === "desert" && this.oasisDistance(x, z) < 10.5) continue;
       const size = .78 + rng() * 1.49;
       if (grassland && this.detailed && i % 2) this.wildflowers(x, z, size);
       else if (this.detailed && i % 3) this.grass(x, z, size, hex.resource === "desert" || hex.resource === "grain");
@@ -503,6 +514,7 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
   const ridges = new Map<number, { start: number; count: number }>();
   const nuggets: TerrainWeather["nuggets"] = [];
   const mines: MineSite[] = [];
+  let oasis: OasisSite | undefined;
   const positions: number[] = [], uv: number[] = [];
   tiles.forEach((hex, index) => {
     const left = size * (index % columns), top = size * Math.floor(index / columns);
@@ -530,6 +542,7 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
     const first = scenery.vertexCount;
     field.decorate(hex);
     if (hex.resource === "ore") mines.push({ x: hex.x, z: hex.y, side: field.sign });
+    if (hex.resource === "desert") oasis = { x: hex.x + oasisX * field.sign, z: hex.y + oasisZ, side: field.sign };
     if (field.nugget) {
       const [x, y, z] = field.nugget;
       nuggets.push({ hexId: hex.id, x: hex.x + x, y, z: hex.y + z });
@@ -599,5 +612,5 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
     points.needsUpdate = true;
   }
   setRobber(game.robberHex);
-  return Object.assign(terrain, { setRobber, weather, mines });
+  return Object.assign(terrain, { setRobber, weather, mines, oasis });
 }
