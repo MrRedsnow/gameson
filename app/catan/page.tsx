@@ -11,7 +11,7 @@ import { CatanDiceOverlay } from "@/components/catan/dice";
 import { LobbyPlayerColors } from "@/components/catan/lobby-player-colors";
 import { useBuildHandoff } from "@/components/catan/use-build-handoff";
 import { useLocalCheatTimer } from "@/components/catan/use-local-cheat-timer";
-import { CHEAT_WINDOW_MS, DEFAULT_TARGET_POINTS, PLAYER_COLORS, applyCatanAction, catchCatanCheat, catanView, createCatanGame, localActorId, type CatanAction, type CatanGame } from "@/lib/catan";
+import { CHEAT_WINDOW_MS, DEFAULT_TARGET_POINTS, PLAYER_COLORS, applyCatanAction, catchCatanCheat, catanView, createCatanGame, isCatanPlayerColor, localActorId, type CatanAction, type CatanGame } from "@/lib/catan";
 import { buildHandoffViewer } from "@/lib/catan-build-handoff";
 import { restoreLocalSeen } from "@/lib/catan-notifications";
 import { CATAN_MENU_PATH } from "@/lib/catan-ux";
@@ -25,6 +25,7 @@ import { CatanMapVoteError, submitCatanMapVote } from "@/lib/catan-map-vote-clie
 
 const SESSION_KEY = "gameson-catan-session-v1";
 const LOCAL_KEY = "gameson-catan-local-v1";
+const PREFERRED_COLOR_KEY = "gameson-catan-preferred-color-v1";
 type LobbyState = CatanLobbyState;
 type ResponseData = { session?: GameSession; state?: LobbyState; left?: boolean; error?: string };
 type EntryMode = "home" | "create" | "join" | "local";
@@ -32,6 +33,25 @@ type NearbyLobby = { id: string; name: string; player_count: number; capacity: n
 const { min: classicMinimum, max: classicCapacity } = CATAN_PLAYER_TIERS[CATAN_DEFAULT_PLAYER_TIER];
 const onlinePlayerLabel = `${classicMinimum}–${CATAN_MAX_PLAYERS} Personen online`;
 const lobbyCodePattern = /^[A-Z0-9]{6}$/i;
+
+function readPreferredColor(): number | undefined {
+  try {
+    const color: unknown = JSON.parse(localStorage.getItem(PREFERRED_COLOR_KEY) ?? "null");
+    return isCatanPlayerColor(color) ? color : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Import a wish from a session created before this browser started remembering colors.
+function importExistingWish(state: LobbyState) {
+  const color = state.members.find((member) => member.id === state.me.id)?.preferredColor;
+  if (!isCatanPlayerColor(color)) return;
+  try {
+    if (localStorage.getItem(PREFERRED_COLOR_KEY) === null) localStorage.setItem(PREFERRED_COLOR_KEY, JSON.stringify(color));
+  } catch { /* The lobby still holds the wish if browser storage is unavailable. */ }
+}
+
 const overviewPath = (code: string) => `/catan?lobby=${encodeURIComponent(code)}&overview=1`;
 function tierLabel(tier: CatanPlayerTier) {
   const { min, max } = CATAN_PLAYER_TIERS[tier];
@@ -147,6 +167,7 @@ function CatanEntry() {
   const [returningToMenu, setReturningToMenu] = useState(false);
   const [nearby, setNearby] = useState<NearbyLobby[]>([]);
   const [animationBaseline, setAnimationBaseline] = useState(0);
+  const unsavedColor = useRef<number | null | undefined>(undefined);
   const stateRef = useRef<LobbyState | null>(null); const locked = useRef(false);
   const liveRef = useRef<{ session: GameSession; connection: CatanLiveConnection } | null>(null);
   const pendingLeave = useRef<{ session: GameSession; completed: boolean } | null>(null);
@@ -166,6 +187,7 @@ function CatanEntry() {
   const acceptState = useCallback((next: LobbyState, baseline = false) => {
     setConnected(true);
     if (stateRef.current?.lobby.id === next.lobby.id && stateRef.current.lobby.revision >= next.lobby.revision) return;
+    if (!stateRef.current) importExistingWish(next);
     if (baseline) setAnimationBaseline((value) => value + 1);
     stateRef.current = next; setState(withServerOffset(next));
   }, []);
@@ -243,14 +265,19 @@ function CatanEntry() {
     if (!storedSession || returningToMenu) return;
     let active = true;
     request<LobbyState>(`/api/catan?lobby=${encodeURIComponent(storedSession.lobbyId)}`, { headers: { Authorization: `Bearer ${storedSession.token}` } })
-      .then((next) => { if (active) setStoredLobby({ name: next.lobby.name, detail: describeLobby(next.members.length, next.game ? next.game.phase === "finished" ? "Partie beendet" : next.game.phase === "map_vote" ? "Kartenabstimmung läuft" : "Partie läuft" : "Lobby wartet auf den Start") }); })
+      .then((next) => {
+        if (!active) return;
+        importExistingWish(next);
+        setStoredLobby({ name: next.lobby.name, detail: describeLobby(next.members.length, next.game ? next.game.phase === "finished" ? "Partie beendet" : next.game.phase === "map_vote" ? "Kartenabstimmung läuft" : "Partie läuft" : "Lobby wartet auf den Start") });
+      })
       .catch((error: unknown) => { if (active) setStoredLobby(error instanceof ApiError && [401, 404].includes(error.status) ? null : { detail: "Gerade keine Verbindung. Du kannst trotzdem entscheiden." }); });
     return () => { active = false; };
   }, [storedSession, returningToMenu]);
   async function enter(kind: "create" | "join") {
     if (locked.current) return; locked.current = true; setBusy(true); setNotice("");
     try {
-      const data = await request<ResponseData>("/api/catan", { method: "POST", body: JSON.stringify({ action: kind, playerName, name: groupName, code, targetPoints: target }) });
+      const preferredColor = unsavedColor.current === undefined ? readPreferredColor() : unsavedColor.current;
+      const data = await request<ResponseData>("/api/catan", { method: "POST", body: JSON.stringify({ action: kind, playerName, name: groupName, code, targetPoints: target, preferredColor }) });
       if (data.session && data.state) { store(SESSION_KEY, JSON.stringify(data.session)); setStoredSession(null); acceptState(data.state); setSession(data.session); openCatanRound(`/catan?lobby=${data.session.lobbyId}`); }
     } catch (error) { setNotice(error instanceof ApiError ? error.message : "Keine Verbindung. Deine Eingaben bleiben erhalten; versuche es erneut."); }
     finally { locked.current = false; setBusy(false); }
@@ -284,6 +311,17 @@ function CatanEntry() {
       }
       return leaving?.completed ?? false;
     } finally { if (pendingLeave.current === leaving && !leaving?.completed) pendingLeave.current = null; locked.current = false; setBusy(false); }
+  }
+  async function changePreferredColor(preferredColor: number | null) {
+    if (!await post("color", { preferredColor })) return;
+    try {
+      // Remember an explicit "Kein Wunsch" too, so older sessions cannot restore a cleared color.
+      localStorage.setItem(PREFERRED_COLOR_KEY, JSON.stringify(preferredColor));
+      unsavedColor.current = undefined;
+    } catch {
+      unsavedColor.current = preferredColor;
+      setNotice("Dein Browser kann die Wunschfarbe nur bis zum Neuladen der Seite behalten.");
+    }
   }
   function startLocal() {
     try {
@@ -355,7 +393,7 @@ function CatanEntry() {
       <LobbyToolbar onInvite={() => setInviteOpen(true)} onSettings={isHost ? () => setSettingsOpen(true) : undefined} busy={busy} />
       <section className="catan-panel">
         <div className="catan-section-heading"><h2><Users />Mitspielende</h2><span aria-live="polite">{memberCount} von {capacity} Plätzen</span></div>
-        <LobbyPlayerColors members={state.members} playerId={state.me.id} hostId={state.lobby.hostPlayerId} busy={busy} onColorChange={(preferredColor) => void post("color", { preferredColor })} onRemove={isHost ? (playerId) => void post("remove", { playerId }) : undefined} />
+        <LobbyPlayerColors members={state.members} playerId={state.me.id} hostId={state.lobby.hostPlayerId} busy={busy} onColorChange={changePreferredColor} onRemove={isHost ? (playerId) => void post("remove", { playerId }) : undefined} />
         <div className="catan-target"><div><strong>Eure Spielregeln</strong><p aria-live="polite">{tierLabel(playerTier)} {playerMode === "auto" ? "· automatisch" : "· manuell gewählt"}</p><p aria-live="polite">{islandLabels[islandTier]}{islandSize === "auto" ? " · automatisch" : ""}</p><p aria-live="polite">Kartendesign · {CATAN_MAP_THEME_LABELS[mapTheme]}</p><p aria-live="polite">Tageszeit in 3D · {CATAN_TIME_OF_DAY_LABELS[timeOfDay]}</p><p>Siegpunktziel {state.lobby.targetPoints} · {state.lobby.discoverable ? "in der Nähe sichtbar" : "nicht in der Nähe sichtbar"}</p></div></div>
         {isHost ? <Button className="catan-primary" disabled={busy || missingPlayers > 0 || memberCount > max} onClick={() => void post("start")}><Flag />{missingPlayers > 0 ? waitingFor : "Partie starten"}</Button> : <p className="catan-muted" aria-live="polite">{missingPlayers > 0 ? `${waitingFor}.` : "Die Spielleitung kann die Partie starten."}</p>}
       </section><LobbyLeaveButton busy={busy} onClick={() => setLeaveOpen(true)} /><CatanRules />

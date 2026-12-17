@@ -240,6 +240,40 @@ test("only the host sets the 3D time of day, independently of theme and gameplay
   }
 });
 
+test("saved color wishes enter the lobby on create and join and survive the next round", async () => {
+  const host = confirmed(await post({ action: "create", name: "Lieblingsfarben", playerName: "Anna", preferredColor: 0 }));
+  const code = host.session.lobbyId;
+  assert.equal(host.state.lobby.revision, 1);
+  assert.equal(host.state.members[0].preferredColor, 0);
+  const guest = confirmed(await post({ action: "join", code, playerName: "Ben", preferredColor: 7 }));
+  assert.equal(guest.state.lobby.revision, 2);
+  assert.deepEqual(guest.state.members.map(({ preferredColor }) => preferredColor), [0, 7]);
+  confirmed(await post({ action: "join", code, playerName: "Clara", preferredColor: null }));
+  const waiting = confirmed(await join(code, "David")).state;
+  assert.deepEqual(waiting.members.map(({ preferredColor }) => preferredColor), [0, 7, undefined, undefined]);
+
+  const started = confirmed(await command(host.session, "start")).state;
+  const colors = new Map(started.game.players.map(({ id, color }) => [id, color]));
+  assert.equal(colors.get(host.state.me.id), 0);
+  assert.equal(colors.get(guest.state.me.id), 7);
+  const stored = JSON.parse(db.prepare("SELECT game FROM catan_lobbies WHERE id = ?").get(code).game);
+  stored.phase = "finished";
+  stored.winner = host.state.me.id;
+  db.prepare("UPDATE catan_lobbies SET game = ? WHERE id = ?").run(JSON.stringify(stored), code);
+  const reset = confirmed(await command(host.session, "reset")).state;
+  assert.deepEqual(reset.members, waiting.members);
+});
+
+test("invalid saved colors are rejected before creating or joining a lobby", async () => {
+  const host = confirmed(await post({ action: "create", name: "Ohne Farbe", playerName: "Anna", preferredColor: null }));
+  assert.equal(host.state.members[0].preferredColor, undefined);
+  for (const preferredColor of [-1, 8, 1.5, "0", false]) {
+    assert.equal((await post({ action: "create", name: "Ungültige Farbe", playerName: "Anna", preferredColor })).status, 400);
+    assert.equal((await post({ action: "join", code: host.session.lobbyId, playerName: "Ben", preferredColor })).status, 400);
+  }
+  assert.equal(confirmed(await get(host.session)).lobby.revision, 1);
+});
+
 test("public color wishes survive concurrent lobby writes and are drawn once at launch", async () => {
   const host = await create("Farbwünsche");
   const guest = confirmed(await join(host.session.lobbyId, "Ben"));

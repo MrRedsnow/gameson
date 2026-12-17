@@ -117,7 +117,9 @@ export async function POST(request: Request) {
     if (action === "create" || action === "join") {
       if (!await rateLimit(request, action)) return fail("Zu viele Versuche. Bitte warte kurz.", 429);
       const name = clean(body.playerName, 24); if (!name) return fail("Bitte gib deinen Namen ein.");
-      const secret = token(); const member = { id: crypto.randomUUID(), name, tokenHash: await digest(secret) };
+      const preferredColor = body.preferredColor ?? undefined;
+      if (preferredColor !== undefined && !isCatanPlayerColor(preferredColor)) return fail("Wähle eine gültige Wunschfarbe.");
+      const secret = token(); const member = { id: crypto.randomUUID(), name, tokenHash: await digest(secret), preferredColor };
       if (action === "create") {
         const lobbyName = clean(body.name, 32); if (lobbyName.length < 2) return fail("Der Gruppenname braucht mindestens zwei Zeichen.");
         let points: number;

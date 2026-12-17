@@ -32,7 +32,7 @@ export function LobbyPlayerColors({ members, playerId, hostId, busy, onColorChan
         </select>
         <ChevronDown aria-hidden="true" />
       </div>
-      <small id={`${colorId}-help`}>Bei gleichen Wünschen entscheidet beim Start das Los.</small>
+      <small id={`${colorId}-help`}>Dieser Browser merkt sich deine Wahl. Bei gleichen Wünschen entscheidet beim Start das Los.</small>
     </div>
     <ul className="catan-lobby-players">
       {members.map((member) => {
