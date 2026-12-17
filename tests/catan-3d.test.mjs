@@ -24,7 +24,7 @@ await build({
     export { installWeather } from "./components/catan/three/ambient-weather";
     export { makePieces, makeBuildingPreview } from "./components/catan/three/pieces";
     export { buildingTarget } from "./components/catan/three/building-layout";
-    export { Box3, Group, Matrix4, MeshLambertMaterial, Vector3 } from "three";
+    export { Box3, Group, Matrix4, MeshLambertMaterial, Vector2, Vector3 } from "three";
     export { marine } from "./components/catan/three/ambient-travelers";
     export { flyingFish } from "./components/catan/three/ambient-fish";
     export { kraken } from "./components/catan/three/ambient-kraken";
@@ -37,7 +37,7 @@ await build({
 });
 after(() => rm(output, { force: true }));
 const {
-  groundVariant, makeTerrain, makeSea, harborLayouts, makeAmbient, makePieces, makeBuildingPreview, buildingTarget, Vector3,
+  groundVariant, makeTerrain, makeSea, harborLayouts, makeAmbient, makePieces, makeBuildingPreview, buildingTarget, Vector2, Vector3,
   animal, Miniature, AMBIENT_WILDLIFE_SPRITES, MAX_ISLAND_YAW_DEGREES, MIN_BOARD_ZOOM,
   visibleIsland, installWeather, MeshLambertMaterial, AMBIENT_DURATIONS, isAmbientIceActor, isAmbientSeaActor, isAmbientWildlifeKind,
   ambientRandom, ambientHarborExclusions, createAmbientScene, validDolphinPath, validSailboatPath,
@@ -237,12 +237,24 @@ test("Only detailed winter puts ornaments on moving firs and stationary presents
   }
 });
 
+function checkBuildingOutline(piece, clipPixel) {
+  const [body, rim] = piece.children;
+  assert.equal(rim.geometry, body.geometry);
+  assert.ok(rim.matrixWorld.equals(body.matrixWorld), "The rim must follow the exact pose of the house");
+  assert.equal(rim.material.uniforms.clipPixel.value, clipPixel, "Resizing must also update existing rims");
+  assert.ok(rim.renderOrder < body.renderOrder);
+  assert.equal(rim.material.depthWrite, false);
+  assert.equal(rim.castShadow, false);
+}
+
 test("City upgrades read larger at every zoom and the roof and flag stay tappable", () => {
   const game = { board: { vertices: [{ x: 0, y: 0 }] }, me: { color: 0 } };
+  const clipPixel = new Vector2(2/390, 2/844);
   for (const winter of [false, true]) for (const detailed of [false, true]) {
     const models = ["settlement", "city"].map(kind => {
-      const piece = makeBuildingPreview(game, 0, kind, winter, detailed);
+      const piece = makeBuildingPreview(game, 0, kind, winter, detailed, clipPixel);
       piece.updateMatrixWorld();
+      checkBuildingOutline(piece, clipPixel);
       const mesh = piece.children[0], points = mesh.geometry.attributes.position;
       return Array.from({ length: points.count }, (_, i) => new Vector3().fromBufferAttribute(points, i).applyMatrix4(mesh.matrixWorld));
     });
@@ -263,6 +275,12 @@ test("City upgrades read larger at every zoom and the roof and flag stay tappabl
         return { width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
       });
       assert.ok(city.width >= house.width * 1.5 && city.height >= house.height * 1.5);
+      if (pitch === 48 && turn === 0) {
+        // Original projected dimensions in board units, including the winter decorations.
+        const festive = winter && detailed;
+        const sizes = [house.width, house.height, city.width, city.height].map(n => Number(n.toFixed(2)));
+        assert.deepEqual(sizes, [festive ? 34.93 : 34.49, 37.91, festive ? 63.30 : 63.07, 65.18]);
+      }
     }
   }
 });
@@ -279,10 +297,14 @@ test("Both styles place every piece on the same intersections, keep resting shee
     }
     const before = structuredClone(game);
     const counts = [true,false].map(detailed => {
-      const group = makePieces(game,winter,detailed);
+      const clipPixel = new Vector2(2/1440, 2/1000);
+      const group = makePieces(game,winter,detailed,clipPixel);
+      group.updateMatrixWorld();
       for (const id of [road.a,road.b]) {
         const {x,y} = board.vertices[id];
-        assert.deepEqual(group.getObjectByName("vertex-"+id).position.toArray(),[x,0,y]);
+        const building = group.getObjectByName("vertex-"+id);
+        assert.deepEqual(building.position.toArray(),[x,0,y]);
+        checkBuildingOutline(building, clipPixel);
       }
       assert.equal(group.getObjectByName("edge-0").position.x,board.vertices[road.a].x);
       assert.equal(group.getObjectByName("robber").position.x,board.hexes[0].x);
@@ -711,7 +733,7 @@ test("Routes follow the tilted camera at the actor's height and keep a voyage wh
 test("Moored boats share a single moving mesh with fixed piers and freeze on winter ice", () => {
   const game = livingBoard();
   for (const detailed of [false, true]) for (const winter of [false, true]) {
-    const pieces = makePieces(game, winter, detailed);
+    const pieces = makePieces(game, winter, detailed, new Vector2(2/1440, 2/1000));
     const mesh = pieces.getObjectByName("harbors");
     pieces.updateHarbors(1);
     if (winter) {

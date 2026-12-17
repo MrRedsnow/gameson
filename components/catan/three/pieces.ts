@@ -1,4 +1,4 @@
-import { Color, Group, Mesh, MeshStandardMaterial, Vector3, type BufferGeometry } from "three";
+import { Color, Group, InstancedMesh, Mesh, MeshStandardMaterial, ShaderMaterial, Vector3, type BufferGeometry, type Vector2 } from "three";
 import { PLAYER_COLORS, type CatanView } from "@/lib/catan";
 import { robberMarkerOffset } from "@/lib/catan-presentation";
 import { buildingScale } from "./building-layout";
@@ -118,6 +118,8 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
   model.setFrame(0, 0, 0, 0, buildingScale[kind]);
   const color = lacquer(playerColor);
   const trim = color.clone().multiplyScalar(.45);
+  // Lift the player paint in shade, keeping the darker seams between tiles.
+  color.multiplyScalar(1.34);
   const w = city ? 15.5 : 10.5;
   const plinth: Outline = [[-w + 3, -9], [w - 3, -9], [w, -6], [w, 7], [w - 3, 10], [-w + 3, 10], [-w, 7], [-w, -6]];
   model.prism(stone, plinth, -1.6, 1.35);
@@ -135,7 +137,7 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
   model.box(timber, [x, 11.6, 0], [half * 2 + .6, 1.1, 14.6]);
   windowRoundel(model, x, 15.1, 7.55, city ? 1.65 : 2);
   model.box(timber, [x, 6.1, 7.2], [4.5, 7, .6]);
-  model.box("#ad582d", [x, 5.7, 7.6], [3.2, 6, .4]);
+  model.box(color, [x, 5.7, 7.6], [3.2, 6, .4]);
   if (detailed) {
     model.box("#ccaf88", [x, 2.9, 8.5], [5, .55, 2.4]);
     model.box("#e5b05a", [x + 1, 5.6, 7.85], [.55, .55, .35]);
@@ -258,7 +260,7 @@ function paint() {
   return new MeshStandardMaterial({ vertexColors: true, roughness: .88 });
 }
 
-function anchor(name: string, geometry: BufferGeometry, material: MeshStandardMaterial, x: number, z: number, angle = 0) {
+function anchor(name: string, geometry: BufferGeometry, material: MeshStandardMaterial, x: number, z: number, angle = 0, outline?: ShaderMaterial) {
   const group = new Group();
   group.name = name;
   group.position.set(x, 0, z);
@@ -266,20 +268,69 @@ function anchor(name: string, geometry: BufferGeometry, material: MeshStandardMa
   const mesh = new Mesh(geometry, material);
   mesh.castShadow = mesh.receiveShadow = true;
   group.add(mesh);
+  if (outline) {
+    // One extra draw per building. All rims go over the terrain and under
+    // the solid buildings, including during construction and upgrades.
+    const rim = new InstancedMesh(geometry, outline, 8);
+    rim.renderOrder = 2;
+    mesh.renderOrder = 3;
+    group.add(rim);
+  }
   return group;
 }
 
-export function makeBuildingPreview(game: CatanView, vertexId: number, kind: Building, winter: boolean, detailed: boolean): Group {
+function buildingMaterials(clipPixel: Vector2) {
+  // Bias only the depth test by just under one tile width so peaks can't
+  // hide a building. The model, lighting and shadow map keep their positions.
+  const depth = "gl_Position.z += projectionMatrix[2][2] * 84.;";
+  const body = paint();
+  body.onBeforeCompile = shader => {
+    const project = "#include <project_vertex>";
+    shader.vertexShader = shader.vertexShader.replace(project, `${project}\n${depth}`);
+  };
+
+  // Four diagonal offsets per band, cream first, then dark ink. Reuse the
+  // exact silhouette at every camera angle, with a fixed screen-space width.
+  const outline = new ShaderMaterial({
+    uniforms: { clipPixel: { value: clipPixel } },
+    depthWrite: false,
+    vertexShader: `
+      uniform vec2 clipPixel;
+      varying vec3 ink;
+      void main() {
+        bool outer = gl_InstanceID < 4;
+        vec2 side = vec2(gl_InstanceID % 2, gl_InstanceID / 2 % 2) * 2. - 1.;
+        vec2 shift = side * (outer ? 2.25 : 1.15);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        ${depth}
+        gl_Position.xy += shift * clipPixel * gl_Position.w;
+        ink = outer ? vec3(1., .88, .61) : vec3(.026, .012, .029);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 ink;
+      void main() {
+        gl_FragColor = vec4(ink, 1.);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  return { body, outline };
+}
+
+export function makeBuildingPreview(game: CatanView, vertexId: number, kind: Building, winter: boolean, detailed: boolean, clipPixel: Vector2): Group {
   const vertex = game.board.vertices[vertexId];
   if (!vertex || !game.me) return new Group();
   const geometry = buildingGeometry(kind, PLAYER_COLORS[game.me.color], winter, detailed);
-  return anchor("building-preview", geometry, paint(), vertex.x, vertex.y, yaw);
+  const { body, outline } = buildingMaterials(clipPixel);
+  return anchor("building-preview", geometry, body, vertex.x, vertex.y, yaw, outline);
 }
 
-export function makePieces(game: CatanView, winter: boolean, detailed: boolean) {
+export function makePieces(game: CatanView, winter: boolean, detailed: boolean, clipPixel: Vector2) {
   const { board, players } = game;
   const pieces = new Group();
   const material = paint();
+  const houses = buildingMaterials(clipPixel);
   const colors = new Map(players.map((player) => [player.id, PLAYER_COLORS[player.color]]));
   // Share each sculpture within this board, including its baked player paint.
   const templates = new Map<string, BufferGeometry>();
@@ -301,7 +352,7 @@ export function makePieces(game: CatanView, winter: boolean, detailed: boolean) 
   }
   for (const vertex of board.vertices) {
     if (!vertex.owner || !vertex.building) continue;
-    pieces.add(anchor(`vertex-${vertex.id}`, template(vertex.building, vertex.owner), material, vertex.x, vertex.y, yaw));
+    pieces.add(anchor(`vertex-${vertex.id}`, template(vertex.building, vertex.owner), houses.body, vertex.x, vertex.y, yaw, houses.outline));
   }
   const robber = board.hexes[game.robberHex];
   pieces.add(anchor("robber", robberGeometry(winter, detailed), material, robber.x, robber.y + robberMarkerOffset(robber.number), -.25));
