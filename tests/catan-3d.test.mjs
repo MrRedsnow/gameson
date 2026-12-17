@@ -304,6 +304,45 @@ test("City upgrades read larger at every zoom and the roof and flag stay tappabl
   }
 });
 
+test("White pieces use dark outlines and bright road surfaces in both seasons and previews", () => {
+  const board = createBoard(() => 0, "3-4");
+  const white = { id: "anna", color: 2 }, blue = { id: "ben", color: 1 };
+  const game = { board, players: [white, blue], me: white, robberHex: 0 };
+  const [road, other] = board.edges;
+  road.owner = white.id;
+  other.owner = blue.id;
+  Object.assign(board.vertices[road.a], { owner: white.id, building: "settlement" });
+  Object.assign(board.vertices[road.b], { owner: white.id, building: "city" });
+  const offsets = new Vector4();
+  for (const winter of [false, true]) for (const detailed of [false, true]) {
+    const pieces = makePieces(game, winter, detailed, offsets);
+    const geometry = edge => pieces.getObjectByName("edge-" + edge.id).children[0].geometry;
+    const { position, color } = geometry(road).attributes;
+    assert.deepEqual(new Box3().setFromBufferAttribute(position),
+      new Box3().setFromBufferAttribute(geometry(other).attributes.position), "White roads retain the same footprint");
+    const sides = new Set(), paving = new Set();
+    for (let i = 0; i < position.count; i++) {
+      if (position.getY(i) < 2.5) continue;
+      const z = position.getZ(i);
+      const [r, g, b] = new Vector3().fromBufferAttribute(color, i).toArray();
+      if (Math.abs(z) === 3.75 && Math.max(r, g, b) < .1) sides.add(Math.sign(z));
+      if (Math.abs(z) > 2 && Math.min(r, g, b) >= .9 && b >= r) paving.add(Math.sign(z));
+    }
+    assert.deepEqual(sides, new Set([-1, 1]), "Dark edges must reach the top on both sides");
+    assert.deepEqual(paving, new Set([-1, 1]), "The center must stay wide and bright without a yellow cast");
+    const rim = piece => piece.children[1].material.uniforms.rim.value;
+    for (const id of [road.a, road.b]) {
+      const built = pieces.getObjectByName("vertex-" + id);
+      const preview = makeBuildingPreview(game, id, board.vertices[id].building, winter, detailed, offsets);
+      assert.ok(Math.max(...rim(built).toArray()) < .1);
+      assert.deepEqual(rim(built), rim(preview));
+      assert.deepEqual(built.children[0].geometry.attributes.color.array, preview.children[0].geometry.attributes.color.array);
+    }
+    const bluePreview = makeBuildingPreview({ ...game, me: blue }, road.a, "city", winter, detailed, offsets);
+    assert.ok(Math.min(...rim(bluePreview).toArray()) > .5, "Other players keep their light rim");
+  }
+});
+
 test("Both styles place every piece on the same intersections, keep resting sheep and reduce mesh sizes", () => {
   for (const winter of [false,true]) {
     const board = createBoard(() => 0, "7-8");

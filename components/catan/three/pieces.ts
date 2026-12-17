@@ -12,13 +12,13 @@ const stone = "#44364a";
 const snow = "#f4f9ff";
 const glow = "#ffdb58";
 const yaw = -Math.PI / 6;
+const whitePlayerColor = PLAYER_COLORS[2];
+const slate = "#192d49";
 
-// Keep the seat's hue. Deepen the paint so that the sunlit roofs and roads
-// remain distinct even at overview size, especially against grass and clay.
+// The lobby's ivory turns yellow under the warm sun and saturation boost.
+// Use a cool white in linear light for this seat's 3D pieces only.
 function lacquer(paint: string) {
-  const color = new Color(paint);
-  const hsl = color.getHSL({ h: 0, s: 0, l: 0 });
-  return hsl.l > .76 ? color : color.offsetHSL(0, .23, -.04);
+  return paint === whitePlayerColor ? new Color(1, 1.12, 1.36) : new Color(paint).offsetHSL(0, .23, -.04);
 }
 
 /** Unrotated roof coordinates, shared by chimney masonry and smoke. */
@@ -116,10 +116,11 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
   const city = kind === "city";
   const model = new Miniature();
   model.setFrame(0, 0, 0, 0, buildingScale[kind]);
+  const white = playerColor === whitePlayerColor;
   const color = lacquer(playerColor);
-  const trim = color.clone().multiplyScalar(.45);
+  const trim = white ? new Color(slate) : color.clone().multiplyScalar(.45);
   // Lift the player paint in shade, keeping the darker seams between tiles.
-  color.multiplyScalar(1.34);
+  color.multiplyScalar(white ? 1.16 : 1.34);
   const w = city ? 15.5 : 10.5;
   const plinth: Outline = [[-w + 3, -9], [w - 3, -9], [w, -6], [w, 7], [w - 3, 10], [-w + 3, 10], [-w, 7], [-w, -6]];
   model.prism(stone, plinth, 0, 1.35);
@@ -170,10 +171,10 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
         const b = side * Math.min(start + 17.8 / 5, 8.9);
         const high = row * .31;
         const low = high + .3;
-        const white = winter && (!row || row === 1 && col % 3 === 1 || row === 3 && col === 3 + side);
-        const tile = white ? snow : color.clone().multiplyScalar(.8 + .11 * ((row * 2 + col * 3) % 6));
+        const snowy = winter && (!row || row === 1 && col % 3 === 1 || row === 3 && col === 3 + side);
+        const tile = snowy ? snow : color.clone().multiplyScalar(.8 + .11 * ((row * 2 + col * 3) % 6));
         model.face(tile, roofPoint(high, 2.16, a), roofPoint(high, 2.16, b), roofPoint(low, 2.62, b), roofPoint(low, 2.62, a));
-        model.face(white ? snow : trim, roofPoint(low, 2.62, a), roofPoint(low, 2.62, b), roofPoint(low, 1.9, b), roofPoint(low, 1.9, a));
+        model.face(snowy ? snow : trim, roofPoint(low, 2.62, a), roofPoint(low, 2.62, b), roofPoint(low, 1.9, b), roofPoint(low, 1.9, a));
       }
     } else if (winter) course(snow, 0, .28, 1.9, .8);
   }
@@ -189,16 +190,24 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
 
 function roadGeometry(playerColor: string, detailed: boolean) {
   const model = new Miniature();
+  const white = playerColor === whitePlayerColor;
   const halfWidth = 3.75;
-  const rim = .35;
-  const surfaceWidth = 2 * (halfWidth - 2 * rim);
+  const border = white ? (detailed ? 1.35 : 1.6) : .7;
+  const surfaceWidth = 2 * (halfWidth - border);
   // The pointed ends meet on the three 120° bisectors at a junction.
   const path = (r: number): Outline => [[0, 0], [r / Math.sqrt(3), -r], [54 - r / Math.sqrt(3), -r], [54, 0], [54 - r / Math.sqrt(3), r], [r / Math.sqrt(3), r]];
   const paint = lacquer(playerColor);
-  const seam = paint.clone().multiplyScalar(.42);
-  model.prism("#43253a", path(halfWidth), -1.3, 1);
-  model.prism(seam, path(halfWidth - rim), 1, 2.15);
-  model.prism(paint, path(surfaceWidth / 2), 2.15, 2.65);
+  const seam = white ? new Color("#8398af") : paint.clone().multiplyScalar(.42);
+  const shoulder = white ? 2.56 : 2.15;
+  if (white) {
+    // Keep the border almost level with the paving so the far edge stays
+    // visible at a tilt, within the same footprint as the other roads.
+    model.prism(slate, path(halfWidth), -1.3, shoulder);
+  } else {
+    model.prism("#43253a", path(halfWidth), -1.3, 1);
+    model.prism(seam, path(halfWidth - .35), 1, shoulder);
+  }
+  model.prism(paint, path(surfaceWidth / 2), shoulder, 2.65);
   if (detailed) {
     const lip = paint.clone().lerp(new Color("#fff9d8"), .28);
     for (let i = 1; i < 5; i++) {
@@ -298,12 +307,13 @@ function buildingMaterials(outlineOffsets: Vector4) {
     shader.vertexShader = shader.vertexShader.replace(project, `${project}\n${depth}`);
   };
 
-  // Four diagonal offsets per band, cream first, then dark ink.
-  const outline = new ShaderMaterial({
-    uniforms: { outlineOffsets: { value: outlineOffsets } },
+  // Four diagonal offsets per band, outer rim first, then dark ink.
+  const outline = (rim: Color) => new ShaderMaterial({
+    uniforms: { outlineOffsets: { value: outlineOffsets }, rim: { value: rim } },
     depthWrite: false,
     vertexShader: `
       uniform vec4 outlineOffsets;
+      uniform vec3 rim;
       varying vec3 ink;
       void main() {
         bool outer = gl_InstanceID < 4;
@@ -312,7 +322,7 @@ function buildingMaterials(outlineOffsets: Vector4) {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
         ${depth}
         gl_Position.xy += shift * gl_Position.w;
-        ink = outer ? vec3(1., .88, .61) : vec3(.026, .012, .029);
+        ink = outer ? rim : vec3(.026, .012, .029);
       }
     `,
     fragmentShader: `
@@ -323,15 +333,19 @@ function buildingMaterials(outlineOffsets: Vector4) {
       }
     `,
   });
-  return { body, outline };
+  // White gets the same slate edge as its roads, even around the snowy roof.
+  const cream = outline(new Color(1, .88, .61));
+  const dark = outline(new Color(slate));
+  return { body, outlineFor: (color: string | undefined) => color === whitePlayerColor ? dark : cream };
 }
 
 export function makeBuildingPreview(game: CatanView, vertexId: number, kind: Building, winter: boolean, detailed: boolean, outlineOffsets: Vector4): Group {
   const vertex = game.board.vertices[vertexId];
   if (!vertex || !game.me) return new Group();
-  const geometry = buildingGeometry(kind, PLAYER_COLORS[game.me.color], winter, detailed);
-  const { body, outline } = buildingMaterials(outlineOffsets);
-  return anchor("building-preview", geometry, body, vertex.x, vertex.y, yaw, outline);
+  const color = PLAYER_COLORS[game.me.color];
+  const geometry = buildingGeometry(kind, color, winter, detailed);
+  const { body, outlineFor } = buildingMaterials(outlineOffsets);
+  return anchor("building-preview", geometry, body, vertex.x, vertex.y, yaw, outlineFor(color));
 }
 
 export function makePieces(game: CatanView, winter: boolean, detailed: boolean, outlineOffsets: Vector4) {
@@ -360,7 +374,8 @@ export function makePieces(game: CatanView, winter: boolean, detailed: boolean, 
   }
   for (const vertex of board.vertices) {
     if (!vertex.owner || !vertex.building) continue;
-    pieces.add(anchor(`vertex-${vertex.id}`, template(vertex.building, vertex.owner), houses.body, vertex.x, vertex.y, yaw, houses.outline));
+    const outline = houses.outlineFor(colors.get(vertex.owner));
+    pieces.add(anchor(`vertex-${vertex.id}`, template(vertex.building, vertex.owner), houses.body, vertex.x, vertex.y, yaw, outline));
   }
   const robber = board.hexes[game.robberHex];
   pieces.add(anchor("robber", robberGeometry(winter, detailed), material, robber.x, robber.y + robberMarkerOffset(robber.number), -.25));
