@@ -6,7 +6,7 @@ import { constructionBatch, CONSTRUCTION_BUILDING_MS, CONSTRUCTION_ROAD_MS } fro
 import { catanPresentationBatch, robberMarkerOffset } from "@/lib/catan-presentation";
 import { BOARD_ROBBER_TRAVEL_MS } from "../board-effects";
 import { makeAmbient, visibleIsland } from "./ambient";
-import { makeBuildingPreview, makePieces } from "./pieces";
+import { makeBuildingPreview, makePieces, setBuildingOutline } from "./pieces";
 import { makeTerrain } from "./terrain";
 import { makeSea } from "./sea";
 
@@ -76,7 +76,8 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   const camera = new THREE.OrthographicCamera(-1,1,1,-1,.1,24000);
-  const clipPixel = new THREE.Vector2();
+  const outlineOffsets = new THREE.Vector4();
+  const antialias = gl.getContextAttributes()?.antialias;
   const festive = winter && detailed;
   const sun = new THREE.DirectionalLight(festive ? 0xffe8c5 : winter ? 0xfff5e5 : 0xffefcf, 2.45);
   sun.position.set(-420,590,275);
@@ -173,7 +174,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
       effects.length = 0;
       ground.setRobber(state.game.robberHex);
       if (parts) release(parts);
-      parts = makePieces(state.game,winter,detailed,clipPixel);
+      parts = makePieces(state.game,winter,detailed,outlineOffsets);
       world.add(parts);
       signature = key;
       if (before && before.baseline === state.baseline) animateMove(before.game,state.game);
@@ -188,7 +189,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
       if (state.preview) {
         const old = parts?.getObjectByName("vertex-" + state.preview.id);
         if (old) old.visible = false;
-        preview = makeBuildingPreview(state.game,state.preview.id,state.preview.kind,winter,detailed,clipPixel);
+        preview = makeBuildingPreview(state.game,state.preview.id,state.preview.kind,winter,detailed,outlineOffsets);
         world.add(preview);
       }
       renderer.shadowMap.needsUpdate = detailed;
@@ -228,8 +229,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     if (canvas.width !== w || canvas.height !== h) renderer.setSize(w,h,false);
     sea.setZoom(focus.zoom);
     const unit = scale * fit;
-    // One CSS pixel in clip space, independent of resolution limits and DPR.
-    clipPixel.set(2 / width, 2 / height);
+    setBuildingOutline(outlineOffsets, width, height, unit, antialias ? 0 : 1 / ratio);
     camera.left = -centerX/unit;
     camera.right = (width-centerX)/unit;
     camera.top = centerY/unit;

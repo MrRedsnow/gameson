@@ -1,4 +1,4 @@
-import { Color, Group, InstancedMesh, Mesh, MeshStandardMaterial, ShaderMaterial, Vector3, type BufferGeometry, type Vector2 } from "three";
+import { Color, Group, InstancedMesh, Mesh, MeshStandardMaterial, ShaderMaterial, Vector3, type BufferGeometry, type Vector4 } from "three";
 import { PLAYER_COLORS, type CatanView } from "@/lib/catan";
 import { robberMarkerOffset } from "@/lib/catan-presentation";
 import { buildingScale } from "./building-layout";
@@ -122,7 +122,7 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
   color.multiplyScalar(1.34);
   const w = city ? 15.5 : 10.5;
   const plinth: Outline = [[-w + 3, -9], [w - 3, -9], [w, -6], [w, 7], [w - 3, 10], [-w + 3, 10], [-w, 7], [-w, -6]];
-  model.prism(stone, plinth, -1.6, 1.35);
+  model.prism(stone, plinth, 0, 1.35);
   model.prism(trim, plinth, 1.35, 2.05);
   model.prism(color, plinth, 2.05, 2.8, .93);
   if (city) tower(model, color, winter, detailed);
@@ -279,7 +279,16 @@ function anchor(name: string, geometry: BufferGeometry, material: MeshStandardMa
   return group;
 }
 
-function buildingMaterials(clipPixel: Vector2) {
+// Scale both bands with the projected island, up to their close-up width.
+// Without antialiasing, give the dark band the first pixel so two subpixel
+// bands don't break into alternating light and dark dots on small screens.
+export function setBuildingOutline(offsets: Vector4, width: number, height: number, pixelsPerUnit: number, minInk: number) {
+  const outer = Math.min(2.25, .6 + .8 * pixelsPerUnit);
+  const inner = Math.min(outer, Math.max(minInk, outer * .51));
+  return offsets.set(2 * outer / width, 2 * outer / height, 2 * inner / width, 2 * inner / height);
+}
+
+function buildingMaterials(outlineOffsets: Vector4) {
   // Bias only the depth test by just under one tile width so peaks can't
   // hide a building. The model, lighting and shadow map keep their positions.
   const depth = "gl_Position.z += projectionMatrix[2][2] * 84.;";
@@ -289,21 +298,20 @@ function buildingMaterials(clipPixel: Vector2) {
     shader.vertexShader = shader.vertexShader.replace(project, `${project}\n${depth}`);
   };
 
-  // Four diagonal offsets per band, cream first, then dark ink. Reuse the
-  // exact silhouette at every camera angle, with a fixed screen-space width.
+  // Four diagonal offsets per band, cream first, then dark ink.
   const outline = new ShaderMaterial({
-    uniforms: { clipPixel: { value: clipPixel } },
+    uniforms: { outlineOffsets: { value: outlineOffsets } },
     depthWrite: false,
     vertexShader: `
-      uniform vec2 clipPixel;
+      uniform vec4 outlineOffsets;
       varying vec3 ink;
       void main() {
         bool outer = gl_InstanceID < 4;
         vec2 side = vec2(gl_InstanceID % 2, gl_InstanceID / 2 % 2) * 2. - 1.;
-        vec2 shift = side * (outer ? 2.25 : 1.15);
+        vec2 shift = side * (outer ? outlineOffsets.xy : outlineOffsets.zw);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
         ${depth}
-        gl_Position.xy += shift * clipPixel * gl_Position.w;
+        gl_Position.xy += shift * gl_Position.w;
         ink = outer ? vec3(1., .88, .61) : vec3(.026, .012, .029);
       }
     `,
@@ -318,19 +326,19 @@ function buildingMaterials(clipPixel: Vector2) {
   return { body, outline };
 }
 
-export function makeBuildingPreview(game: CatanView, vertexId: number, kind: Building, winter: boolean, detailed: boolean, clipPixel: Vector2): Group {
+export function makeBuildingPreview(game: CatanView, vertexId: number, kind: Building, winter: boolean, detailed: boolean, outlineOffsets: Vector4): Group {
   const vertex = game.board.vertices[vertexId];
   if (!vertex || !game.me) return new Group();
   const geometry = buildingGeometry(kind, PLAYER_COLORS[game.me.color], winter, detailed);
-  const { body, outline } = buildingMaterials(clipPixel);
+  const { body, outline } = buildingMaterials(outlineOffsets);
   return anchor("building-preview", geometry, body, vertex.x, vertex.y, yaw, outline);
 }
 
-export function makePieces(game: CatanView, winter: boolean, detailed: boolean, clipPixel: Vector2) {
+export function makePieces(game: CatanView, winter: boolean, detailed: boolean, outlineOffsets: Vector4) {
   const { board, players } = game;
   const pieces = new Group();
   const material = paint();
-  const houses = buildingMaterials(clipPixel);
+  const houses = buildingMaterials(outlineOffsets);
   const colors = new Map(players.map((player) => [player.id, PLAYER_COLORS[player.color]]));
   // Share each sculpture within this board, including its baked player paint.
   const templates = new Map<string, BufferGeometry>();

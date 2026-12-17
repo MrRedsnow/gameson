@@ -5,8 +5,8 @@ type Building = "settlement" | "city";
 // Shared by the models, smoke anchors and SVG targets. Keep the 2D board
 // free of runtime imports from Three.js.
 export const buildingScale: Record<Building, Point> = {
-  settlement: [1.32, 1.14, 1.16],
-  city: [1.54, 1.53, 1.46],
+  settlement: [1.17, 1.08, 1.03],
+  city: [1.37, 1.42, 1.30],
 };
 
 // Project height onto the board plane. Leave the space beside the tower
