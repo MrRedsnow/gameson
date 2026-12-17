@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 
-const baseURL = process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002";
+const baseURL = new URL("?initialView=map", process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002").href;
 const output = new URL("../.wrangler/catan-overview/", import.meta.url).pathname;
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ headless: true });
@@ -245,7 +245,7 @@ async function preferences(page) {
   await closeMenu.click();
   assert.deepEqual(await stored(), ["false", "false"]);
   // Switching local players remounts the same game. Reloading this QA fixture
-  // creates an entirely new game with a fresh view and the same preferences.
+  // creates a new game with a saved 2D view and the same motion preferences.
   await qa(page, async () => {
     await page.getByLabel("Lokales Spiel", { exact: true }).check();
     await page.getByLabel("Perspektive").selectOption("qa-1");

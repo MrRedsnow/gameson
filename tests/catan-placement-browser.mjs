@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 
-const baseURL = process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002";
+const baseURL = new URL("?initialView=map", process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002").href;
 const output = new URL("../.wrangler/catan-placement/", import.meta.url).pathname;
 const sizes = [[320, 568], [390, 844], [844, 390], [1440, 1000]];
 const controlSelector = ".catan-island-dock button, .catan-board-controls button, .catan-island-tools button, .catan-nav button";

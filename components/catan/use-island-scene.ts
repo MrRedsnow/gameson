@@ -2,7 +2,7 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { islandProjection, type BoardBounds, type BoardCameraFrame, type ViewportSize } from "@/lib/catan-camera";
-import type { ViewControls } from "./island-view";
+import { supports3D, type ViewControls } from "./island-view";
 import type { IslandScene, SceneFrame, SceneState } from "./three/scene";
 
 // The last displayed scene remains interactive until the next one is ready.
@@ -39,6 +39,7 @@ export function useIslandScene(controls: ViewControls | undefined, state: SceneS
     }, 30000);
     const start = async () => {
       try {
+        if (!supports3D()) { fallback(true); return; }
         const { createIslandScene } = await import("./three/scene");
         if (signal.aborted) return;
         const scene = await createIslandScene(latest.current.game, winter, requested === "detailed", signal, fallback);

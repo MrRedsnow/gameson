@@ -198,7 +198,7 @@ async function measure() {
       const requests = [], errors = [];
       page.on("request", (request) => requests.push(new URL(request.url()).pathname));
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(url + "/?defaultMapTheme=classic"); await expect(page.locator(".catan-board")).toBeVisible();
+      await page.goto(url + "/?initialView=map&defaultMapTheme=classic"); await expect(page.locator(".catan-board")).toBeVisible();
       await page.evaluate(async () => { await document.fonts.ready; await Promise.all([...document.images].map((image) => image.decode().catch(() => {}))); });
       await expect(page.locator(".catan-world-sea")).toHaveAttribute("data-catan-sea-ready", "true");
       await page.waitForTimeout(2000);
@@ -297,7 +297,7 @@ async function measureScene(browser, url, width, height, tier, theme) {
   };
   try {
     await page.addInitScript(seedScene, randomSeed);
-    await page.goto(url + "/?" + new URLSearchParams({ defaultMapTheme: theme, islandTier: tier }));
+    await page.goto(url + "/?" + new URLSearchParams({ initialView: "map", defaultMapTheme: theme, islandTier: tier }));
     await expect(button).toHaveAttribute("data-catan-view", "map");
     await expect(page.locator(".catan-hex-border")).toHaveCount({ "3-4": 19, "5-6": 29, "7-8": 43 }[tier]);
     assert.equal(await page.locator(".catan-play").getAttribute("data-catan-theme"), theme === "winter" ? "winter" : null);

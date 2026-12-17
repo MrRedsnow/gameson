@@ -78,15 +78,16 @@ zooming. Reduced motion keeps a still background. The screenshot shows a sample
 position using the real game components; the artwork and original generation
 prompts are documented in [Catan artwork](assets/catan/README.md).
 
-Each match starts on the animated 2D map. The button above the center-map
-control cycles through four views. Players and spectators choose independently.
+Players and spectators start each new match in detailed 3D. Devices without
+WebGL 2 start in 2D. The button above the center-map control cycles through
+the available views independently for each player or spectator.
 
 | Icon | Island view |
 | --- | --- |
-| Map | Animated 2D |
-| Battery | Still 2D with island life and moving water off |
 | Cube with a sparkle | Detailed 3D with dynamic shadows |
 | Pyramid | Simplified 3D with fewer polygons and a smaller drawing buffer |
+| Map | Animated 2D |
+| Battery | Still 2D with island life and moving water off |
 
 Both 3D views use the lobby's Classic or Winter design unless the device has
 a personal override. In Overview, **Lebendige Insel** and **Bewegtes Wasser**

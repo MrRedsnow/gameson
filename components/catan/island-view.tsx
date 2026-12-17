@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 
 const views = ["map", "battery", "detailed", "simple"] as const;
 export type IslandView = typeof views[number];
+const DEFAULT_VIEW: IslandView = "detailed";
 const labels = { map: "Lebendige Insel in 2D", battery: "Batteriesparen in 2D", detailed: "Detailreiches 3D", simple: "Vereinfachtes 3D" };
 const icons = { map: MapIcon, battery: BatteryCharging, detailed: Box, simple: Pyramid };
 const SESSION_KEY = "catan-island-view";
@@ -15,8 +16,8 @@ let checked = false;
 let hintSeen = false;
 
 // Some browsers expose the constructor even though context creation is
-// disabled. Probe once, when the next button label would first offer 3D.
-function supports3D() {
+// disabled. Probe once before downloading 3D assets or offering a switch to 3D.
+export function supports3D() {
   if (!checked) {
     checked = true;
     try {
@@ -29,13 +30,13 @@ function supports3D() {
 }
 
 function readView(game: string): IslandView {
-  if (typeof window === "undefined") return "map";
+  if (typeof window === "undefined") return DEFAULT_VIEW;
   if (lastView?.game === game) return lastView.view;
   try {
     const saved = JSON.parse(window.sessionStorage.getItem(SESSION_KEY) ?? "null");
     if (saved?.game === game && views.includes(saved.view)) return saved.view;
   } catch { /* The in-memory choice still survives a handoff. */ }
-  return "map";
+  return DEFAULT_VIEW;
 }
 
 // The board is remounted after map voting and the whole UI between local
@@ -44,7 +45,8 @@ export function useIslandView(game: string) {
   const [selection, setSelection] = useState(() => ({ game, view: readView(game) }));
   const [notice, setNotice] = useState("");
   const [no3d, setNo3d] = useState(unavailable);
-  const view = selection.game === game ? selection.view : readView(game);
+  const requested = selection.game === game ? selection.view : readView(game);
+  const view = no3d && (requested === "detailed" || requested === "simple") ? "map" : requested;
   const next = views[(views.indexOf(view) + 1) % (no3d ? 2 : 4)];
   const choose = useCallback((view: IslandView) => {
     lastView = { game, view };

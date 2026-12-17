@@ -7,6 +7,7 @@ import { auditLayout, fixture } from "./catan-layout-browser.mjs";
 
 const baseURL = new URL(process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002");
 baseURL.searchParams.set("defaultMapTheme", "classic");
+baseURL.searchParams.set("initialView", "map");
 const output = process.env.CATAN_GLASS_OUTPUT ?? new URL("../.wrangler/catan-glass/", import.meta.url).pathname;
 const baseline = process.env.CATAN_GLASS_BASELINE ? JSON.parse(await readFile(process.env.CATAN_GLASS_BASELINE, "utf8")) : null;
 const browser = await chromium.launch({ headless:true });

@@ -41,6 +41,13 @@ test("a small lobby offers eight optional colors and displays every member's cur
   assert.doesNotMatch(rows[2], /catan-player-dot/);
 });
 
+test("New games request detailed 3D for online players, local players and spectators", () => {
+  const game = createCatanGame(seats, 10, sequence([0]));
+  for (const [viewer, local] of [["a", false], ["b", false], ["a", true], [null, false]]) {
+    assert.match(ui(game, viewer, { local }), /data-catan-view="detailed"/);
+  }
+});
+
 test("online map voting and the overview both pair each name with its assigned color", () => {
   const eightSeats = [...seats, ...["Dana", "Ari", "Jana", "Kim", "Luca"].map((name) => ({ id: name, name }))];
   const game = createCatanGame(eightSeats, 12, sequence([0]), "a", "7-8");

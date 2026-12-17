@@ -26,7 +26,7 @@ async function open(theme = "classic") {
       };
     }
   });
-  await page.goto(url + "?defaultMapTheme=" + theme + "&islandTier=7-8&mapSeed=pan");
+  await page.goto(url + "?initialView=map&defaultMapTheme=" + theme + "&islandTier=7-8&mapSeed=pan");
   await renderer(page, "webgl");
   return page;
 }

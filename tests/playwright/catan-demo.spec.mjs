@@ -276,8 +276,8 @@ test("sichtbare Catan-Partie mit echter Zufallskarte und hörbaren Sounds", asyn
     if (mixedViews) {
       for (const [i, seat] of seats.entries()) {
         const view = seat.page.locator("[data-catan-view]");
-        await expect(view).toHaveAttribute("data-catan-view", "map");
-        for (let n = 0; n < [0, 3, 2][i]; n++) await view.click();
+        await expect(view).toHaveAttribute("data-catan-view", "detailed");
+        for (let n = 0; n < [2, 1, 0][i]; n++) await view.click();
         await expect(view).toHaveAttribute("data-catan-view", views[i]);
         await expect(view).toHaveAttribute("aria-busy", "false");
       }

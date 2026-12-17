@@ -23,6 +23,8 @@ function initial() {
     game = applyCatanAction(game, viewer, { type: "build", building: "road", position: legalRoads(game, viewer)[0] });
   }
   game.board.vertices.find((vertex) => vertex.owner === seats[2].id)!.building = "city";
+  // This fixture targets the 2D WebGL building hit areas, including after a reset.
+  sessionStorage.setItem("catan-island-view", JSON.stringify({ game: game.id, view: "map" }));
   return game;
 }
 

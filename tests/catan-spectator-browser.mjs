@@ -61,10 +61,6 @@ try {
   const settlement = board.locator("[data-catan-building-target]");
   await expect(settlement).toHaveCount(0);
   const view = viewer.locator("[data-catan-view]");
-  await expect(view).toHaveAttribute("data-catan-view", "map");
-  await view.click();
-  await expect(view).toHaveAttribute("data-catan-view", "battery");
-  await view.click();
   await expect(board).toHaveAttribute("data-catan-3d", "true", { timeout: 20000 });
   await expect(view).toHaveAttribute("data-catan-view", "detailed");
 
@@ -92,6 +88,8 @@ try {
   await expect(view).toHaveAttribute("data-catan-view", "map");
   await expect(viewer.locator(".catan-board-viewport")).toHaveAttribute("data-renderer", "webgl");
   await expect(settlement).toHaveAttribute("data-catan-building-target", String(position));
+  await view.click();
+  await expect(view).toHaveAttribute("data-catan-view", "battery");
   await viewer.getByRole("button", { name: "Übersicht öffnen", exact: true }).click();
   await expect(viewer.getByRole("heading", { name: "Spieler", exact: true })).toBeVisible();
   await expect(viewer.getByRole("button", { name: /^Deine Meldungen/ })).toHaveCount(0);

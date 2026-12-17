@@ -36,6 +36,13 @@ async function start(page, count = 2) {
   await ready(page,count === 2 ? "detailed" : "simple");
 }
 
+async function newGameInSimpleView(page, scenario) {
+  await fixture(page,scenario);
+  await expect(button(page)).toHaveAttribute("data-catan-view","detailed");
+  await button(page).click();
+  await ready(page,"simple");
+}
+
 async function play(width,height,tier,theme) {
   const page = await browser.newPage({viewport:{width,height}, hasTouch:true});
   page.setDefaultTimeout(9000);
@@ -43,18 +50,10 @@ async function play(width,height,tier,theme) {
   const grounds = [];
   page.on("request",r=>{if(r.url().includes("/ground/")) grounds.push(r.url())});
   await page.goto(baseURL + "?mapSeed=island&defaultMapTheme=" + theme + "&islandTier=" + tier);
-  await ready(page,"map");
+  await ready(page,"detailed");
   const count = await page.locator(".catan-hex-border").count();
   assert.equal(count,{"3-4":19,"5-6":29,"7-8":43}[tier]);
   const sequence = await page.locator(".catan-play").getAttribute("data-catan-sequence");
-  // Four rapid activations should cancel the pending load.
-  await button(page).evaluate(async node => {
-    for (let i=0;i<4;i++) { node.click(); await Promise.resolve(); }
-  });
-  await ready(page,"map");
-  await page.waitForTimeout(300);
-  assert.equal(grounds.length,0);
-  await start(page);
   assert.ok(grounds.length >= 6 && grounds.every(path => path.includes("/"+theme+"-")));
   await expect(page.locator(".catan-token")).toHaveCount(count-1);
   await expect(page.locator(".catan-harbor-label")).toHaveCount({19:9,29:11,43:15}[count]);
@@ -95,6 +94,14 @@ async function play(width,height,tier,theme) {
   await page.locator(".qa-controls summary").click();
   await page.getByLabel("Kartendesign der Lobby").selectOption(other);
   await page.locator(".qa-controls summary").click();
+  // Cycling back to 2D before the load starts must skip the new season's textures.
+  await ready(page,"map");
+  await button(page).evaluate(async node => {
+    for (let i=0;i<4;i++) { node.click(); await Promise.resolve(); }
+  });
+  await ready(page,"map");
+  await page.waitForTimeout(300);
+  assert.ok(grounds.every(path => path.includes("/"+theme+"-")));
   await start(page);
   await shot(page,other+"-"+count);
   await button(page).click();
@@ -127,8 +134,7 @@ async function play(width,height,tier,theme) {
     await page.touchscreen.tap(flag.x + flag.width * .4, flag.y + flag.height * .18);
     await expect(built).toHaveAttribute("aria-expanded","true");
   }
-  await fixture(page,"setup");
-  await start(page,3);
+  await newGameInSimpleView(page,"setup");
   const targets = page.locator("[data-catan-build-target]");
   const point = await targets.evaluateAll(nodes => nodes.map((node,index)=>{
     const circle = node.querySelector(".catan-vertex-target");
@@ -149,8 +155,7 @@ async function play(width,height,tier,theme) {
   await expect(road).toHaveAttribute("aria-pressed","true");
   await page.getByRole("button",{name:"Bauen bestätigen",exact:true}).click();
   await expect(road).toHaveCount(0);
-  await fixture(page,"robber");
-  await start(page,3);
+  await newGameInSimpleView(page,"robber");
   const robber = page.getByRole("button",{name:/^Räuber auf Feld .*Wald/}).first();
   await robber.press("Enter");
   await expect(robber).toHaveAttribute("aria-pressed","true");
@@ -170,8 +175,9 @@ async function fallback() {
     };
   });
   await page.goto(baseURL);
-  await button(page).click();
   await expect(page.getByText(/Dieses Gerät unterstützt 3D nicht/)).toBeVisible();
+  await ready(page,"map");
+  await button(page).click();
   await ready(page,"battery");
   await expect(button(page)).toHaveAccessibleName(/Wechseln zu Lebendige Insel in 2D/);
   await button(page).click();
@@ -182,8 +188,6 @@ async function fallback() {
   track(retry);
   await retry.route("**/ground/**",route=>route.abort());
   await retry.goto(baseURL);
-  await button(retry).click();
-  await button(retry).click();
   await expect(retry.getByText(/3D ist gerade nicht verfügbar/)).toBeVisible({timeout:15000});
   await ready(retry,"map");
   await retry.unroute("**/ground/**");

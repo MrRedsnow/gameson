@@ -81,15 +81,10 @@ try {
   await page.goto("/catan");
   await start(names);
   const initial = await saved();
-  await unlock(page, names[0], "map");
-  await view(page).click();
-  await expect(view(page)).toHaveAttribute("data-catan-view", "battery");
-  assert.deepEqual(downloads, [], "Opening a match in 2D must not fetch the 3D bundle or any ground images.");
-  await view(page).click();
-  await ready(page, "detailed");
+  await unlock(page, names[0], "detailed");
   assert.ok(downloads.some(url => url.includes("/ground/")));
   assert.ok(downloads.some(url => url.includes("/scene-")));
-  assert.deepEqual(await saved(), initial, "Changing the view must not write to the saved game.");
+  assert.deepEqual(await saved(), initial, "Loading 3D must not write to the saved game.");
   await button(page, "Akzeptieren").click();
   await unlock(page, names[1], "detailed");
   await view(page).click();
@@ -143,16 +138,16 @@ try {
   await checkHand(recipient);
   assert.deepEqual(await saved(), next);
 
-  // A separate tab sees the saved match, but does not inherit the 3D choice.
+  // A separate tab sees the same game, but starts with its own default view.
   const separate = await context.newPage();
   await separate.goto("/catan?local=1");
-  await unlock(separate, recipient.name, "map");
+  await unlock(separate, recipient.name, "detailed");
   await separate.close();
   await page.goto("/catan?menu=1");
   await start(names.slice(0, 2), true);
   assert.notEqual((await saved()).id, initial.id);
   assert.equal((await saved()).players.length, 2);
-  await unlock(page, names[0], "map");
+  await unlock(page, names[0], "detailed");
   // A missing model bundle must not prevent a local map vote. Block service
   // workers here so a prior offline cache cannot hide the simulated failure.
   const missing = await browser.newPage({ baseURL, serviceWorkers:"block" });
@@ -160,21 +155,27 @@ try {
   await missing.addInitScript(game => localStorage.setItem("gameson-catan-local-v1", JSON.stringify(game)), data);
   await missing.route("**/chunks/scene-*.js", route => route.abort());
   await missing.goto("/catan?local=1");
-  await unlock(missing, names[0], "map");
-  await view(missing).click();
-  await view(missing).click();
+  await locked(missing, names[0]);
+  await button(missing, "Ich bin " + names[0]).click();
   await expect(missing.getByText(/3D ist gerade nicht verfügbar/)).toBeVisible({timeout:15000});
   await ready(missing, "map");
   await expect(button(missing, "Akzeptieren")).toBeEnabled();
   await missing.close();
 
-  // A split vote hands the decision back to the first player even after a reload.
+  // An explicit 2D choice survives the split vote, handoff and reload.
+  await view(page).click();
+  await expect(view(page)).toHaveAttribute("data-catan-view", "simple");
+  await view(page).click();
+  await ready(page, "map");
+  assert.deepEqual(await saved(), data, "Changing the view must not write to the saved game.");
   await button(page, "Akzeptieren").click();
   await unlock(page, names[1], "map");
   await button(page, "Ablehnen").click();
   await locked(page, names[0]);
+  downloads.length = 0;
   await page.reload();
   await unlock(page, names[0], "map");
+  assert.deepEqual(downloads, [], "Restoring 2D must not fetch the 3D bundle or any ground images.");
   await button(page, "Akzeptieren").click();
   assert.equal((await saved()).phase, "setup_settlement");
   assert.deepEqual(writes, [], "Local players must never submit online game actions.");

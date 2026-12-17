@@ -22,6 +22,10 @@ function fixture(name: string) {
   const random = seed ? ambientRandom(seed) : () => 0;
   let game = createCatanGame(seats, 12, max => Math.floor(random() * max), seats[0].id, "3-4", undefined, island === "7-8" || island === "5-6" ? island : "3-4");
   if (seed) game.id = seed;
+  // Renderer-specific checks can enter each new scenario with a saved 2D choice.
+  if (query.get("initialView") === "map") {
+    sessionStorage.setItem("catan-island-view", JSON.stringify({ game: game.id, view: "map" }));
+  }
   if (name.startsWith("map-")) {
     const mapId = game.mapVote!.id;
     if (name === "map-waiting") game = applyCatanAction(game, seats[0].id, { type: "map_vote", mapId, accept: true });
