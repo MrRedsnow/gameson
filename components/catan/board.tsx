@@ -145,12 +145,13 @@ const Buildings = memo(function Buildings({ board, players, artId, winterEnabled
 });
 
 const HexNumber = memo(function HexNumber({ artId, hex, blocked = false, tilted }: { artId: string; hex: Hex; blocked?: boolean; tilted: boolean }) {
-  if (tilted && hex.number) return <g transform={`translate(${hex.x} ${hex.y})`} className="catan-token" aria-hidden="true">
+  if (tilted && hex.number) return <g transform={`translate(${hex.x} ${hex.y})`} className="catan-token" data-blocked={blocked || undefined} aria-hidden="true">
     <g className="catan-upright">
       <g className="catan-token-size">
         <circle cy="1.8" r="20" fill="#312a21" fillOpacity=".42" />
-        <circle r="19.5" fill={blocked ? "#cfbfa8" : "#fff0ce"} stroke="#78532b" strokeWidth="1.4" />
-        <circle r="17.2" fill="none" stroke="#cfac70" strokeWidth=".85" />
+        <circle className="catan-token-glow" r="31" display="none" fill={`url(#${artId}-token-light)`} />
+        <circle className="catan-token-face" r="19.5" fill={blocked ? "#cfbfa8" : "#fff0ce"} stroke="#78532b" strokeWidth="1.4" />
+        <circle className="catan-token-rim" r="17.2" fill="none" stroke="#cfac70" strokeWidth=".85" />
         <g transform={hex.number >= 10 ? "scale(.86)" : undefined}>
           <NumberLabel number={hex.number} resource={hex.resource} hexId={hex.id} x={0} y={0} blocked={blocked} />
         </g>
@@ -469,6 +470,13 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
       {/* WebGL keeps just the accessible targets. Their geometry moves once when a gesture settles. */}
       <svg ref={svgRef} className="catan-board" data-catan-input={webgl || undefined} data-catan-3d={tilted || undefined} viewBox={viewBox} style={{ "--catan-camera-scale": scale } as CSSProperties} role="group" aria-label="Insel mit Landschaften, Häfen, Straßen und Siedlungen" data-zoom={camera.zoom} data-catan-ambient-active={!batterySaver && ambientEnabled && islandVisible && !interactionActive && !effectsBusy} data-catan-atmosphere-active={!batterySaver && ambientEnabled && islandVisible} data-catan-water-enabled={!batterySaver && waterMotionEnabled} data-catan-frozen={winterEnabled || undefined}>
         <title>Catan – Spielbrett</title>
+        {tilted && <defs>
+          <radialGradient id={`${artId}-token-light`}>
+            <stop offset="62%" stopColor="#ffdc8a" stopOpacity=".36" />
+            <stop offset="78%" stopColor="#ffbd61" stopOpacity=".11" />
+            <stop offset="100%" stopColor="#ffbd61" stopOpacity="0" />
+          </radialGradient>
+        </defs>}
         {!webgl && <BoardDefinitions artId={artId} geometry={geometry} players={game.players} board={board} artwork={artwork} pastureReady={pastureReady} robberSrc={robberSrc} />}
         <g ref={world} data-catan-ground="">
         {!webgl && !tilted && <g aria-hidden="true" className="catan-shoreline" pointerEvents="none">

@@ -3,6 +3,14 @@ import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 
 const baseURL = process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002";
+function luminance(fill) {
+  const [r, g, b] = fill.match(/\d+/g).map(channel => {
+    const c = Number(channel) / 255;
+    return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+  });
+  return .2126 * r + .7152 * g + .0722 * b;
+}
+
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({
@@ -20,15 +28,25 @@ try {
   const view = page.locator("[data-catan-view]");
   const board = page.locator(".catan-board-viewport");
   const active = time => expect(board).toHaveAttribute("data-catan-time-of-day", time, { timeout: 20000 });
+  const tokenColors = () => board.evaluate(root => {
+    const style = selector => getComputedStyle(root.querySelector(".catan-token:not([data-blocked]) " + selector));
+    return {
+      face: style(".catan-token-face").fill, glow: style(".catan-token-glow").display,
+      normal: style(".catan-number-label[data-catan-number-hot=false]").fill,
+      hot: style(".catan-number-label[data-catan-number-hot=true]").fill,
+    };
+  });
   const menu = page.locator('[data-catan-menu-panel="uebersicht"]');
   const picker = menu.getByRole("combobox", { name: "Tageszeit in 3D" });
   const open = () => page.locator('[data-catan-menu-trigger="uebersicht"]').click();
   const close = () => menu.getByRole("button", { name: "Menü schließen" }).click();
   await page.goto(baseURL + "?mapSeed=island&defaultMapTheme=classic&defaultTimeOfDay=morning&serverNow=2026-01-10T15:59:00Z");
   await expect(board).not.toHaveAttribute("data-catan-time-of-day", /.+/);
+  await expect(board.locator(".catan-token")).toHaveCount(0);
   await view.click();
   await view.click();
   await active("morning");
+  const day = await tokenColors();
   const canvas = await page.locator(".catan-scene canvas").elementHandle();
   await open();
   await expect(picker).toHaveValue("");
@@ -40,8 +58,18 @@ try {
   await open();
   await picker.selectOption("night");
   await active("night");
+  const night = await tokenColors();
+  const face = luminance(night.face);
+  assert.equal(day.glow, "none");
+  assert.notEqual(night.glow, "none");
+  assert.ok(face < .7 * luminance(day.face), "Night discs must be noticeably darker");
+  assert.notEqual(night.normal, night.hot, "Six and eight must remain distinct");
+  for (const ink of [night.normal, night.hot].map(luminance)) {
+    assert.ok((Math.max(face, ink) + .05) / (Math.min(face, ink) + .05) >= 4.5, "Night numbers must remain legible");
+  }
   await picker.selectOption("");
   await active("morning");
+  assert.deepEqual(await tokenColors(), day);
   await close();
   assert.ok(await canvas.evaluate(node => node.isConnected), "A time change must retain the camera and WebGL canvas");
   assert.equal(samples, 0, "A lobby snapshot already supplies the time");
@@ -49,12 +77,14 @@ try {
   await active("morning");
   await view.click();
   await expect(board).not.toHaveAttribute("data-catan-time-of-day", /.+/);
+  await expect(board.locator(".catan-token")).toHaveCount(0);
   await page.goto(baseURL + "?mapSeed=island&defaultMapTheme=winter");
   await expect(view).toHaveAttribute("data-catan-view", "map");
   assert.equal(samples, 0, "2D must never query the clock");
   await view.click();
   await view.click();
   await active("night");
+  assert.deepEqual(await tokenColors(), night, "Automatic winter night uses the same token colors");
   assert.equal(samples, 1);
   assert.deepEqual(errors, []);
   console.log("Lobby, persönliche Tageszeit, automatischer Wechsel, lokale Serverzeit und 2D geprüft.");

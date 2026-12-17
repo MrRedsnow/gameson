@@ -3,6 +3,7 @@ import type { CatanView, Hex } from "@/lib/catan";
 import { ambientRandom } from "@/lib/catan-ambient";
 import { installWeather, type TerrainWeather } from "./ambient-weather";
 import { christmasFir, fenceGarland, present } from "./terrain-christmas";
+import type { MineSite } from "./mines";
 import { Scenery, ring, turn, type Point } from "./terrain-model";
 
 export function groundVariant({ q, r }: Pick<Hex, "q" | "r">) {
@@ -12,6 +13,17 @@ export function groundVariant({ q, r }: Pick<Hex, "q" | "r">) {
 
 function source(hex: Hex, winter: boolean) {
   return `/catan/ground/${winter ? "winter" : "classic"}-${hex.resource}-${groundVariant(hex)}.jpg`;
+}
+
+// At close zoom a peak on either of the two nearer tiles can obscure the
+// switchback behind it. Mirror the whole field towards the clearer approach.
+function mineSide(hex: Hex, tiles: Hex[]) {
+  const obstruction = (q: number) => {
+    const neighbor = tiles.find(tile => tile.r === hex.r + 1 && tile.q === q);
+    return neighbor?.resource === "ore" ? 2 : neighbor?.resource === "wood" ? 1 : 0;
+  };
+  const left = obstruction(hex.q - 1), right = obstruction(hex.q);
+  return left === right ? undefined : left < right ? 1 : -1;
 }
 
 async function paintings(hexes: Hex[], winter: boolean) {
@@ -35,7 +47,7 @@ const straw = [0xffb211, 0xffdf46, 0xf89a0e, 0xffbf22, 0xffed86];
 /** All field decoration stays in local board units. A separate seed for each
  * anchor keeps placement independent of the detail level, weather and turns. */
 class Landscape {
-  private readonly sign: number;
+  readonly sign: number;
   private readonly variation: number;
   private readonly festive: boolean;
   // Only standing trees and growing crops bend. Timber and tied sheaves stay put.
@@ -45,10 +57,12 @@ class Landscape {
   constructor(
     private readonly mesh: Scenery, private readonly paper: CanvasRenderingContext2D,
     private readonly seed: string, private readonly variant: number, private readonly winter: boolean, private readonly detailed: boolean,
+    side?: number,
   ) {
     const rng = ambientRandom(seed);
     this.festive = winter && detailed;
-    this.sign = variant === 2 ? (rng() < .5 ? 1 : -1) : variant ? -1 : 1;
+    const orientation = variant === 2 ? (rng() < .5 ? 1 : -1) : variant ? -1 : 1;
+    this.sign = side ?? orientation;
     this.variation = rng() * 2 - 1;
   }
 
@@ -262,17 +276,20 @@ class Landscape {
   ore() {
     const s = this.sign, v = this.variation;
     // Alternate steep faces, a long side ridge, and a pair of tall passes.
+    // Set the near peak back from the hollow rock face around the mine.
     const profiles = [
-      [[-20,-20,10,39],[20,-21,9,22],[-28,-3.5,12.3,57],[27,-4,11,22],[29,11,7,13],[-28,12,7,32]],
-      [[-19,-23,8,26],[-25,-11,10,31],[-28,5,12,58],[20,-22,9,39],[27,-7,11,35],[27,8,10,26]],
-      [[-20,-21,9,21],[20,-20,9,26],[-27,-7,10,35],[28,-1,12.5,54],[-27,6,10.6,51]],
+      [[-20,-20,10,39],[20,-21,9,22],[-28,-8,11,57],[27,-4,11,22],[29,11,7,13]],
+      [[-19,-23,8,26],[-24,-16,10,31],[-28,-8,11,58],[20,-22,9,39],[27,-7,11,35],[27,8,10,26]],
+      [[-20,-21,9,21],[20,-20,9,26],[-27,-16,10,35],[28,-1,12.5,54],[-27,-8,10.6,51]],
     ];
     profiles[this.variant].forEach(([x, z, r, h], i) => this.mountain(s * x, z + v * .74, r, h + Math.sin(i + v) * 2.4, i));
     this.mountain(-17 * s, -26, 5.2, [31, 21, 26][this.variant] + v * 4, 6);
     this.mountain(17 * s, -25, 5.5, [20, 36, 24][this.variant] - v * 5, 7);
     const metal = [0x434d5d, 0x707988, 0x374254, 0x959eaa, 0x374048];
-    this.shade(-19 * s, 23, 11, 8);
-    for (const [x, z, r] of [[-21 + v * 3, 21, 5.4], [-15, 25, 4.3], [-23, 25, 2.6], [19, 23 + v * 3, 4.5], [25, 19, 3.3]]) {
+    this.shade(-28 * s, 11, 14, 15);
+    this.shade(-19 * s, 24, 12, 6);
+    this.shade(21 * s, 23, 10, 7);
+    for (const [x, z, r] of [[19, 23 + v * 3, 4.5], [25, 19, 3.3], [24, 24, 2.7]]) {
       this.rock(x * s, z, r, metal, 1.13);
       this.rock((x + 1) * s, z + r * .58, r * .29, [0xd19537, 0xeab147, 0xffda75], .64, r * .41);
       this.nugget ??= [(x + 1) * s, r * 1.05, z + r * .58];
@@ -460,6 +477,7 @@ class Landscape {
       if (Math.abs(x) < 15 || Math.hypot(46.765 - Math.abs(x), 27 - Math.abs(z)) < 20.5) continue;
       if (this.festive && hex.resource === "wood" && x * this.sign > 0 && z > 18) continue;
       if (hex.resource === "wool" && Math.abs(z) < 27) continue;
+      if (hex.resource === "ore" && x * this.sign < 0 && z > 0) continue;
       const size = .78 + rng() * 1.49;
       if (grassland && this.detailed && i % 2) this.wildflowers(x, z, size);
       else if (this.detailed && i % 3) this.grass(x, z, size, hex.resource === "desert" || hex.resource === "grain");
@@ -484,6 +502,7 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
   const vegetation: { id: number; start: number; end: number }[] = [];
   const ridges = new Map<number, { start: number; count: number }>();
   const nuggets: TerrainWeather["nuggets"] = [];
+  const mines: MineSite[] = [];
   const positions: number[] = [], uv: number[] = [];
   tiles.forEach((hex, index) => {
     const left = size * (index % columns), top = size * Math.floor(index / columns);
@@ -506,9 +525,11 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
     ctx.setTransform(size / 108, 0, 0, size / 108, left + size / 2, top + size / 2);
     scenery.x = hex.x;
     scenery.z = hex.y;
-    const field = new Landscape(scenery, ctx, [game.id, hex.q, hex.r].join("/"), groundVariant(hex), winter, detailed);
+    const side = hex.resource === "ore" ? mineSide(hex, tiles) : undefined;
+    const field = new Landscape(scenery, ctx, [game.id, hex.q, hex.r].join("/"), groundVariant(hex), winter, detailed, side);
     const first = scenery.vertexCount;
     field.decorate(hex);
+    if (hex.resource === "ore") mines.push({ x: hex.x, z: hex.y, side: field.sign });
     if (field.nugget) {
       const [x, y, z] = field.nugget;
       nuggets.push({ hexId: hex.id, x: hex.x + x, y, z: hex.y + z });
@@ -578,5 +599,5 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
     points.needsUpdate = true;
   }
   setRobber(game.robberHex);
-  return Object.assign(terrain, { setRobber, weather });
+  return Object.assign(terrain, { setRobber, weather, mines });
 }

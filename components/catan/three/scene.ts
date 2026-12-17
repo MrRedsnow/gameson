@@ -13,6 +13,7 @@ import { makeTerrain } from "./terrain";
 import { makeSea } from "./sea";
 import { makeTimeScenery } from "./time-scenery";
 import { makeNightLighting } from "./night-lights";
+import { makeMines } from "./mines";
 
 export type SceneFrame = { width: number; height: number; centerX: number; centerY: number };
 export type SceneState = {
@@ -65,7 +66,8 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     return null;
   }
   const sea = makeSea(game.board, winter, detailed);
-  world.add(sea.surface);
+  const mines = makeMines(ground.mines, winter, detailed);
+  world.add(sea.surface, mines.group);
   // Wait for downloads before allocating another graphics context. A cancelled
   // view change can otherwise exhaust the browser's context limit on slow links.
   const canvas = document.createElement("canvas");
@@ -153,6 +155,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
       elapsed += delta;
       if (snapshot.ambient) {
         life?.update(elapsed, effects.length > 0, viewport);
+        mines.update(elapsed);
         scenery?.update(elapsed);
       }
       if (snapshot.water) sea.phase.value += delta * 1.3;
@@ -186,11 +189,12 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     if (changed || before?.time !== state.time || (previewChanged && (state.time === "evening" || state.time === "night"))) {
       if (scenery) release(scenery.group);
       scenery = makeTimeScenery(state.game, state.time, winter, detailed, state.preview);
-      night.setLights(state.time === "night" ? scenery.lights : []);
+      night.setLights(state.time === "night" ? [...scenery.lights, ...mines.lights] : []);
       world.add(scenery.group);
     }
     if (before?.time !== state.time) {
       lightIsland(sun, sky, state.time, winter, detailed);
+      mines.setNight(state.time === "night");
       sea.setTime(state.time);
       twilight.value = state.time === "night" ? 1 : state.time === "evening" ? .55 : 0;
       renderer.shadowMap.needsUpdate = detailed;
@@ -227,6 +231,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
       life = makeAmbient(state.game,winter,detailed,state.ambient && !motion.matches,state.previewKind,state.previewAtmosphere,state.water,ground.weather,sea.wake);
       world.add(life.group);
       elapsed = 0;
+      mines.update(0);
       renderer.shadowMap.needsUpdate = detailed;
       dirty = true;
     } else {

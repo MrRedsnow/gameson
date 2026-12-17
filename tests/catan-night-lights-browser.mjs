@@ -91,7 +91,17 @@ function measure(detailed) {
     lighting.setLights([]);
     const unlit = windowFrame();
     const windowLight = { baseline, forward, blue, shadow, rotated, unlit };
-    return { dark, lit, left, right, off, windowLight, error: gl.getError() };
+
+    roof.visible = false;
+    render();
+    const ambient = sample(0, 15);
+    lighting.setLights([{ kind: "token", point: [0, 0, 0] }]);
+    render();
+    const token = { ambient, near: sample(0, 15), opposite: sample(0, -15), mid: sample(0, 32), far: sample(0, 48) };
+    lighting.setLights([]);
+    render();
+    token.off = sample(0, 15);
+    return { dark, lit, left, right, off, windowLight, token, error: gl.getError() };
   } finally {
     lighting.dispose();
     for (const mesh of [floor, wall, roof]) {
@@ -134,6 +144,12 @@ try {
     for (const probe of Object.keys(baseline)) {
       assert.ok(Math.abs(unlit[probe] - baseline[probe]) < 2, "Switching off a window must clear its glow");
     }
+    const { near, opposite, mid, far, ambient } = result.token;
+    assert.ok(near > ambient + 5, "A number token must visibly light the floor");
+    assert.ok(Math.abs(near - opposite) <= 3, "Token light must spread equally to both sides");
+    assert.ok(mid < near && mid > ambient, "Token light must fade with distance");
+    assert.ok(Math.abs(far - ambient) < 2, "Token light must fade out by 48 units");
+    assert.ok(Math.abs(result.token.off - ambient) < 2, "Switching off a token must clear its glow");
   }
 } finally {
   await browser.close();

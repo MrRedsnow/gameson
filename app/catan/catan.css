@@ -739,6 +739,13 @@
 .catan-board .catan-token .catan-number-label { fill:#3b2b21; stroke:none; }
 .catan-board .catan-token [data-catan-number-hot=true] { fill:#ab3421; }
 .catan-board .catan-token .is-blocked { fill:#685949; }
+.catan-board-viewport[data-catan-time-of-day=night] .catan-token .catan-token-glow { display:inline; }
+.catan-board-viewport[data-catan-time-of-day=night] .catan-token .catan-token-face { fill:#c8ad82; stroke:#e7bf79; }
+.catan-board-viewport[data-catan-time-of-day=night] .catan-token .catan-token-rim { stroke:#927248; }
+.catan-board-viewport[data-catan-time-of-day=night] .catan-token .catan-number-label { fill:#30221b; }
+.catan-board-viewport[data-catan-time-of-day=night] .catan-token [data-catan-number-hot=true] { fill:#7c2019; }
+.catan-board-viewport[data-catan-time-of-day=night] .catan-token[data-blocked] .catan-token-face { fill:#aa9477; stroke:#bba47c; }
+.catan-board-viewport[data-catan-time-of-day=night] .catan-token .is-blocked { fill:#372c23; }
 .catan-theme .catan-world .catan-board-field-info { border-color:var(--catan-glass-inner-edge); border-radius:var(--catan-glass-button-radius); background:var(--catan-glass-opal),rgba(12,48,63,var(--catan-glass-alpha)); color:var(--catan-glass-text); }
 .catan-theme .catan-menu-stage :is(.catan-board-controls,.catan-island-tools) [data-slot=button]>svg { width:22px; height:22px; }
 .catan-theme .catan-menu-stage .catan-board-field-info { top:8px; max-width:min(360px,calc(100% - 16px)); }

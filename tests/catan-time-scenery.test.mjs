@@ -132,7 +132,7 @@ test("Every owned road gets exactly one facing pair at night, with depth-tested 
       const halos = scene.group.getObjectByName("outdoor-halos");
       const lights = scene.lights.filter(light => light.kind === "road");
       assert.equal(lights.length, 2 * roads.length);
-      assert.equal(posts.count, scene.lights.length);
+      assert.equal(posts.count, scene.lights.filter(({ kind }) => kind === "road" || kind === "pasture").length);
       assert.equal(halos.count, posts.count);
       assert.ok(posts.castShadow && posts.material.depthTest && halos.material.depthTest);
       const matrix = posts.matrix.clone();
@@ -157,6 +157,18 @@ test("Every owned road gets exactly one facing pair at night, with depth-tested 
     }
     const empty = makeTimeScenery({ ...game, board: original }, "night", false, false);
     assert.ok(!empty.lights.some(light => light.kind === "road"));
+  }
+});
+
+test("Only numbered fields cast a centered diffuse light, exclusively at night", () => {
+  const board = createBoard(() => 0, "7-8");
+  const numbered = board.hexes.filter(hex => hex.number);
+  const game = { id: "discs", board, robberHex: numbered[0].id };
+  for (const winter of [false, true]) for (const detailed of [false, true]) {
+    const discs = time => makeTimeScenery(game, time, winter, detailed).lights
+      .filter(light => light.kind === "token").map(light => light.point);
+    for (const time of ["morning", "noon", "evening"]) assert.deepEqual(discs(time), []);
+    assert.deepEqual(discs("night"), numbered.map(hex => [hex.x, 0, hex.y]));
   }
 });
 

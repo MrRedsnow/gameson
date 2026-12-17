@@ -13,7 +13,8 @@ function lightPass(span: number, detailed: boolean) {
   const height = new THREE.WebGLRenderTarget(size, size, {
     format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
   });
-  const light = new THREE.WebGLRenderTarget(size, size, { format: THREE.RedFormat, depthBuffer: false });
+  // Red carries the direct lamp light, green the softer, paler disc light.
+  const light = new THREE.WebGLRenderTarget(size, size, { format: THREE.RGFormat, depthBuffer: false });
   const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, depthPacking: THREE.BasicDepthPacking });
   const camera = new THREE.OrthographicCamera(-span/2, span/2, span/2, -span/2, 0, altitude);
   camera.layers.set(layer);
@@ -30,11 +31,11 @@ function lightPass(span: number, detailed: boolean) {
     defines: { STEPS: detailed ? 26 : 14 },
     vertexShader: `
       attribute vec4 lamp;
-      attribute vec2 strength;
+      attribute vec3 strength;
       attribute vec2 direction;
       uniform float span;
       varying vec4 source;
-      varying vec2 emission;
+      varying vec3 emission;
       varying vec2 paneNormal;
       varying vec2 offset;
       void main() {
@@ -50,7 +51,7 @@ function lightPass(span: number, detailed: boolean) {
       uniform float span;
       uniform vec2 forward;
       varying vec4 source;
-      varying vec2 emission;
+      varying vec3 emission;
       varying vec2 paneNormal;
       varying vec2 offset;
       float heightAt(vec2 p) {
@@ -59,6 +60,13 @@ function lightPass(span: number, detailed: boolean) {
       void main() {
         float distanceXZ = length(offset);
         if (distanceXZ >= source.w) discard;
+        // The entire disc emits diffuse light. Fade out at the inscribed
+        // radius of the hex without tracing another shadow ray per pixel.
+        if (emission.z > 0.) {
+          float pool = 1. - smoothstep(11., source.w, distanceXZ);
+          gl_FragColor = vec4(0., emission.z * pool, 0., 1.);
+          return;
+        }
         bool pane = dot(paneNormal, paneNormal) > .5;
         float intensity;
         float eaves = 0.;
@@ -106,12 +114,14 @@ function lightPass(span: number, detailed: boolean) {
       window: { radius: 38, ambient: 0, cone: 1.18 },
       road: { radius: 18, ambient: .54, cone: 0 },
       pasture: { radius: 29, ambient: .85, cone: 0 },
+      mine: { radius: 16, ambient: .83, cone: 0 },
+      token: { radius: 46, ambient: 0, cone: 0 },
     };
     const data = lights.flatMap(({ point, kind }) => [...point, profile[kind].radius]);
-    const strength = lights.flatMap(({ kind }) => [profile[kind].ambient, profile[kind].cone]);
+    const strength = lights.flatMap(({ kind }) => [profile[kind].ambient, profile[kind].cone, kind === "token" ? .26 : 0]);
     const directions = lights.flatMap(lamp => lamp.kind === "window" ? lamp.direction : [0, 0]);
     geometry.setAttribute("lamp", new THREE.InstancedBufferAttribute(new Float32Array(data), 4));
-    geometry.setAttribute("strength", new THREE.InstancedBufferAttribute(new Float32Array(strength), 2));
+    geometry.setAttribute("strength", new THREE.InstancedBufferAttribute(new Float32Array(strength), 3));
     geometry.setAttribute("direction", new THREE.InstancedBufferAttribute(new Float32Array(directions), 2));
     geometry.instanceCount = lights.length;
   }
@@ -170,7 +180,10 @@ export function makeNightLighting(board: Board, detailed: boolean) {
         if (nightSpan > 0.) {
           vec3 point = cameraPosition - vViewPosition * mat3(viewMatrix);
           vec2 uvLight = .5 + point.xz * vec2(1., -1.) / nightSpan;
-          float power = texture2D(nightMap, uvLight).r * (1. - smoothstep(5., 14., point.y));
+          vec2 light = texture2D(nightMap, uvLight).rg;
+          float power = light.r * (1. - smoothstep(5., 14., point.y));
+          float diffuse = light.g * (1. - smoothstep(4., 29., point.y));
+          outgoingLight += vec3(1., .77, .48) * (.085 + .6 * diffuseColor.rgb) * diffuse;
           // Keep the dark trim and player paint readable even under two lamps.
           #ifdef ISLAND_PIECE
             outgoingLight += vec3(.63, .33, .13) * (.035 + min(diffuseColor.rgb, vec3(.76))) * power;

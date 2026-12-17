@@ -10,7 +10,7 @@ import { Miniature, type Point } from "./pieces-model";
 
 type Glow = { point: Point; radius: number; color: number };
 type WindowLight = { kind: "window"; point: Point; direction: [number, number] };
-export type LanternLight = { kind: "house" | "road" | "pasture"; point: Point } | WindowLight;
+export type LanternLight = { kind: "house" | "road" | "pasture" | "mine" | "token"; point: Point } | WindowLight;
 type Motion = (seconds: number) => void;
 type Preview = { id: number; kind: "city" | "settlement" } | null;
 
@@ -239,7 +239,7 @@ function outdoorLanterns(group: THREE.Group, game: CatanView, winter: boolean, d
 
 // The tilted discs face the narrow range of camera elevations. Batch fixed
 // outdoor halos separately so they don't need a new instance buffer per frame.
-function glowDiscs(glows: Glow[], depthTest: boolean) {
+export function glowDiscs(glows: Glow[], depthTest: boolean) {
   const geometry = new THREE.RingGeometry(0, 1, 12, 5);
   const colors = new THREE.Float32BufferAttribute(new Float32Array(geometry.attributes.position.count * 4), 4);
   for (let i = 0; i < colors.count; i++) {
@@ -360,7 +360,12 @@ export function makeTimeScenery(game: CatanView, time: IslandTime, winter: boole
     } else {
       if (site) motions.push(bats(group, site));
       lanterns(group, game.board, winter, glows, lights, preview, detailed, time === "night");
-      if (time === "night") outdoorLanterns(group, game, winter, detailed, lights);
+      if (time === "night") {
+        outdoorLanterns(group, game, winter, detailed, lights);
+        for (const hex of game.board.hexes) {
+          if (hex.number) lights.push({ kind: "token", point: [hex.x, 0, hex.y] });
+        }
+      }
       const drift = driftingLights(group, glows, game.board, winter, detailed, time === "night");
       if (drift) motions.push(drift);
     }
