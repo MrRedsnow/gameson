@@ -2,6 +2,7 @@ import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, Grou
 import type { CatanView, Hex } from "@/lib/catan";
 import { ambientRandom } from "@/lib/catan-ambient";
 import { installWeather, type TerrainWeather } from "./ambient-weather";
+import type { FieldSite } from "./field-lights";
 import { christmasFir, fenceGarland, present } from "./terrain-christmas";
 import type { MineSite } from "./mines";
 import type { OasisSite } from "./oasis";
@@ -45,6 +46,7 @@ const pine = [0x035348, 0x00775c, 0x2cab54, 0x0c8b66, 0x10884d, 0x01583e];
 const brush = [0x478d1c, 0x96bd20, 0x3e9c30, 0xbbd729];
 const straw = [0xffb211, 0xffdf46, 0xf89a0e, 0xffbf22, 0xffed86];
 const oasisX = 25, oasisZ = -10;
+const kilnX = 20.5, kilnZ = 19.9, scarecrowX = -24, scarecrowZ = 19.1;
 
 /** All field decoration stays in local board units. A separate seed for each
  * anchor keeps placement independent of the detail level, weather and turns. */
@@ -365,9 +367,8 @@ class Landscape {
       this.mesh.beam(u, row * 3.72, w, 6.25, 3.7, 5.4, angle, [0xae3315, 0xeb4c19, 0xd13d16][(j + row) % 3], this.detailed ? .35 : 0);
       if (this.winter && row === 3) this.mesh.beam(u, 14.85, w, 6.1, .7, 5, angle, 0xefedfb);
     }
-    this.rock(20 * s, 25, 4.9, [0x9c503a, 0xdf7b4b, 0xcc5830, 0x833926]);
+    this.shade(kilnX * s, kilnZ, 10.5, 10, .3);
     this.shrubs(-28 * s, 16, 2.67);
-    this.shrubs(25 * s, 18, 2.87);
     this.shrubs(-15 * s, -32, 2.36);
   }
 
@@ -392,6 +393,9 @@ class Landscape {
       const v = -38 + index * 2.2;
       const u = (row * turn + Math.PI * .5 - .008 * v * v) / 1.56;
       const x = u * cs - v * sn + rng() * 1.59, z = u * sn + v * cs + rng() * 1.51;
+      // Leave room for the post and an open strip in front of the lantern.
+      if (Math.hypot(x * this.sign - scarecrowX, z - scarecrowZ) < 10 ||
+        (x * this.sign < 0 && z > 15 && Math.abs(x) < 24)) continue;
       const harvested = this.variant === 2 ? (x * this.sign > 17 && z > 0) : (x * this.sign > 10 && z > 15);
       if (Math.hypot(x, z) > 37.5 || Math.hypot(x, z) < 21 || Math.abs(x) < 13 || z > 27 || harvested) continue;
       if (Math.hypot(46.765 - Math.abs(x), 27 - Math.abs(z)) < 19.5) continue;
@@ -488,6 +492,8 @@ class Landscape {
       if (this.festive && hex.resource === "wood" && x * this.sign > 0 && z > 18) continue;
       if (hex.resource === "wool" && Math.abs(z) < 27) continue;
       if (hex.resource === "ore" && x * this.sign < 0 && z > 0) continue;
+      if (hex.resource === "brick" && Math.hypot(x * this.sign - kilnX, z - kilnZ) < 12) continue;
+      if (hex.resource === "grain" && Math.hypot(x * this.sign - scarecrowX, z - scarecrowZ) < 10) continue;
       if (hex.resource === "desert" && this.oasisDistance(x, z) < 10.5) continue;
       const size = .78 + rng() * 1.49;
       if (grassland && this.detailed && i % 2) this.wildflowers(x, z, size);
@@ -514,6 +520,7 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
   const ridges = new Map<number, { start: number; count: number }>();
   const nuggets: TerrainWeather["nuggets"] = [];
   const mines: MineSite[] = [];
+  const fieldSites: FieldSite[] = [];
   let oasis: OasisSite | undefined;
   const positions: number[] = [], uv: number[] = [];
   tiles.forEach((hex, index) => {
@@ -542,6 +549,11 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
     const first = scenery.vertexCount;
     field.decorate(hex);
     if (hex.resource === "ore") mines.push({ x: hex.x, z: hex.y, side: field.sign });
+    if (hex.resource === "brick" || hex.resource === "grain") {
+      const clay = hex.resource === "brick";
+      fieldSites.push({ id: hex.id, kind: hex.resource, side: field.sign,
+        x: hex.x + (clay ? kilnX : scarecrowX) * field.sign, z: hex.y + (clay ? kilnZ : scarecrowZ) });
+    }
     if (hex.resource === "desert") oasis = { x: hex.x + oasisX * field.sign, z: hex.y + oasisZ, side: field.sign };
     if (field.nugget) {
       const [x, y, z] = field.nugget;
@@ -612,5 +624,5 @@ export async function makeTerrain(game: CatanView, winter: boolean, detailed: bo
     points.needsUpdate = true;
   }
   setRobber(game.robberHex);
-  return Object.assign(terrain, { setRobber, weather, mines, oasis });
+  return Object.assign(terrain, { setRobber, weather, mines, oasis, fieldSites });
 }

@@ -115,6 +115,8 @@ function lightPass(span: number, detailed: boolean) {
       road: { radius: 18, ambient: .54, cone: 0 },
       pasture: { radius: 29, ambient: .85, cone: 0 },
       mine: { radius: 16, ambient: .83, cone: 0 },
+      kiln: { radius: 16, ambient: .83, cone: 0 },
+      harvest: { radius: 18, ambient: .54, cone: 0 },
       token: { radius: 53, ambient: 0, cone: 0 },
     };
     const data = lights.flatMap(({ point, kind }) => [...point, profile[kind].radius]);

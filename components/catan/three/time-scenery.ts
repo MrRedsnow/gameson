@@ -10,7 +10,7 @@ import { Miniature, type Point } from "./pieces-model";
 
 type Glow = { point: Point; radius: number; color: number };
 type WindowLight = { kind: "window"; point: Point; direction: [number, number] };
-export type LanternLight = { kind: "house" | "road" | "pasture" | "mine" | "token"; point: Point } | WindowLight;
+export type LanternLight = { kind: "house" | "road" | "pasture" | "mine" | "kiln" | "harvest" | "token"; point: Point } | WindowLight;
 type Motion = (seconds: number) => void;
 type Preview = { id: number; kind: "city" | "settlement" } | null;
 

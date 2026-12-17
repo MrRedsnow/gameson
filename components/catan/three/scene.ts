@@ -15,6 +15,7 @@ import { makeTimeScenery } from "./time-scenery";
 import { makeNightLighting } from "./night-lights";
 import { makeMines } from "./mines";
 import { makeOasis } from "./oasis";
+import { makeFieldLights } from "./field-lights";
 
 export type SceneFrame = { width: number; height: number; centerX: number; centerY: number };
 export type SceneState = {
@@ -68,7 +69,8 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
   }
   const sea = makeSea(game.board, winter, detailed);
   const mines = makeMines(ground.mines, winter, detailed);
-  world.add(sea.surface, mines.group);
+  const fields = makeFieldLights(ground.fieldSites, winter, detailed);
+  world.add(sea.surface, mines.group, fields.group);
   const oasis = ground.oasis && makeOasis(ground.oasis, winter, detailed);
   if (oasis) world.add(oasis.group);
   // Wait for downloads before allocating another graphics context. A cancelled
@@ -159,6 +161,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
       if (snapshot.ambient) {
         life?.update(elapsed, effects.length > 0, viewport);
         mines.update(elapsed);
+        if (fields.group.visible) fields.update(elapsed);
         if (oasis?.group.visible) oasis.update(elapsed, snapshot.water);
         scenery?.update(elapsed);
       }
@@ -193,12 +196,13 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     if (changed || before?.time !== state.time || (previewChanged && (state.time === "evening" || state.time === "night"))) {
       if (scenery) release(scenery.group);
       scenery = makeTimeScenery(state.game, state.time, winter, detailed, state.preview);
-      night.setLights(state.time === "night" ? [...scenery.lights, ...mines.lights] : []);
+      night.setLights(state.time === "night" ? [...scenery.lights, ...mines.lights, ...fields.lights] : []);
       world.add(scenery.group);
     }
     if (before?.time !== state.time) {
       lightIsland(sun, sky, state.time, winter, detailed);
       mines.setNight(state.time === "night");
+      fields.group.visible = state.time === "night";
       if (oasis) oasis.group.visible = state.time === "night";
       sea.setTime(state.time);
       twilight.value = state.time === "night" ? 1 : state.time === "evening" ? .55 : 0;
@@ -237,6 +241,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
       world.add(life.group);
       elapsed = 0;
       mines.update(0);
+      fields.update(0);
       oasis?.update(0, state.water);
       renderer.shadowMap.needsUpdate = detailed;
       dirty = true;
