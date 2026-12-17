@@ -2,6 +2,7 @@ import { catanView, settleCatanCheat, type CatanGame } from "./catan";
 import type { CatanLobbyOverview, CatanLobbyPlayer, CatanLobbyState, CatanSpectatorState } from "./catan-live";
 import { DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "./catan-map-theme";
 import { CATAN_DEFAULT_PLAYER_TIER, catanLobbyPlayerLimits, isCatanPlayerMode, type CatanPlayerMode, type CatanPlayerTier } from "./catan-player-count";
+import { DEFAULT_CATAN_TIME_OF_DAY, isCatanTimeOfDay, type CatanTimeOfDay } from "./catan-time-of-day";
 
 export type CatanLobbyMember = CatanLobbyPlayer & { tokenHash: string };
 export type CatanLobby = {
@@ -11,6 +12,7 @@ export type CatanLobby = {
   player_mode?: CatanPlayerMode;
   island_size?: CatanPlayerMode;
   map_theme?: CatanMapTheme;
+  time_of_day?: CatanTimeOfDay;
 };
 
 export async function catanTokenDigest(value: string) {
@@ -32,6 +34,9 @@ export function catanLobbyIslandTier(islandSize: CatanPlayerMode, playerTier: Ca
 export function catanLobbyMapTheme(lobby: CatanLobby): CatanMapTheme {
   return isCatanMapTheme(lobby.map_theme) ? lobby.map_theme : DEFAULT_CATAN_MAP_THEME;
 }
+export function catanLobbyTimeOfDay(lobby: CatanLobby): CatanTimeOfDay {
+  return isCatanTimeOfDay(lobby.time_of_day) ? lobby.time_of_day : DEFAULT_CATAN_TIME_OF_DAY;
+}
 
 export async function authenticateCatanToken(secret: string, lobby: CatanLobby) {
   if (!/^[a-f0-9]{64}$/.test(secret)) return undefined;
@@ -49,7 +54,7 @@ function lobbyMetadata(lobby: CatanLobby, playerCount: number): CatanLobbyState[
   const { tier: playerTier, capacity } = catanLobbyPlayerLimits(playerMode, playerCount);
   const islandSize = catanLobbyIslandSize(lobby);
   const islandTier = catanLobbyIslandTier(islandSize, playerTier);
-  return { id: lobby.id, name: lobby.name, hostPlayerId: lobby.host_player_id, targetPoints: lobby.target_points, discoverable: Boolean(lobby.discoverable), revision: lobby.revision, playerMode, playerTier, capacity, islandSize, islandTier, mapTheme: catanLobbyMapTheme(lobby) };
+  return { id: lobby.id, name: lobby.name, hostPlayerId: lobby.host_player_id, targetPoints: lobby.target_points, discoverable: Boolean(lobby.discoverable), revision: lobby.revision, playerMode, playerTier, capacity, islandSize, islandTier, mapTheme: catanLobbyMapTheme(lobby), timeOfDay: catanLobbyTimeOfDay(lobby) };
 }
 
 /** Only this viewer's hand and receipts are projected into HTTP and live responses. */
@@ -57,6 +62,7 @@ export function catanLobbyView(lobby: CatanLobby, me: CatanLobbyMember): CatanLo
   const game = catanLobbyGame(lobby);
   const members = catanLobbyMembers(lobby);
   return {
+    serverNow: Date.now(),
     lobby: lobbyMetadata(lobby, members.length),
     members: members.map(({ id, name, preferredColor }) => ({ id, name, preferredColor })),
     me: { id: me.id, name: me.name },
@@ -65,8 +71,8 @@ export function catanLobbyView(lobby: CatanLobby, me: CatanLobbyMember): CatanLo
 }
 
 function publicLobbyMetadata(lobby: CatanLobby, playerCount: number): CatanLobbyOverview["lobby"] {
-  const { id, name, revision, capacity, mapTheme } = lobbyMetadata(lobby, playerCount);
-  return { id, name, revision, capacity, mapTheme };
+  const { id, name, revision, capacity, mapTheme, timeOfDay } = lobbyMetadata(lobby, playerCount);
+  return { id, name, revision, capacity, mapTheme, timeOfDay };
 }
 
 export function catanLobbyOverview(lobby: CatanLobby): CatanLobbyOverview {
@@ -84,7 +90,7 @@ export function catanLobbyOverview(lobby: CatanLobby): CatanLobbyOverview {
 export function catanLobbySpectatorView(lobby: CatanLobby, roundId: string): CatanSpectatorState | null {
   const game = catanLobbyGame(lobby);
   if (!game || game.id !== roundId) return null;
-  return { lobby: publicLobbyMetadata(lobby, game.players.length), game: catanView(game, null) };
+  return { serverNow: Date.now(), lobby: publicLobbyMetadata(lobby, game.players.length), game: catanView(game, null) };
 }
 
 export type CatanLobbyDatabase = { prepare(sql: string): { bind(...values: unknown[]): { first<T>(): Promise<T | null> } } };

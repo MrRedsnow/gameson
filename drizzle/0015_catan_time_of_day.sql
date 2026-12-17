@@ -1,0 +1,1 @@
+ALTER TABLE `catan_lobbies` ADD `time_of_day` text DEFAULT 'auto' NOT NULL;

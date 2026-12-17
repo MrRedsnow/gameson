@@ -9,6 +9,16 @@ export const buildingScale: Record<Building, Point> = {
   city: [1.37, 1.42, 1.30],
 };
 
+// Local pane centers shared by the painted models and the night projectors.
+export const towerWindow: Point = [-9.7, 9.5, 9.3];
+export function facade(kind: Building) {
+  const x = kind === "city" ? 5 : 0;
+  const half = kind === "city" ? 7 : 8;
+  const front = (side: number): Point => [x + side * (half - 3), 7.5, 7.4];
+  const flank = (side: number): Point => [x + half + .4, 7.5, side * 3];
+  return { x, half, front, flank };
+}
+
 // Project height onto the board plane. Leave the space beside the tower
 // free so that the larger city does not swallow taps on the next field.
 export function buildingTarget(x: number, y: number, city: boolean, diameter: number, elevation: number) {

@@ -1,9 +1,10 @@
 import { ensureSchema, getD1 } from "../../../db";
 import { applyCatanAction, createCatanGame, DEFAULT_TARGET_POINTS, isCatanPlayerColor, randomIndex, validateTargetPoints, type CatanAction } from "../../../lib/catan";
-import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyIslandSize, catanLobbyIslandTier, catanLobbyMapTheme, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyOverview, catanLobbySpectatorView, catanLobbyView as view, catanTokenDigest as digest, readActiveCatanLobby, type CatanLobby as Lobby, type CatanLobbyMember } from "../../../lib/catan-lobby-server";
+import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyIslandSize, catanLobbyIslandTier, catanLobbyMapTheme, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyOverview, catanLobbySpectatorView, catanLobbyTimeOfDay, catanLobbyView as view, catanTokenDigest as digest, readActiveCatanLobby, type CatanLobby as Lobby, type CatanLobbyMember } from "../../../lib/catan-lobby-server";
 import { publishCatanLobby } from "../../../lib/catan-live-server";
 import { DEFAULT_CATAN_MAP_THEME, isCatanMapTheme } from "../../../lib/catan-map-theme";
 import { CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS, catanLobbyPlayerLimits, isCatanPlayerMode } from "../../../lib/catan-player-count";
+import { isCatanTimeOfDay } from "../../../lib/catan-time-of-day";
 
 export const runtime = "edge";
 const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -22,8 +23,8 @@ async function networkHash(request: Request, offset = 0) {
   return digest(`catan-nearby-v1|${networkPrefix(request)}|${Math.floor(Date.now() / DISCOVERY_WINDOW) + offset}`);
 }
 async function save(lobby: Lobby, previousRevision: number) {
-  const result = await getD1().prepare("UPDATE catan_lobbies SET host_player_id = ?, target_points = ?, members = ?, game = ?, discoverable = ?, player_mode = ?, island_size = ?, map_theme = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?")
-    .bind(lobby.host_player_id, lobby.target_points, lobby.members, lobby.game, lobby.discoverable, modeOf(lobby), catanLobbyIslandSize(lobby), catanLobbyMapTheme(lobby), Date.now(), lobby.id, previousRevision).run();
+  const result = await getD1().prepare("UPDATE catan_lobbies SET host_player_id = ?, target_points = ?, members = ?, game = ?, discoverable = ?, player_mode = ?, island_size = ?, map_theme = ?, time_of_day = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?")
+    .bind(lobby.host_player_id, lobby.target_points, lobby.members, lobby.game, lobby.discoverable, modeOf(lobby), catanLobbyIslandSize(lobby), catanLobbyMapTheme(lobby), catanLobbyTimeOfDay(lobby), Date.now(), lobby.id, previousRevision).run();
   return result.meta.changes === 1;
 }
 async function saveColorPreference(lobby: Lobby, me: CatanLobbyMember, preferredColor: number | undefined) {
@@ -63,6 +64,7 @@ function errorResponse(error: unknown) {
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
+    if (url.searchParams.get("clock") === "1") return reply({ serverNow: Date.now() });
     if (url.searchParams.get("nearby") === "1") {
       await ensureSchema();
       const [current, previous] = await Promise.all([networkHash(request), networkHash(request, -1)]);
@@ -189,7 +191,11 @@ export async function POST(request: Request) {
         if (!isCatanMapTheme(body.mapTheme)) return fail("Wähle ein gültiges Kartendesign.");
         lobby.map_theme = body.mapTheme;
       }
-      if (body.targetPoints === undefined && body.playerMode === undefined && body.islandSize === undefined && body.mapTheme === undefined && typeof body.discoverable !== "boolean") return fail("Keine Einstellung übergeben.");
+      if (body.timeOfDay !== undefined) {
+        if (!isCatanTimeOfDay(body.timeOfDay)) return fail("Wähle eine gültige Tageszeit.");
+        lobby.time_of_day = body.timeOfDay;
+      }
+      if (body.targetPoints === undefined && body.playerMode === undefined && body.islandSize === undefined && body.mapTheme === undefined && body.timeOfDay === undefined && typeof body.discoverable !== "boolean") return fail("Keine Einstellung übergeben.");
     } else if (action === "start") {
       if (game) return fail("Diese Partie wurde schon gestartet.");
       const seats = members(lobby);

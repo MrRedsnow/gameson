@@ -83,6 +83,21 @@ test("the map design picker shows the lobby theme and offers both personal choic
   assert.match(personal, /<option value="winter" selected="">Winter<\/option>/);
 });
 
+test("players and spectators can follow the lobby or choose their own 3D time next to the map design", () => {
+  for (const me of [game.me, null]) {
+    const options = { game: { ...game, me }, local: false, defaultTimeOfDay: "evening", onTimeOfDayChange() {} };
+    const html = render(options);
+    assert.match(html, /Kartendesign[\s\S]*Tageszeit in 3D[\s\S]*Vorgabe ist „Abends“/);
+    const picker = html.match(/<select\b[^>]*>[\s\S]*?<\/select>/g)[1];
+    assert.match(picker, /<option value="" selected="">Vorgabe übernehmen<\/option>/);
+    for (const time of ["auto", "morning", "noon", "evening", "night"]) assert.ok(picker.includes(`value="${time}"`));
+    assert.doesNotMatch(html, /Berliner Zeit/);
+    const clock = render({ ...options, timeOfDayOverride: "auto" });
+    assert.match(clock, /<option value="auto" selected="">Automatisch<\/option>/);
+    assert.match(clock, /Berliner Zeit/);
+  }
+});
+
 test("the game renders with winter by default and accepts the lobby's classic theme", () => {
   const gameUI = (extra = {}) => renderToStaticMarkup(createElement(CatanGameUI, { game, send: async () => true, busy: false, local: true, ...extra }));
   assert.match(gameUI(), /data-catan-theme="winter"/);

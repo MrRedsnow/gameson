@@ -6,12 +6,13 @@ import { useSearchParams } from "next/navigation";
 import { CatanDiceOverlay } from "@/components/catan/dice";
 import { CatanGameUI } from "@/components/catan/game-ui";
 import type { CatanSpectatorState } from "@/lib/catan-live";
+import { withServerOffset } from "@/lib/catan-time-of-day";
 import "./spectator.css";
 
 const REFRESH_INTERVAL_MS = 3000;
 
 function SpectatorGame({ lobby, gameId }: { lobby: string; gameId: string }) {
-  const [snapshot, setSnapshot] = useState<CatanSpectatorState | null>(null);
+  const [snapshot, setSnapshot] = useState<(CatanSpectatorState & { serverOffsetMs?: number }) | null>(null);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState("");
 
@@ -31,7 +32,7 @@ function SpectatorGame({ lobby, gameId }: { lobby: string; gameId: string }) {
             return;
           }
           if (!response.ok) throw new Error("Die Verbindung wurde unterbrochen.");
-          const next = await response.json() as CatanSpectatorState;
+          const next = withServerOffset(await response.json() as CatanSpectatorState);
           if (controller.signal.aborted) return;
           setSnapshot((previous) => previous && previous.lobby.revision >= next.lobby.revision ? previous : next);
           setOffline(false);
@@ -59,7 +60,7 @@ function SpectatorGame({ lobby, gameId }: { lobby: string; gameId: string }) {
       </div>
     </header>
     {showGame ? <>
-      <CatanGameUI game={snapshot.game} defaultMapTheme={snapshot.lobby.mapTheme} busy={false} local={false} offline={offline} lobbyHref={backHref} />
+      <CatanGameUI game={snapshot.game} defaultMapTheme={snapshot.lobby.mapTheme} defaultTimeOfDay={snapshot.lobby.timeOfDay} serverOffsetMs={snapshot.serverOffsetMs} busy={false} local={false} offline={offline} lobbyHref={backHref} />
       <CatanDiceOverlay game={snapshot.game} defaultMapTheme={snapshot.lobby.mapTheme} />
     </> : <section className="catan-panel">
       {problem ? <p role="alert">{problem}</p> : <p role="status">{offline ? "Die Verbindung fehlt. Wir versuchen es erneut." : "Partie wird geladen …"}</p>}

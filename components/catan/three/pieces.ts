@@ -1,7 +1,7 @@
 import { Color, Group, InstancedMesh, Mesh, MeshStandardMaterial, ShaderMaterial, Vector3, type BufferGeometry, type Vector4 } from "three";
 import { PLAYER_COLORS, type CatanView } from "@/lib/catan";
 import { robberMarkerOffset } from "@/lib/catan-presentation";
-import { buildingScale } from "./building-layout";
+import { buildingScale, facade, towerWindow } from "./building-layout";
 import { harborGeometry } from "./pieces-harbors";
 import { Miniature, type Outline, type Point } from "./pieces-model";
 
@@ -12,6 +12,7 @@ const stone = "#44364a";
 const snow = "#f4f9ff";
 const glow = "#ffdb58";
 const yaw = -Math.PI / 6;
+export { yaw as buildingYaw };
 const whitePlayerColor = PLAYER_COLORS[2];
 const slate = "#192d49";
 
@@ -71,7 +72,7 @@ function christmasGable(model: Miniature, x: number, half: number, peak: number,
 function tower(model: Miniature, color: Color, winter: boolean, detailed: boolean) {
   // Bring the tower forward and left of the gable. At a south-facing
   // intersection the tile number sits directly above the street corner.
-  const x = -9.7;
+  const x = towerWindow[0];
   const z = 4;
   const gold = "#ffc449";
   model.box("#efc895", [x, 12, z], [10, 21, 10]);
@@ -79,7 +80,7 @@ function tower(model: Miniature, color: Color, winter: boolean, detailed: boolea
   model.box(timber, [x, 21.8, z], [11.4, 1.2, 11.4]);
   model.box(gold, [x, 22.65, z], [11.8, .65, 11.8]);
   model.box(timber, [x, 9.5, z + 5], [3.2, 4.8, .5]);
-  model.box(glow, [x, 9.5, z + 5.3], [1.7, 3.35, .3]);
+  model.box(glow, towerWindow, [1.7, 3.35, .3]);
   windowRoundel(model, x, 18.4, z + 5.1, 2.95);
   if (winter && detailed) {
     // A wreath around the clock leaves its hands visible at the board tilt.
@@ -128,8 +129,7 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
   model.prism(color, plinth, 2.05, 2.8, .93);
   if (city) tower(model, color, winter, detailed);
 
-  const x = city ? 5 : 0;
-  const half = city ? 7 : 8;
+  const { x, half, front, flank } = facade(kind);
   const peak = city ? 19 : 21;
   const eave = 12;
   model.box(plaster, [x, 7.3, 0], [half * 2, 9.5, 14]);
@@ -144,12 +144,13 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
     model.box("#e5b05a", [x + 1, 5.6, 7.85], [.55, .55, .35]);
   }
   for (const side of [-1, 1]) {
-    const windowX = x + side * (half - 3);
+    const pane = front(side);
+    const windowX = pane[0];
     model.box(timber, [windowX, 7.5, 7.1], [3.4, 4.3, .5]);
-    model.box(glow, [windowX, 7.5, 7.4], [2.2, 3.1, .3]);
+    model.box(glow, pane, [2.2, 3.1, .3]);
     if (detailed) {
       model.box(timber, [x + half, 7.5, side * 3], [.6, 4.5, 3.4]);
-      model.box(glow, [x + half + .4, 7.5, side * 3], [.3, 3.1, 2.2]);
+      model.box(glow, flank(side), [.3, 3.1, 2.2]);
       model.box(timber, [x + side * half, 7.3, 7], [1, 9.4, 1]);
       model.box(timber, [windowX, 7.5, 7.6], [2.5, .47, .24]);
       model.beam(timber, [x + side * 5, eave, 7.2], [x, 15, 7.2], .62);
@@ -265,8 +266,29 @@ function robberGeometry(winter: boolean, detailed: boolean) {
   return model.geometry();
 }
 
-function paint() {
-  return new MeshStandardMaterial({ vertexColors: true, roughness: .88 });
+// Keep the players' lacquer readable in moonlight and light only the
+// painted panes. The shared uniform changes without rebuilding any meshes.
+function paint(twilight: { value: number }, building = false) {
+  const material = new MeshStandardMaterial({ vertexColors: true, roughness: .88 });
+  material.customProgramCacheKey = () => building ? "island-building" : "island-piece";
+  material.onBeforeCompile = shader => {
+    if (building) {
+      // Move only the depth test, keeping the model and its shadows in place.
+      const project = "#include <project_vertex>";
+      shader.vertexShader = shader.vertexShader.replace(project, `${project}\n${buildingDepth}`);
+    }
+    shader.uniforms.twilight = twilight;
+    shader.uniforms.windowPaint = { value: new Color(glow) };
+    shader.fragmentShader = `#define ISLAND_PIECE
+      uniform float twilight;
+      uniform vec3 windowPaint;
+    ` + shader.fragmentShader.replace("#include <opaque_fragment>", `
+      outgoingLight += .19 * twilight * diffuseColor.rgb;
+      ${building ? "if (distance(vColor.rgb, windowPaint) < .001) outgoingLight += vec3(1.7, .72, .12) * twilight;" : ""}
+      #include <opaque_fragment>
+    `);
+  };
+  return material;
 }
 
 function anchor(name: string, geometry: BufferGeometry, material: MeshStandardMaterial, x: number, z: number, angle = 0, outline?: ShaderMaterial) {
@@ -297,15 +319,11 @@ export function setBuildingOutline(offsets: Vector4, width: number, height: numb
   return offsets.set(2 * outer / width, 2 * outer / height, 2 * inner / width, 2 * inner / height);
 }
 
-function buildingMaterials(outlineOffsets: Vector4) {
-  // Bias only the depth test by just under one tile width so peaks can't
-  // hide a building. The model, lighting and shadow map keep their positions.
-  const depth = "gl_Position.z += projectionMatrix[2][2] * 84.;";
-  const body = paint();
-  body.onBeforeCompile = shader => {
-    const project = "#include <project_vertex>";
-    shader.vertexShader = shader.vertexShader.replace(project, `${project}\n${depth}`);
-  };
+// Bias by just under one tile width so peaks can't hide a building.
+const buildingDepth = "gl_Position.z += projectionMatrix[2][2] * 84.;";
+
+function buildingMaterials(outlineOffsets: Vector4, twilight: { value: number }) {
+  const body = paint(twilight, true);
 
   // Four diagonal offsets per band, outer rim first, then dark ink.
   const outline = (rim: Color) => new ShaderMaterial({
@@ -320,7 +338,7 @@ function buildingMaterials(outlineOffsets: Vector4) {
         vec2 side = vec2(gl_InstanceID % 2, gl_InstanceID / 2 % 2) * 2. - 1.;
         vec2 shift = side * (outer ? outlineOffsets.xy : outlineOffsets.zw);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
-        ${depth}
+        ${buildingDepth}
         gl_Position.xy += shift * gl_Position.w;
         ink = outer ? rim : vec3(.026, .012, .029);
       }
@@ -339,20 +357,20 @@ function buildingMaterials(outlineOffsets: Vector4) {
   return { body, outlineFor: (color: string | undefined) => color === whitePlayerColor ? dark : cream };
 }
 
-export function makeBuildingPreview(game: CatanView, vertexId: number, kind: Building, winter: boolean, detailed: boolean, outlineOffsets: Vector4): Group {
+export function makeBuildingPreview(game: CatanView, vertexId: number, kind: Building, winter: boolean, detailed: boolean, outlineOffsets: Vector4, twilight = { value: 0 }): Group {
   const vertex = game.board.vertices[vertexId];
   if (!vertex || !game.me) return new Group();
   const color = PLAYER_COLORS[game.me.color];
   const geometry = buildingGeometry(kind, color, winter, detailed);
-  const { body, outlineFor } = buildingMaterials(outlineOffsets);
+  const { body, outlineFor } = buildingMaterials(outlineOffsets, twilight);
   return anchor("building-preview", geometry, body, vertex.x, vertex.y, yaw, outlineFor(color));
 }
 
-export function makePieces(game: CatanView, winter: boolean, detailed: boolean, outlineOffsets: Vector4) {
+export function makePieces(game: CatanView, winter: boolean, detailed: boolean, outlineOffsets: Vector4, twilight = { value: 0 }) {
   const { board, players } = game;
   const pieces = new Group();
-  const material = paint();
-  const houses = buildingMaterials(outlineOffsets);
+  const material = paint(twilight);
+  const houses = buildingMaterials(outlineOffsets, twilight);
   const colors = new Map(players.map((player) => [player.id, PLAYER_COLORS[player.color]]));
   // Share each sculpture within this board, including its baked player paint.
   const templates = new Map<string, BufferGeometry>();

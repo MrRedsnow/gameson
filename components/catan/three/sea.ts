@@ -5,6 +5,8 @@ import { MIN_BOARD_ZOOM } from "@/lib/catan-camera";
 import { harborLayouts } from "@/lib/catan-harbor";
 import { oceanFragment, oceanTexture, oceanVertex } from "./ocean";
 import { boatHeading } from "./pieces-harbors";
+import { seaLighting, skyReflection } from "./daylight";
+import type { IslandTime } from "@/lib/catan-time-of-day";
 
 const shelf = 128;
 const level = -4;
@@ -152,7 +154,7 @@ const vertexShader = common + `
 
 // These palettes are authored in display space for the canvas, like the HUD.
 // Flat triangle normals keep the changing wave faces visible from overhead.
-const fragmentShader = common + `
+const fragmentShader = common + skyReflection + `
   void main() {
     vec2 p = point.xz;
     vec3 n = normalize(cross(dFdx(point), dFdy(point)));
@@ -245,7 +247,7 @@ const fragmentShader = common + `
       float bow = abs(coastData.y - 1.04 + .14*shimmer);
       color = mix(color,vec3(.85,1.,1.), (1.-smoothstep(.055,.185,bow))*(.63 + .29*swells.y));
     #endif
-    gl_FragColor = vec4(color,1.);
+    gl_FragColor = vec4(reflectedSky(color, p, d, shimmer + 3. * slope), 1.);
   }
 `;
 
@@ -259,6 +261,7 @@ export function makeSea(board: Board, winter: boolean, detailed: boolean) {
   const { map, span } = coastField(board, detailed);
   const waves = detailed && !winter ? oceanTexture() : null;
   const phase = { value: 0 };
+  const daylight = { value: seaLighting.noon };
   const overview = { value: 0 };
   // The scheduler admits one passing ship or swimmer at a time.
   const wake: OceanWake | undefined = waves ? {
@@ -267,13 +270,13 @@ export function makeSea(board: Board, winter: boolean, detailed: boolean) {
   const material = new THREE.ShaderMaterial({
     lights: !!waves,
     uniforms: {
-      time: phase, coast: { value: map }, span: { value: span }, overview,
+      time: phase, coast: { value: map }, span: { value: span }, overview, daylight,
       ...wake,
       ...(waves && { waves: { value: waves }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights) }),
     },
     defines: winter ? { ICE: 1, ...(detailed && { CHRISTMAS_ICE: 1 }) } : {},
     vertexShader: waves ? common + oceanVertex : vertexShader,
-    fragmentShader: waves ? common + oceanFragment : fragmentShader,
+    fragmentShader: waves ? common + skyReflection + oceanFragment : fragmentShader,
   });
   material.addEventListener("dispose", () => {
     map.dispose();
@@ -289,5 +292,8 @@ export function makeSea(board: Board, winter: boolean, detailed: boolean) {
   function setZoom(zoom: number) {
     overview.value = winter ? 0 : 1 - THREE.MathUtils.smoothstep(zoom, MIN_BOARD_ZOOM, 1.22);
   }
-  return { surface, phase, setZoom, wake };
+  function setTime(time: IslandTime) {
+    daylight.value = seaLighting[time];
+  }
+  return { surface, phase, setZoom, setTime, wake };
 }

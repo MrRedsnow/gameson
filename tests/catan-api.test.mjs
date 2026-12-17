@@ -22,6 +22,7 @@ db.prepare("INSERT INTO catan_lobbies (id, name, normalized_name, host_player_id
 db.exec(await readFile(resolve(root, "drizzle/0012_catan_player_mode.sql"), "utf8"));
 db.exec(await readFile(resolve(root, "drizzle/0013_catan_island_size.sql"), "utf8"));
 db.exec(await readFile(resolve(root, "drizzle/0014_catan_map_theme.sql"), "utf8"));
+db.exec(await readFile(resolve(root, "drizzle/0015_catan_time_of_day.sql"), "utf8"));
 db.exec("CREATE TABLE rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
 // Use actual SQLite and the real HTTP handlers. Only the Workers binding is
 // replaced, so CAS, constraints, projection and request validation are exercised.
@@ -198,6 +199,47 @@ test("a new lobby uses winter and the host can set a shared map theme", async ()
   assert.deepEqual(winter.game, started.game);
 });
 
+test("the public clock and lobby snapshots provide uncached server time without changing revisions", async () => {
+  const before = Date.now();
+  const clock = await watchRequest({ clock: "1" });
+  const { serverNow } = confirmed(clock);
+  assert.equal(clock.headers.get("cache-control"), "no-store");
+  assert.ok(serverNow >= before && serverNow <= Date.now());
+  assert.deepEqual(clock.body, { serverNow });
+
+  const host = await create("Inseluhr");
+  const current = confirmed(await get(host.session));
+  assert.ok(host.state.serverNow >= serverNow && current.serverNow >= host.state.serverNow);
+  assert.equal(current.lobby.revision, host.state.lobby.revision);
+});
+
+test("only the host sets the 3D time of day, independently of theme and gameplay", async () => {
+  const host = await create("Sonnenuntergang");
+  const lobby = host.session.lobbyId;
+  assert.equal(host.state.lobby.timeOfDay, "auto");
+  const guest = confirmed(await join(lobby, "Ben"));
+  assert.equal((await command(guest.session, "settings", { timeOfDay: "night" })).status, 403);
+  for (const invalid of [null, true, "dawn", 12]) {
+    assert.equal((await command(host.session, "settings", { timeOfDay: invalid })).status, 400);
+  }
+  const morning = confirmed(await command(host.session, "settings", { timeOfDay: "morning" })).state;
+  assert.equal(morning.lobby.revision, guest.state.lobby.revision + 1);
+  assert.equal(morning.lobby.timeOfDay, "morning");
+  assert.equal(publications.at(-1).lobby.time_of_day, "morning");
+  assert.equal(confirmed(await get(guest.session)).lobby.timeOfDay, "morning");
+  const started = confirmed(await command(host.session, "start")).state;
+  assert.equal(started.lobby.timeOfDay, "morning");
+  for (const timeOfDay of ["noon", "evening", "night", "auto"]) {
+    const updated = confirmed(await command(host.session, "settings", { timeOfDay })).state;
+    assert.equal(updated.lobby.timeOfDay, timeOfDay);
+    assert.equal(updated.lobby.mapTheme, started.lobby.mapTheme);
+    assert.deepEqual(updated.game, started.game);
+    const spectator = confirmed(await watchRequest({ lobby, spectate: started.game.id }));
+    assert.equal(spectator.lobby.timeOfDay, timeOfDay);
+    assert.ok(spectator.serverNow >= updated.serverNow && spectator.serverNow <= Date.now());
+  }
+});
+
 test("public color wishes survive concurrent lobby writes and are drawn once at launch", async () => {
   const host = await create("Farbwünsche");
   const guest = confirmed(await join(host.session.lobbyId, "Ben"));
@@ -278,7 +320,8 @@ test("manual tiers enforce both seat limits and survive membership changes and h
   const fifth = confirmed(await join(code, "Eva"));
   assert.equal(fifth.state.lobby.playerTier, "7-8");
   assert.equal((await command(host.session, "settings", { playerMode: "3-4" })).status, 400);
-  assert.deepEqual(confirmed(await get(host.session)), { ...fifth.state, me: host.state.me });
+  const unchanged = confirmed(await get(host.session));
+  assert.deepEqual(unchanged, { ...fifth.state, me: host.state.me, serverNow: unchanged.serverNow });
   assert.equal(confirmed(await command(host.session, "leave")).left, true);
   assert.equal(confirmed(await command(fifth.session, "leave")).left, true);
   const handedOff = confirmed(await get(nextHost.session));
@@ -386,6 +429,7 @@ test("legacy waiting lobbies inherit the four-seat limit, automatic island size 
   assert.equal(reopened.lobby.islandSize, "auto");
   assert.equal(reopened.lobby.islandTier, "3-4");
   assert.equal(reopened.lobby.mapTheme, "winter");
+  assert.equal(reopened.lobby.timeOfDay, "auto");
   assert.equal(confirmed(await command(legacySession, "settings", { playerMode: "auto" })).state.lobby.capacity, 8);
 });
 
@@ -680,7 +724,8 @@ test("a spectator snapshot exposes no private hands, deck order, notices or play
   const response = await watchRequest(query);
   const snapshot = confirmed(response);
   assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.deepEqual(confirmed(await watchRequest(query, host.session)), snapshot);
+  const authenticated = confirmed(await watchRequest(query, host.session));
+  assert.deepEqual(authenticated, { ...snapshot, serverNow: authenticated.serverNow });
   assert.equal(snapshot.me, undefined);
   assert.equal(snapshot.game.me, null);
   assert.equal(snapshot.game.deck, undefined);

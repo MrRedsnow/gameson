@@ -8,10 +8,10 @@ import { build } from "esbuild";
 const root = resolve(import.meta.dirname, "..");
 const output = resolve(root, `.wrangler/test-artifacts/catan-animation-preferences-${process.pid}.cjs`);
 await mkdir(resolve(root, ".wrangler/test-artifacts"), { recursive: true });
-await build({ stdin: { contents: 'export { useAmbientPreference } from "./components/catan/use-ambient-preference"; export { useWaterPreference } from "./components/catan/use-water-preference"; export { useMapThemePreference } from "./components/catan/use-map-theme-preference";', resolveDir: root, loader: "ts" }, absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", outfile: output, logLevel: "silent" });
+await build({ stdin: { contents: 'export { useAmbientPreference } from "./components/catan/use-ambient-preference"; export { useWaterPreference } from "./components/catan/use-water-preference"; export { useMapThemePreference } from "./components/catan/use-map-theme-preference"; export { useTimeOfDayPreference } from "./components/catan/use-time-of-day-preference";', resolveDir: root, loader: "ts" }, absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", outfile: output, logLevel: "silent" });
 after(() => rm(output, { force: true }));
 const require = createRequire(import.meta.url); const React = require("react");
-const { useAmbientPreference, useWaterPreference, useMapThemePreference } = require(output);
+const { useAmbientPreference, useWaterPreference, useMapThemePreference, useTimeOfDayPreference } = require(output);
 
 function PreferenceEnvironment(t) {
   const stored = new Map(); const listeners = new Map(); const stores = [];
@@ -33,12 +33,43 @@ function PreferenceEnvironment(t) {
   const ambient = useAmbientPreference(); const ambientStore = stores[0];
   const water = useWaterPreference(); const waterStore = stores[1];
   const mapTheme = useMapThemePreference(); const mapThemeStore = stores[2];
+  const time = useTimeOfDayPreference(); const timeStore = stores[3];
   t.after(() => {
-    blocked = false; ambient.setEnabled(true); water.setEnabled(true); mapTheme.setOverride(null);
+    blocked = false; ambient.setEnabled(true); water.setEnabled(true); mapTheme.setOverride(null); time.setOverride(null);
     if (previous) Object.defineProperty(globalThis, "window", previous); else delete globalThis.window;
   });
-  return { stored, window, ambient, water, mapTheme, ambientStore, waterStore, mapThemeStore, blockStorage(value) { blocked = value; } };
+  return { stored, window, ambient, water, mapTheme, time, ambientStore, waterStore, mapThemeStore, timeStore, blockStorage(value) { blocked = value; } };
 }
+
+test("3D time distinguishes an explicit clock from inheritance and survives disabled storage", (t) => {
+  const env = PreferenceEnvironment(t);
+  const key = "catan-3d-time-of-day";
+  assert.equal(env.time.override, null);
+  assert.equal(env.timeStore.serverSnapshot(), null);
+  const seen = [];
+  const unsubscribe = env.timeStore.subscribe(() => seen.push(env.timeStore.snapshot()));
+  env.mapTheme.setOverride("winter");
+  env.ambient.setEnabled(false);
+  env.water.setEnabled(false);
+  env.time.setOverride("auto");
+  assert.equal(env.stored.get(key), "auto");
+  assert.equal(useTimeOfDayPreference().override, "auto");
+  env.stored.set(key, "evening");
+  env.window.dispatchEvent({ type: "storage", key });
+  env.stored.set(key, "invalid");
+  env.window.dispatchEvent({ type: "storage", key });
+  env.blockStorage(true);
+  env.time.setOverride("night");
+  assert.equal(useTimeOfDayPreference().override, "night");
+  env.blockStorage(false);
+  env.time.setOverride(null);
+  assert.equal(env.stored.has(key), false);
+  assert.deepEqual(seen, ["auto", "evening", null, "night", null]);
+  assert.equal(env.mapThemeStore.snapshot(), "winter");
+  assert.equal(env.ambientStore.snapshot(), false);
+  assert.equal(env.waterStore.snapshot(), false);
+  unsubscribe();
+});
 
 test("island life and moving water preferences persist independently and default to enabled", (t) => {
   const env = PreferenceEnvironment(t);

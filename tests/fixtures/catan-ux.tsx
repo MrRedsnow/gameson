@@ -8,9 +8,12 @@ import { useLocalCheatTimer } from "../../components/catan/use-local-cheat-timer
 import { ambientRandom } from "../../lib/catan-ambient";
 import { RESOURCES, applyCatanAction, catchCatanCheat, catanView, createCatanGame, legalRoads, legalSettlements, type CatanAction } from "../../lib/catan";
 import { CATAN_MAP_THEME_LABELS, DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "../../lib/catan-map-theme";
+import { isCatanTimeOfDay, withServerOffset } from "../../lib/catan-time-of-day";
 
 const seats = ["Anna", "Benjamin Alexander", "Clara", "Dominik Maximilian"].map((name, i) => ({ id: `qa-${i}`, name }));
 const query = new URLSearchParams(window.location.search);
+const lobbyTime = query.get("defaultTimeOfDay");
+const { serverOffsetMs } = withServerOffset({ serverNow: Date.parse(query.get("serverNow") ?? "") });
 // Exercise the expanded layout without native fullscreen changing the QA viewport.
 Object.defineProperty(document, "fullscreenEnabled", { value: false });
 function fixture(name: string) {
@@ -149,7 +152,7 @@ function Preview() {
       setState({ ...state, game: applyCatanAction({ ...state.game, phase: "roll" }, state.game.players[state.game.currentPlayer].id, { type: "roll" }, () => face++) });
     }}>7 auslösen</button>
     </details>
-    <div className="catan-theme"><main className="catan-shell catan-shell-wide catan-shell-play">{error && <div className="catan-notice" role="alert">{error}</div>}<CatanGameUI key={`${scenario}:${state.game.id}:${state.viewer}`} game={view} send={send} busy={busy} local={local} offline={offline} defaultMapTheme={defaultMapTheme} onHide={() => setHideCount((count) => count + 1)} afterNotificationSequence={0} onRematch={() => setState(fixture("setup"))} />{query.has("diceOverlay") && <CatanDiceOverlay game={state.game} defaultMapTheme={defaultMapTheme} />}</main></div>
+    <div className="catan-theme"><main className="catan-shell catan-shell-wide catan-shell-play">{error && <div className="catan-notice" role="alert">{error}</div>}<CatanGameUI key={`${scenario}:${state.game.id}:${state.viewer}`} game={view} send={send} busy={busy} local={local} offline={offline} defaultMapTheme={defaultMapTheme} defaultTimeOfDay={isCatanTimeOfDay(lobbyTime) ? lobbyTime : undefined} serverOffsetMs={serverOffsetMs} onHide={() => setHideCount((count) => count + 1)} afterNotificationSequence={0} onRematch={() => setState(fixture("setup"))} />{query.has("diceOverlay") && <CatanDiceOverlay game={state.game} defaultMapTheme={defaultMapTheme} />}</main></div>
   </>;
 }
 createRoot(document.getElementById("root")!).render(<Preview />);

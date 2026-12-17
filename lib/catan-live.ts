@@ -1,22 +1,25 @@
 import type { CatanPhase, CatanView } from "./catan";
 import type { CatanMapTheme } from "./catan-map-theme";
 import type { CatanPlayerMode, CatanPlayerTier } from "./catan-player-count";
+import type { CatanTimeOfDay } from "./catan-time-of-day";
 
 export type CatanLobbyPlayer = { id: string; name: string; preferredColor?: number };
 
 export type CatanLobbyState = {
+  serverNow: number;
   lobby: {
     id: string; name: string; hostPlayerId: string; targetPoints: number; discoverable: boolean; revision: number;
     playerMode: CatanPlayerMode; playerTier: CatanPlayerTier; capacity: number;
     islandSize: CatanPlayerMode; islandTier: CatanPlayerTier;
     mapTheme: CatanMapTheme;
+    timeOfDay: CatanTimeOfDay;
   };
   members: CatanLobbyPlayer[];
   me: { id: string; name: string };
   game: CatanView | null;
 };
 
-type CatanPublicLobby = Pick<CatanLobbyState["lobby"], "id" | "name" | "revision" | "capacity" | "mapTheme">;
+type CatanPublicLobby = Pick<CatanLobbyState["lobby"], "id" | "name" | "revision" | "capacity" | "mapTheme" | "timeOfDay">;
 
 export type CatanLobbyOverview = {
   lobby: CatanPublicLobby;
@@ -25,7 +28,7 @@ export type CatanLobbyOverview = {
   joinable: boolean;
 };
 
-export type CatanSpectatorState = { lobby: CatanPublicLobby; game: CatanView };
+export type CatanSpectatorState = { serverNow: number; lobby: CatanPublicLobby; game: CatanView };
 
 export type CatanLiveClientMessage = { type: "authenticate"; token: string } | { type: "ping" };
 export type CatanLiveServerMessage =

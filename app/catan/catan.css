@@ -63,6 +63,11 @@
 .catan-target strong { font-size:1rem; }
 .catan-target p { color:#b7c6ca; font-size:.8125rem; margin-top:3px; }
 .catan-lobby-settings .catan-target { margin-top:0; padding:14px 0; }
+@media(min-width:24rem) {
+  .catan-lobby-settings .game-dialog-body { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .catan-lobby-settings .catan-lobby-select { grid-template-columns:minmax(0,1fr); align-content:start; }
+  .catan-lobby-settings .catan-target { grid-column:1/-1; }
+}
 .catan-stepper { display:flex; align-items:center; gap:6px; }
 .catan-stepper output { min-width:30px; text-align:center; font-size:1.125rem; font-variant-numeric:tabular-nums; font-weight:700; }
 .catan-stepper [data-slot=button] { width:44px; padding:8px; font-size:1.25rem; background:#263d48; color:#f4f0e5; border:1px solid #506673; }

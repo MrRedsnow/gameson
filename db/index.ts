@@ -98,6 +98,7 @@ export async function ensureSchema() {
         ["player_mode", "ALTER TABLE catan_lobbies ADD COLUMN player_mode TEXT DEFAULT '3-4' NOT NULL"],
         ["island_size", "ALTER TABLE catan_lobbies ADD COLUMN island_size TEXT DEFAULT 'auto' NOT NULL"],
         ["map_theme", "ALTER TABLE catan_lobbies ADD COLUMN map_theme TEXT DEFAULT 'winter' NOT NULL"],
+        ["time_of_day", "ALTER TABLE catan_lobbies ADD COLUMN time_of_day TEXT DEFAULT 'auto' NOT NULL"],
       ] as const;
       const missingCatanColumns = additiveCatanColumns.filter(([name]) => !existingCatanColumns.has(name));
       if (missingCatanColumns.length) {

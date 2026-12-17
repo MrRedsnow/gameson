@@ -215,5 +215,6 @@ export const oceanFragment = waves + `
     color *= mix(vec3(.29, .45, .54), vec3(1.), getShadowMask());
     gl_FragColor = vec4(color, 1.);
     #include <colorspace_fragment>
+    gl_FragColor.rgb = reflectedSky(gl_FragColor.rgb, p, d, 2.8 * slopes.y + .5 * wind.x);
   }
 `;

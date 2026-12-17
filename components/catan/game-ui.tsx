@@ -12,6 +12,7 @@ import { useAmbientPreference } from "./use-ambient-preference";
 import { useWaterPreference } from "./use-water-preference";
 import { useIslandView } from "./island-view";
 import { useMapThemePreference } from "./use-map-theme-preference";
+import { useTimeOfDayPreference } from "./use-time-of-day-preference";
 import { CatanEventNotice } from "./event-notice";
 import { CheatNotice } from "./cheat-notice";
 import { CatanScoreboard, CatanStatusPlayerStats } from "./scoreboard";
@@ -24,6 +25,7 @@ import { useIslandFullscreen } from "./use-island-fullscreen";
 import { useFullscreenMenu, type FullscreenMenu } from "./use-fullscreen-menu";
 import { CHEAT_WINDOW_MS, COSTS, MAX_CHEAT_CARDS, MAX_TARGET_POINTS, MIN_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, canAfford, cheatCardLimit, cheatPenaltyCount, cheatResourceLimits, emptyResources, isTradeRecipient, legalCities, legalRoads, legalSettlements, mapVoteProgress, requiredDiscard, resourceCount, victoryPoints, type CatanView, type Resources } from "@/lib/catan";
 import { DEFAULT_CATAN_MAP_THEME, type CatanMapTheme } from "@/lib/catan-map-theme";
+import { DEFAULT_CATAN_TIME_OF_DAY, type CatanTimeOfDay } from "@/lib/catan-time-of-day";
 import { catanTurnStatus } from "@/lib/catan-status";
 import { buildPhaseUnavailable, buildUnavailable, missingResources, type BuildKind } from "@/lib/catan-ux";
 export { TradePanel } from "./trade-panel";
@@ -145,10 +147,10 @@ function BuildChoices({ game, busy, selected, onBuild }: { game: CatanView; busy
   </>;
 }
 
-export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local, offline = false, onHide, onRematch, lobbyHref, afterNotificationSequence, onActivityRead, animationBaseline = 0, defaultMapTheme = DEFAULT_CATAN_MAP_THEME }: {
+export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local, offline = false, onHide, onRematch, lobbyHref, afterNotificationSequence, onActivityRead, animationBaseline = 0, defaultMapTheme = DEFAULT_CATAN_MAP_THEME, defaultTimeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs }: {
   game: CatanView; send?: Send; busy: boolean; local: boolean; offline?: boolean; onHide?: () => void; onRematch?: () => void; lobbyHref?: string;
   afterNotificationSequence?: number; onActivityRead?: (sequence: number) => void;
-  animationBaseline?: number; defaultMapTheme?: CatanMapTheme;
+  animationBaseline?: number; defaultMapTheme?: CatanMapTheme; defaultTimeOfDay?: CatanTimeOfDay; serverOffsetMs?: number;
 }) {
   const playRef = useRef<HTMLDivElement>(null);
   const fullscreenToggleRef = useRef<HTMLButtonElement>(null);
@@ -234,6 +236,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const ambient = useAmbientPreference();
   const water = useWaterPreference();
   const mapTheme = useMapThemePreference();
+  const timeOfDay = useTimeOfDayPreference();
   const winterEnabled = (mapTheme.override ?? defaultMapTheme) === "winter";
   const viewControls = useIslandView(game.id);
   const send: Send = async (action) => {
@@ -412,7 +415,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     <div data-state="active" className="catan-tab-panel catan-tab-insel">
       <section className="catan-screen catan-island-screen" inert={activeMenu !== null}>
         <div className="catan-island-canvas">
-          <CatanBoard key={game.mapVote?.id ?? "accepted"} game={game} mode={mode} choices={choices} selected={selected} onSelect={selectPlace} disabled={busy} onInspect={sounds.preview} menuOpen={activeMenu !== null} islandVisible animationBaseline={animationBaseline} ambientEnabled={ambient.enabled} waterEnabled={water.enabled} winterEnabled={winterEnabled} viewControls={viewControls} seaTarget={seaTarget} controlsTarget={controlsTarget} fullscreen={expanded} />
+          <CatanBoard key={game.mapVote?.id ?? "accepted"} game={game} mode={mode} choices={choices} selected={selected} onSelect={selectPlace} disabled={busy} onInspect={sounds.preview} menuOpen={activeMenu !== null} islandVisible animationBaseline={animationBaseline} ambientEnabled={ambient.enabled} waterEnabled={water.enabled} winterEnabled={winterEnabled} timeOfDay={timeOfDay.override ?? defaultTimeOfDay} serverOffsetMs={serverOffsetMs} viewControls={viewControls} seaTarget={seaTarget} controlsTarget={controlsTarget} fullscreen={expanded} />
         </div>
         <section className={`catan-island-dock${own && game.phase === "steal" ? " is-steal" : ""}`} aria-label={islandTitle} data-menu-hidden={activeMenu ? "true" : undefined} aria-hidden={activeMenu ? true : undefined} inert={activeMenu !== null}>
           {!voting && <div className="catan-island-context">
@@ -455,7 +458,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     {activeMenu === "cheat" && <div className="catan-tab-panel is-game-menu" {...panelProps("cheat")}>
       <CheatPanel game={game} send={send} busy={busy || offline} onClose={() => closeMenu(true)} />
     </div>}</>}
-    <div className="catan-tab-panel is-game-menu" {...panelProps("uebersicht")}><OverviewPanel onClose={() => closeMenu(true)} game={game} page={overviewPage} setPage={setOverviewPage} activity={activity.all} unreadActivity={activity.unread} unread={activity.unread.length} onRead={activity.read} local={local} onHide={onHide ? hideHand : undefined} onRematch={onRematch} lobbyHref={lobbyHref} busy={busy} ambientEnabled={ambient.enabled} onAmbientChange={ambient.setEnabled} waterEnabled={water.enabled} onWaterChange={water.setEnabled} mapThemeOverride={mapTheme.override} defaultMapTheme={defaultMapTheme} onMapThemeChange={mapTheme.setOverride} /></div>
+    <div className="catan-tab-panel is-game-menu" {...panelProps("uebersicht")}><OverviewPanel onClose={() => closeMenu(true)} game={game} page={overviewPage} setPage={setOverviewPage} activity={activity.all} unreadActivity={activity.unread} unread={activity.unread.length} onRead={activity.read} local={local} onHide={onHide ? hideHand : undefined} onRematch={onRematch} lobbyHref={lobbyHref} busy={busy} ambientEnabled={ambient.enabled} onAmbientChange={ambient.setEnabled} waterEnabled={water.enabled} onWaterChange={water.setEnabled} mapThemeOverride={mapTheme.override} defaultMapTheme={defaultMapTheme} onMapThemeChange={mapTheme.setOverride} timeOfDayOverride={timeOfDay.override} defaultTimeOfDay={defaultTimeOfDay} onTimeOfDayChange={viewControls.no3d ? undefined : timeOfDay.setOverride} /></div>
     </div>
     </div>
     <nav ref={menuNavRef} className="catan-nav" aria-label={expanded ? "Vollbild-Spielmenü" : "Spielmenü"}><div className="catan-nav-list">

@@ -20,6 +20,7 @@ import { describeLobby, resolveOnlineGameStartup, type GameSession } from "@/lib
 import { startCatanLive, type CatanLiveConnection } from "@/lib/catan-live-client";
 import type { CatanLobbyOverview, CatanLobbyState } from "@/lib/catan-live";
 import { CATAN_MAP_THEMES, CATAN_MAP_THEME_LABELS, DEFAULT_CATAN_MAP_THEME, isCatanMapTheme } from "@/lib/catan-map-theme";
+import { CATAN_TIMES_OF_DAY, CATAN_TIME_OF_DAY_HELP, CATAN_TIME_OF_DAY_LABELS, DEFAULT_CATAN_TIME_OF_DAY, isCatanTimeOfDay, withServerOffset } from "@/lib/catan-time-of-day";
 import { CatanMapVoteError, submitCatanMapVote } from "@/lib/catan-map-vote-client";
 
 const SESSION_KEY = "gameson-catan-session-v1";
@@ -134,7 +135,7 @@ export default function CatanPage() {
 function CatanEntry() {
   const [mode, setMode] = useState<EntryMode>("home"); const [ready, setReady] = useState(false);
   const [overviewCode, setOverviewCode] = useState<string | null>(null);
-  const [session, setSession] = useState<GameSession | null>(null); const [state, setState] = useState<LobbyState | null>(null);
+  const [session, setSession] = useState<GameSession | null>(null); const [state, setState] = useState<(LobbyState & { serverOffsetMs?: number }) | null>(null);
   const [localGame, setLocalGame] = useState<CatanGame | null>(null); const [localSaved, setLocalSaved] = useState(false); const [unlocked, setUnlocked] = useState<string | null>(null);
   const [localSeen, setLocalSeen] = useState<Record<string, number>>({});
   const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false); const [connected, setConnected] = useState(true);
@@ -166,7 +167,7 @@ function CatanEntry() {
     setConnected(true);
     if (stateRef.current?.lobby.id === next.lobby.id && stateRef.current.lobby.revision >= next.lobby.revision) return;
     if (baseline) setAnimationBaseline((value) => value + 1);
-    stateRef.current = next; setState(next);
+    stateRef.current = next; setState(withServerOffset(next));
   }, []);
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -332,6 +333,7 @@ function CatanEntry() {
   const islandTier = state?.lobby.islandTier ?? playerTier;
   const mapTheme = state?.lobby.mapTheme ?? DEFAULT_CATAN_MAP_THEME;
   const gameMapTheme = localGame ? DEFAULT_CATAN_MAP_THEME : mapTheme;
+  const timeOfDay = state?.lobby.timeOfDay ?? DEFAULT_CATAN_TIME_OF_DAY;
   const capacity = state?.lobby.capacity ?? classicCapacity;
   const { min, max } = CATAN_PLAYER_TIERS[playerTier];
   const missingPlayers = Math.max(0, min - memberCount);
@@ -348,13 +350,13 @@ function CatanEntry() {
       <LockKeyhole aria-hidden="true" /><span className="catan-kicker">{localGame.phase === "map_vote" ? "Eure Kartenabstimmung" : "Handkarten bleiben geheim"}</span><h1>Weitergeben an<br /><span style={{ color: PLAYER_COLORS[localGame.players.find((p) => p.id === actor)!.color] }}>{localGame.players.find((p) => p.id === actor)!.name}</span></h1>
       <p>{localGame.phase === "map_vote" ? Object.keys(localGame.mapVote!.votes).length === localGame.players.length ? "Gleichstand: Du entscheidest als Spielleitung, ob ihr die Karte annehmt oder eine neue erzeugt." : "Schau dir die Karte an und stimme ab. Alle dürfen die Karte gemeinsam ansehen." : <>{localGame.phase === "discard" ? "Du musst Rohstoffe abgeben." : localGame.trade ? "Für dich liegt ein Handelsangebot vor." : "Dein nächster Spielzug wartet."} Nur du schaust auf den Bildschirm.</>}</p>
       <Button className="catan-primary" onClick={() => setUnlocked(actor)}>Ich bin {localGame.players.find((p) => p.id === actor)!.name}</Button>
-    </section> : active ? <CatanGameUI key={localGame ? `${localGame.id}-${viewActor}` : state!.game!.id} game={localGame ? catanView(localGame, viewActor!) : state!.game!} defaultMapTheme={gameMapTheme} animationBaseline={animationBaseline} send={localGame ? sendLocal : (move) => post("move", { move })} busy={busy || Boolean(session && !connected)} local={Boolean(localGame)} offline={Boolean(session && !connected)} afterNotificationSequence={localGame ? localSeen[viewActor!] ?? localGame.sequence : undefined} onActivityRead={localGame ? readLocalActivity : undefined} onHide={() => { buildHandoff.finish(); setUnlocked(null); }} onRematch={localGame ? () => { buildHandoff.finish(); setNames([...localGame.players].sort((a, b) => a.color - b.color).map((p) => p.name)); setTarget(localGame.targetPoints); setLocalGame(null); setMode("local"); store(LOCAL_KEY, null); setLocalSaved(false); } : isHost ? () => void post("reset") : undefined} /> : state ? <>
+    </section> : active ? <CatanGameUI key={localGame ? `${localGame.id}-${viewActor}` : state!.game!.id} game={localGame ? catanView(localGame, viewActor!) : state!.game!} defaultMapTheme={gameMapTheme} defaultTimeOfDay={localGame ? DEFAULT_CATAN_TIME_OF_DAY : timeOfDay} serverOffsetMs={localGame ? undefined : state?.serverOffsetMs} animationBaseline={animationBaseline} send={localGame ? sendLocal : (move) => post("move", { move })} busy={busy || Boolean(session && !connected)} local={Boolean(localGame)} offline={Boolean(session && !connected)} afterNotificationSequence={localGame ? localSeen[viewActor!] ?? localGame.sequence : undefined} onActivityRead={localGame ? readLocalActivity : undefined} onHide={() => { buildHandoff.finish(); setUnlocked(null); }} onRematch={localGame ? () => { buildHandoff.finish(); setNames([...localGame.players].sort((a, b) => a.color - b.color).map((p) => p.name)); setTarget(localGame.targetPoints); setLocalGame(null); setMode("local"); store(LOCAL_KEY, null); setLocalSaved(false); } : isHost ? () => void post("reset") : undefined} /> : state ? <>
       <section className="catan-lobby-heading"><span className="catan-kicker">Eure Catan-Lobby</span><h1>{state.lobby.name}</h1><p>Teilt den Code oder Einladungslink.</p></section>
       <LobbyToolbar onInvite={() => setInviteOpen(true)} onSettings={isHost ? () => setSettingsOpen(true) : undefined} busy={busy} />
       <section className="catan-panel">
         <div className="catan-section-heading"><h2><Users />Mitspielende</h2><span aria-live="polite">{memberCount} von {capacity} Plätzen</span></div>
         <LobbyPlayerColors members={state.members} playerId={state.me.id} hostId={state.lobby.hostPlayerId} busy={busy} onColorChange={(preferredColor) => void post("color", { preferredColor })} onRemove={isHost ? (playerId) => void post("remove", { playerId }) : undefined} />
-        <div className="catan-target"><div><strong>Eure Spielregeln</strong><p aria-live="polite">{tierLabel(playerTier)} {playerMode === "auto" ? "· automatisch" : "· manuell gewählt"}</p><p aria-live="polite">{islandLabels[islandTier]}{islandSize === "auto" ? " · automatisch" : ""}</p><p aria-live="polite">Kartendesign · {CATAN_MAP_THEME_LABELS[mapTheme]}</p><p>Siegpunktziel {state.lobby.targetPoints} · {state.lobby.discoverable ? "in der Nähe sichtbar" : "nicht in der Nähe sichtbar"}</p></div></div>
+        <div className="catan-target"><div><strong>Eure Spielregeln</strong><p aria-live="polite">{tierLabel(playerTier)} {playerMode === "auto" ? "· automatisch" : "· manuell gewählt"}</p><p aria-live="polite">{islandLabels[islandTier]}{islandSize === "auto" ? " · automatisch" : ""}</p><p aria-live="polite">Kartendesign · {CATAN_MAP_THEME_LABELS[mapTheme]}</p><p aria-live="polite">Tageszeit in 3D · {CATAN_TIME_OF_DAY_LABELS[timeOfDay]}</p><p>Siegpunktziel {state.lobby.targetPoints} · {state.lobby.discoverable ? "in der Nähe sichtbar" : "nicht in der Nähe sichtbar"}</p></div></div>
         {isHost ? <Button className="catan-primary" disabled={busy || missingPlayers > 0 || memberCount > max} onClick={() => void post("start")}><Flag />{missingPlayers > 0 ? waitingFor : "Partie starten"}</Button> : <p className="catan-muted" aria-live="polite">{missingPlayers > 0 ? `${waitingFor}.` : "Die Spielleitung kann die Partie starten."}</p>}
       </section><LobbyLeaveButton busy={busy} onClick={() => setLeaveOpen(true)} /><CatanRules />
       {inviteOpen && <LobbyInviteDialog theme="catan" name={state.lobby.name} code={state.lobby.id} codeLabel="Lobbycode" url={inviteUrl} onClose={() => setInviteOpen(false)} onError={() => setNotice(`Einladungslink: ${inviteUrl}`)} />}
@@ -397,6 +399,19 @@ function CatanEntry() {
             <ChevronDown aria-hidden="true" />
           </div>
           <small id="catan-lobby-map-theme-help">Gilt für alle, die in der Übersicht die Vorgabe übernehmen.</small>
+        </div>
+        <div className="catan-field catan-lobby-select">
+          <label htmlFor="catan-lobby-time-of-day"><strong>Tageszeit in 3D</strong></label>
+          <div className="catan-lobby-select-control">
+            <select id="catan-lobby-time-of-day" value={timeOfDay} disabled={busy} aria-describedby="catan-lobby-time-of-day-help" onChange={(event) => {
+              const value = event.currentTarget.value;
+              if (isCatanTimeOfDay(value)) void post("settings", { timeOfDay: value });
+            }}>
+              {CATAN_TIMES_OF_DAY.map((value) => <option key={value} value={value}>{CATAN_TIME_OF_DAY_LABELS[value]}</option>)}
+            </select>
+            <ChevronDown aria-hidden="true" />
+          </div>
+          <small id="catan-lobby-time-of-day-help">{timeOfDay === "auto" ? CATAN_TIME_OF_DAY_HELP : "Alle können die Tageszeit in ihrer Übersicht für sich ändern."}</small>
         </div>
         <TargetPoints value={state.lobby.targetPoints} onChange={(targetPoints) => void post("settings", { targetPoints })} disabled={busy} />
         <div className="catan-target catan-discoverable"><label htmlFor="catan-discoverable"><strong>Lobby in der Nähe anzeigen</strong><small>Personen im selben Netzwerk sehen eure Lobby unter „Lobby beitreten“.</small></label><Switch id="catan-discoverable" checked={state.lobby.discoverable} disabled={busy} onCheckedChange={(discoverable) => void post("settings", { discoverable })} /></div>

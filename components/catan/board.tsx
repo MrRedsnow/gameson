@@ -13,6 +13,8 @@ import { HARBOR_BOAT_CLEARANCE, harborLayouts } from "@/lib/catan-harbor";
 import { ResourceIcon } from "./resource-icon";
 import { IslandViewButton, type ViewControls } from "./island-view";
 import { useIslandScene } from "./use-island-scene";
+import { useIslandTime } from "./use-island-time";
+import { DEFAULT_CATAN_TIME_OF_DAY, type CatanTimeOfDay } from "@/lib/catan-time-of-day";
 import { buildingTarget } from "./three/building-layout";
 import { useMap } from "./map/use-map";
 import { useBoardCamera } from "./use-board-camera";
@@ -161,14 +163,16 @@ const HexNumber = memo(function HexNumber({ artId, hex, blocked = false, tilted 
   </> : null;
 });
 
-export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, onInspect, fullscreen = false, menuOpen = false, islandVisible = true, animationBaseline = 0, ambientEnabled: ambientChoice = true, waterEnabled: waterChoice = true, winterEnabled = false, viewControls, seaTarget, controlsTarget, ambientPreviewKind, ambientPreviewAtmosphere = false }: {
+export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, onInspect, fullscreen = false, menuOpen = false, islandVisible = true, animationBaseline = 0, ambientEnabled: ambientChoice = true, waterEnabled: waterChoice = true, winterEnabled = false, timeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs, viewControls, seaTarget, controlsTarget, ambientPreviewKind, ambientPreviewAtmosphere = false }: {
   game: CatanView; mode: BoardMode; choices: number[]; selected: number | null;
   onSelect: (id: number) => void; disabled: boolean; onInspect?: (resource: Resource) => void; fullscreen?: boolean; menuOpen?: boolean; islandVisible?: boolean; animationBaseline?: number; ambientEnabled?: boolean; waterEnabled?: boolean; seaTarget?: HTMLElement | null; controlsTarget?: HTMLElement | null;
   viewControls?: ViewControls; ambientPreviewKind?: AmbientKind; ambientPreviewAtmosphere?: boolean; winterEnabled?: boolean;
+  timeOfDay?: CatanTimeOfDay; serverOffsetMs?: number;
 }) {
   const artId = `catan-${useId().replace(/:/g, "")}`;
+  const time = useIslandTime(viewControls?.view === "simple" || viewControls?.view === "detailed", timeOfDay, serverOffsetMs);
   const { active: tilted, draw, measure: measureScene, world, surface, loading } = useIslandScene(viewControls, {
-    game, baseline: animationBaseline, visible: islandVisible,
+    game, time, baseline: animationBaseline, visible: islandVisible,
     ambient: ambientChoice, water: waterChoice && !winterEnabled,
     previewKind: ambientPreviewKind, previewAtmosphere: ambientPreviewAtmosphere,
     preview: !disabled && game.me && (mode === "settlement" || mode === "city") && selected !== null && choices.includes(selected)
@@ -452,6 +456,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
       onKeyDown={handleViewportKey}
       data-catan-frozen={seaTarget === undefined && winterEnabled ? true : undefined}
       data-renderer={tilted ? "3d" : webgl ? "webgl" : "svg"}
+      data-catan-time-of-day={tilted ? time : undefined}
       data-interacting={interactionActive}
       data-catan-2d={tilted ? undefined : true}
       {...viewportProps}

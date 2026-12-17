@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import type { CatanView } from "@/lib/catan";
+import type { IslandTime } from "@/lib/catan-time-of-day";
+import { lightIsland } from "./daylight";
 import type { AmbientKind } from "@/lib/catan-ambient";
 import type { BoardCameraFrame, islandProjection } from "@/lib/catan-camera";
 import { constructionBatch, CONSTRUCTION_BUILDING_MS, CONSTRUCTION_ROAD_MS } from "@/lib/catan-construction";
@@ -9,10 +11,13 @@ import { makeAmbient, visibleIsland } from "./ambient";
 import { makeBuildingPreview, makePieces, setBuildingOutline } from "./pieces";
 import { makeTerrain } from "./terrain";
 import { makeSea } from "./sea";
+import { makeTimeScenery } from "./time-scenery";
+import { makeNightLighting } from "./night-lights";
 
 export type SceneFrame = { width: number; height: number; centerX: number; centerY: number };
 export type SceneState = {
   game: CatanView;
+  time: IslandTime;
   baseline: number;
   preview: { id: number; kind: "city" | "settlement" } | null;
   ambient: boolean;
@@ -78,9 +83,10 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
   const camera = new THREE.OrthographicCamera(-1,1,1,-1,.1,24000);
   const outlineOffsets = new THREE.Vector4();
   const antialias = gl.getContextAttributes()?.antialias;
-  const festive = winter && detailed;
-  const sun = new THREE.DirectionalLight(festive ? 0xffe8c5 : winter ? 0xfff5e5 : 0xffefcf, 2.45);
-  sun.position.set(-420,590,275);
+  const twilight = { value: 0 };
+  const night = makeNightLighting(game.board, detailed);
+  Object.assign(sea.surface.material.uniforms, night.uniforms);
+  const sun = new THREE.DirectionalLight();
   sun.castShadow = detailed;
   const area = game.board.hexes.length > 29 ? 440 : 356;
   Object.assign(sun.shadow.camera, { left: -area, right: area, top: area, bottom: -area, near: 10, far: 1500 });
@@ -89,13 +95,14 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
   sun.shadow.bias = -.00025;
   sun.shadow.normalBias = .44;
   sun.shadow.radius = 1.4;
-  const sky = festive ? 0xb9d7ff : winter ? 0xd8ecff : 0xfff9f2;
-  world.add(sun, new THREE.HemisphereLight(sky, winter ? 0x9caee3 : 0x9b839f, 1.74));
+  const sky = new THREE.HemisphereLight();
+  world.add(sun, sky);
 
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let parts: ReturnType<typeof makePieces> | undefined;
   let preview: THREE.Group | undefined;
   let life: ReturnType<typeof makeAmbient> | undefined;
+  let scenery: ReturnType<typeof makeTimeScenery> | undefined;
   let viewport: ReturnType<typeof visibleIsland> | undefined;
   let snapshot: SceneState | undefined;
   let signature = "";
@@ -144,17 +151,22 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     last = now;
     if (animated) {
       elapsed += delta;
-      if (snapshot.ambient) life?.update(elapsed, effects.length > 0, viewport);
+      if (snapshot.ambient) {
+        life?.update(elapsed, effects.length > 0, viewport);
+        scenery?.update(elapsed);
+      }
       if (snapshot.water) sea.phase.value += delta * 1.3;
     }
     parts?.updateHarbors(animated && snapshot.ambient && snapshot.water ? elapsed : null);
-    if (effects.length || (snapshot.ambient && now - shadowTime > 200)) {
+    const refreshShadows = effects.length > 0 || (animated && snapshot.ambient && now - shadowTime > (detailed ? 200 : 400));
+    if (refreshShadows) {
       renderer.shadowMap.needsUpdate = detailed;
       shadowTime = now;
     }
     for (let i=effects.length-1; i>=0; i--) {
       if (!effects[i](motion.matches ? Infinity : now)) effects.splice(i,1);
     }
+    if (snapshot.time === "night" && (dirty || refreshShadows)) night.render(renderer, world);
     renderer.render(world, camera);
     dirty = false;
     if (!frame && (animated || effects.length)) frame = requestAnimationFrame(tick);
@@ -170,16 +182,30 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     snapshot = state;
     const key = !before || before.game !== state.game ? pieceKey(state.game) : signature;
     const changed = key !== signature;
+    const previewChanged = before?.preview?.id !== state.preview?.id || before?.preview?.kind !== state.preview?.kind;
+    if (changed || before?.time !== state.time || (previewChanged && (state.time === "evening" || state.time === "night"))) {
+      if (scenery) release(scenery.group);
+      scenery = makeTimeScenery(state.game, state.time, winter, detailed, state.preview);
+      night.setLights(state.time === "night" ? scenery.lights : []);
+      world.add(scenery.group);
+    }
+    if (before?.time !== state.time) {
+      lightIsland(sun, sky, state.time, winter, detailed);
+      sea.setTime(state.time);
+      twilight.value = state.time === "night" ? 1 : state.time === "evening" ? .55 : 0;
+      renderer.shadowMap.needsUpdate = detailed;
+      dirty = true;
+    }
     if (changed) {
       effects.length = 0;
       ground.setRobber(state.game.robberHex);
       if (parts) release(parts);
-      parts = makePieces(state.game,winter,detailed,outlineOffsets);
+      parts = makePieces(state.game,winter,detailed,outlineOffsets,twilight);
       world.add(parts);
       signature = key;
       if (before && before.baseline === state.baseline) animateMove(before.game,state.game);
     }
-    if (changed || !before || before.preview?.id !== state.preview?.id || before.preview?.kind !== state.preview?.kind) {
+    if (changed || !before || previewChanged) {
       if (preview) {
         release(preview);
         preview = undefined;
@@ -189,7 +215,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
       if (state.preview) {
         const old = parts?.getObjectByName("vertex-" + state.preview.id);
         if (old) old.visible = false;
-        preview = makeBuildingPreview(state.game,state.preview.id,state.preview.kind,winter,detailed,outlineOffsets);
+        preview = makeBuildingPreview(state.game,state.preview.id,state.preview.kind,winter,detailed,outlineOffsets,twilight);
         world.add(preview);
       }
       renderer.shadowMap.needsUpdate = detailed;
@@ -267,6 +293,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     document.removeEventListener("visibilitychange",visibility);
     motion.removeEventListener("change",onMotion);
     life?.dispose();
+    night.dispose();
     release(world);
     sun.shadow.dispose();
     renderer.dispose();

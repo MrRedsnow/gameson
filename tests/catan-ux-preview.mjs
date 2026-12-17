@@ -27,7 +27,14 @@ const bundle = await context({ entryPoints: [resolve(root, "tests/fixtures", fix
 await bundle.watch(); await bundle.rebuild();
 const server = createServer(async (req, res) => {
   try {
-    const path = new URL(req.url, "http://127.0.0.1").pathname;
+    const url = new URL(req.url, "http://127.0.0.1");
+    const path = url.pathname;
+    if (path === "/api/catan" && url.searchParams.get("clock") === "1") {
+      res.setHeader("content-type", "application/json");
+      res.setHeader("cache-control", "no-store");
+      res.end(JSON.stringify({ serverNow: Date.now() }));
+      return;
+    }
     if ((path.startsWith("/catan/") && artwork.has(path.slice("/catan/".length))) ||
         /^\/catan\/ground\/(classic|winter)-(wood|grain|brick|ore|wool|desert)-[012]\.jpg$/.test(path)) {
       res.setHeader("content-type", path.endsWith(".png") ? "image/png" : "image/jpeg");
