@@ -91,7 +91,7 @@ function assertMountedIsland(html, activeMenu) {
   assert.equal((html.match(/class="catan-board"/g) ?? []).length, 1);
   assert.equal((html.match(/class="catan-hand-bar\b/g) ?? []).length, 1);
   assert.equal((html.match(/class="catan-hand-strip"/g) ?? []).length, 1);
-  assert.equal(panelTags(html).length, 4);
+  assert.equal(panelTags(html).length, 5);
   assert.deepEqual(panelTags(html).filter((tag) => attribute(tag, "data-state") === "active").map((tag) => attribute(tag, "data-catan-fullscreen-panel")), activeMenu ? [activeMenu] : []);
 }
 
@@ -113,13 +113,13 @@ test("Vollbildstatus und Vollbildtaste bleiben in allen Phasen und Perspektiven 
   }
 });
 
-test("Vollbild hält Insel und Hand einmal montiert und zeigt fünf Navigationseinträge mit vier Dialogen", () => {
+test("Vollbild hält Insel und Hand einmal montiert und zeigt fünf Navigationseinträge und das separate Einstellungsmenü", () => {
   const game = foundedGame();
   for (const local of [false, true]) {
     const html = ui(game, game.players[game.currentPlayer].id, { local, onHide() {} });
     assertMountedIsland(html, null);
     assert.match(html, /<nav[^>]*class="catan-nav"[^>]*aria-label="Vollbild-Spielmenü"/);
-    const allTriggers = (html.match(/<button\b[^>]*>/g) ?? []).filter((tag) => attribute(tag, "data-catan-menu-trigger"));
+    const allTriggers = (html.slice(html.indexOf('<nav class="catan-nav"')).match(/<button\b[^>]*>/g) ?? []).filter((tag) => attribute(tag, "data-catan-menu-trigger"));
     assert.deepEqual(allTriggers.map((tag) => attribute(tag, "data-catan-menu-trigger")), ["insel", "karten", "bauen", "handel", "uebersicht"]);
     assert.equal(attribute(allTriggers[0], "data-state"), "active");
     assert.equal(attribute(allTriggers[0], "aria-pressed"), "true");
@@ -135,6 +135,9 @@ test("Vollbild hält Insel und Hand einmal montiert und zeigt fünf Navigationse
       assert.equal(attribute(dialog, "tabindex"), "-1");
       assert.match(panel(html, name), /aria-label="Menü schließen"/);
     }
+    const gear = (html.match(/<button\b[^>]*>/g) ?? []).find((tag) => attribute(tag, "data-catan-menu-trigger") === "einstellungen");
+    assert.equal(attribute(gear, "aria-label"), "Einstellungen öffnen");
+    assert.equal(attribute(gear, "aria-controls"), attribute(panel(html, "einstellungen"), "id"));
     assert.match(panel(html, "bauen"), /<h2>Bauen<\/h2>/);
   }
 });

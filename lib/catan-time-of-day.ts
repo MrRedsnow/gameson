@@ -4,7 +4,7 @@ export type IslandTime = Exclude<CatanTimeOfDay, "auto">;
 export const DEFAULT_CATAN_TIME_OF_DAY: CatanTimeOfDay = "auto";
 export const CATAN_TIME_OF_DAY_HELP = "Die Tageszeit wechselt automatisch um 5, 10, 17 und 21 Uhr Berliner Zeit.";
 export const CATAN_TIME_OF_DAY_LABELS: Record<CatanTimeOfDay, string> = {
-  auto: "Automatisch",
+  auto: "Nach Uhrzeit",
   morning: "Morgens",
   noon: "Mittags",
   evening: "Abends",

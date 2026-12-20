@@ -1,6 +1,7 @@
 // Run with tests/catan-ux-preview.mjs after building.
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
+import { openSettings, selectView, settingsPanel } from "./catan-settings-helpers.mjs";
 
 const baseURL = process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002";
 function luminance(fill) {
@@ -40,23 +41,22 @@ try {
       },
     };
   });
-  const menu = page.locator('[data-catan-menu-panel="uebersicht"]');
+  const menu = settingsPanel(page);
   const picker = menu.getByRole("combobox", { name: "Tageszeit in 3D" });
-  const open = () => page.locator('[data-catan-menu-trigger="uebersicht"]').click();
   const close = () => menu.getByRole("button", { name: "Menü schließen" }).click();
   await page.goto(baseURL + "?mapSeed=island&defaultMapTheme=classic&defaultTimeOfDay=morning&serverNow=2026-01-10T15:59:00Z");
   await expect(view).toHaveAttribute("data-catan-view", "detailed");
   await active("morning");
   const day = await tokenStyle();
   const canvas = await page.locator(".catan-scene canvas").elementHandle();
-  await open();
+  await openSettings(page);
   await expect(picker).toHaveValue("");
   await picker.selectOption("auto");
   await active("noon");
   await close();
   await page.clock.fastForward(65_000);
   await active("evening");
-  await open();
+  await openSettings(page);
   await picker.selectOption("night");
   await active("night");
   const night = await tokenStyle();
@@ -74,20 +74,20 @@ try {
   await close();
   assert.ok(await canvas.evaluate(node => node.isConnected), "A time change must retain the camera and WebGL canvas");
   assert.equal(samples, 0, "A lobby snapshot already supplies the time");
-  await view.click();
+  await selectView(page, "simple");
   await expect(view).toHaveAttribute("data-catan-view", "simple");
   await expect(view).toHaveAttribute("aria-busy", "false", { timeout: 20000 });
   await active("morning");
-  await view.click();
+  await selectView(page, "map");
   await expect(view).toHaveAttribute("data-catan-view", "map");
   await expect(board).not.toHaveAttribute("data-catan-time-of-day", /.+/);
   await expect(board.locator(".catan-token")).toHaveCount(0);
   await page.goto(baseURL + "?mapSeed=island&defaultMapTheme=winter");
   await expect(view).toHaveAttribute("data-catan-view", "map");
   assert.equal(samples, 0, "2D must never query the clock");
-  await view.click();
+  await selectView(page, "battery");
   await expect(view).toHaveAttribute("data-catan-view", "battery");
-  await view.click();
+  await selectView(page, "detailed");
   await expect(view).toHaveAttribute("data-catan-view", "detailed");
   await active("night");
   assert.deepEqual(await tokenStyle(), night, "Automatic winter night uses the same token colors");

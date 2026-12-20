@@ -1,6 +1,7 @@
 // Run against node tests/catan-ux-preview.mjs. Set CATAN_QA_BROWSER=webkit for WebKit.
 import assert from "node:assert/strict";
 import { chromium, expect, webkit } from "@playwright/test";
+import { selectView } from "./catan-settings-helpers.mjs";
 
 const baseURL = process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002";
 const engine = process.env.CATAN_QA_BROWSER ?? "chromium";
@@ -174,7 +175,7 @@ try {
     for (const mode of ["map", "battery"]) {
       if (mode === "battery") {
         await page.getByRole("button", { name: "Ganze Insel anzeigen und zentrieren" }).click();
-        await view.click();
+        await selectView(page, mode);
       }
       await expect(view).toHaveAttribute("data-catan-view", mode);
       await expect(board).toHaveAttribute("data-zoom", "1");

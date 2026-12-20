@@ -84,19 +84,20 @@ position using the real game components; the artwork and original generation
 prompts are documented in [Catan artwork](assets/catan/README.md).
 
 Players and spectators start each new match in detailed 3D. Devices without
-WebGL 2 start in 2D. The button above the center-map control cycles through
-the available views independently for each player or spectator.
+WebGL 2 start in 2D. The gear above the center-map control opens
+**Einstellungen**. Players and spectators can choose any supported view
+directly. A check mark identifies the current view.
 
 | Icon | Island view |
 | --- | --- |
-| Cube with a sparkle | Detailed 3D with dynamic shadows |
+| Cube | Detailed 3D with dynamic shadows |
 | Pyramid | Simplified 3D with fewer polygons and a smaller drawing buffer |
 | Map | Animated 2D |
 | Battery | Still 2D with island life and moving water off |
 
-Both 3D views use the lobby's Classic or Winter design unless the device has
-a personal override. In Overview, **Lebendige Insel** and **Bewegtes Wasser**
-control the two 3D animations independently. The sea stays frozen in winter.
+The same menu lets each person follow the lobby or choose a personal map
+design and 3D time of day. **Lebendige Insel** and **Bewegtes Wasser** control
+the two 3D animations independently. The sea stays frozen in winter.
 In detailed 3D, wind waves reflect the sky and sunlight. The shallows show
 refracted light on the sand and shadows from boats and piers. Simplified 3D
 keeps the faceted waves. Both views follow the island's actual coastline.

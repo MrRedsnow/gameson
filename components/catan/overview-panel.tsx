@@ -4,8 +4,6 @@ import { useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } fr
 import { ArrowLeft, Bell, BookOpen, CheckCheck, ChevronRight, LockKeyhole, Route, ScrollText, Shield, Users, WalletCards } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GameBackLink } from "@/components/game-entry";
-import { CATAN_MAP_THEMES, CATAN_MAP_THEME_LABELS, DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "@/lib/catan-map-theme";
-import { CATAN_TIMES_OF_DAY, CATAN_TIME_OF_DAY_HELP, CATAN_TIME_OF_DAY_LABELS, DEFAULT_CATAN_TIME_OF_DAY, isCatanTimeOfDay, type CatanTimeOfDay } from "@/lib/catan-time-of-day";
 import { CATAN_MENU_PATH } from "@/lib/catan-ux";
 import { COSTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, resourceCount, victoryPoints, type CatanView } from "@/lib/catan";
 import { activitySummary, type CatanActivity } from "@/lib/catan-notifications";
@@ -35,22 +33,14 @@ const OVERVIEW_LINKS = [
   { id: "rules", title: "Spielregeln & Baukosten", description: "Vom Aufbau bis zu den Sonderpunkten", Icon: BookOpen },
 ] as const;
 
-export function OverviewPanel({ game, page, setPage, activity, unreadActivity, unread, onRead, local, onHide, onRematch, lobbyHref, busy, turnActions, ambientEnabled = true, onAmbientChange, waterEnabled = true, onWaterChange, mapThemeOverride = null, defaultMapTheme = DEFAULT_CATAN_MAP_THEME, onMapThemeChange, timeOfDayOverride = null, defaultTimeOfDay = DEFAULT_CATAN_TIME_OF_DAY, onTimeOfDayChange, onClose }: {
+export function OverviewPanel({ game, page, setPage, activity, unreadActivity, unread, onRead, local, onHide, onRematch, lobbyHref, busy, turnActions, onClose }: {
   game: CatanView; page: OverviewPage; setPage: (page: OverviewPage) => void; activity: CatanActivity[]; unreadActivity?: CatanActivity[]; unread: number; onRead: () => void;
   local: boolean; onHide?: () => void; onRematch?: () => void; lobbyHref?: string; busy: boolean; turnActions?: ReactNode;
-  ambientEnabled?: boolean; onAmbientChange?: (enabled: boolean) => void; waterEnabled?: boolean; onWaterChange?: (enabled: boolean) => void;
-  mapThemeOverride?: CatanMapTheme | null; defaultMapTheme?: CatanMapTheme; onMapThemeChange?: (theme: CatanMapTheme | null) => void;
-  timeOfDayOverride?: CatanTimeOfDay | null; defaultTimeOfDay?: CatanTimeOfDay; onTimeOfDayChange?: (time: CatanTimeOfDay | null) => void; onClose?: () => void;
+  onClose?: () => void;
 }) {
   const me = game.me;
-  const ambientId = useId();
-  const waterId = useId();
-  const mapThemeId = useId();
-  const timeId = useId();
-  const automaticTime = (timeOfDayOverride ?? defaultTimeOfDay) === "auto";
   const playersId = useId();
-  const settingsId = useId();
-  const appearanceId = useId();
+  const historyId = useId();
   const linkId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -129,8 +119,8 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
         <p>Vorrat: {15 - p.pieces.road} Straßen · {5 - p.pieces.settlement} Siedlungen · {4 - p.pieces.city} Städte</p></div>
     </details>)}</div>
     </section>
-    <section className="catan-overview-section catan-overview-settings" aria-labelledby={settingsId}>
-    <h3 id={settingsId}>Verlauf und Einstellungen</h3>
+    <section className="catan-overview-section catan-overview-history" aria-labelledby={historyId}>
+    <h3 id={historyId}>Verlauf und Regeln</h3>
     <div className="catan-overview-links">{OVERVIEW_LINKS.filter(({ id }) => me || id !== "activity").map(({ id, title, description, Icon }) => <button
       type="button" className="catan-overview-link" key={id} ref={(element) => { linkRefs.current[id] = element; }}
       aria-labelledby={`${linkId}-${id}`} aria-describedby={`${linkId}-${id}-description`} onClick={() => openPage(id)}
@@ -142,35 +132,6 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
       </span>
       <ChevronRight aria-hidden="true" />
     </button>)}</div>
-    {(onAmbientChange || onWaterChange || onMapThemeChange || onTimeOfDayChange) && <div className="catan-animation-preferences" role="group" aria-labelledby={appearanceId}>
-      <h4 id={appearanceId}>Darstellung</h4>
-      <p className="catan-inline-hint">Deine Auswahl bleibt auf diesem Gerät gespeichert. {onTimeOfDayChange ? "Tageszeit und Animationen" : "Animationen"} gelten nur für 3D.</p>
-      {(onMapThemeChange || onTimeOfDayChange) && <div className="catan-appearance-pickers">
-        {onMapThemeChange && <label htmlFor={mapThemeId} className="catan-ambient-preference catan-map-theme-preference">
-          <span><strong id={`${mapThemeId}-label`}>Kartendesign</strong><small id={`${mapThemeId}-description`}>Vorgabe ist {CATAN_MAP_THEME_LABELS[defaultMapTheme]}</small></span>
-          <select id={mapThemeId} aria-labelledby={`${mapThemeId}-label`} aria-describedby={`${mapThemeId}-description`} value={mapThemeOverride ?? ""} onChange={(event) => {
-            const value = event.currentTarget.value;
-            onMapThemeChange(isCatanMapTheme(value) ? value : null);
-          }}>
-            <option value="">Vorgabe übernehmen</option>
-            {CATAN_MAP_THEMES.map((theme) => <option key={theme} value={theme}>{CATAN_MAP_THEME_LABELS[theme]}</option>)}
-          </select>
-        </label>}
-        {onTimeOfDayChange && <label htmlFor={timeId} className="catan-ambient-preference catan-time-of-day-preference">
-          <span><strong id={`${timeId}-label`}>Tageszeit in 3D</strong><small id={`${timeId}-description`}>Vorgabe ist „{CATAN_TIME_OF_DAY_LABELS[defaultTimeOfDay]}“</small></span>
-          <select id={timeId} aria-labelledby={`${timeId}-label`} aria-describedby={automaticTime ? `${timeId}-description ${timeId}-help` : `${timeId}-description`} value={timeOfDayOverride ?? ""} onChange={(event) => {
-            const value = event.currentTarget.value;
-            onTimeOfDayChange(isCatanTimeOfDay(value) ? value : null);
-          }}>
-            <option value="">Vorgabe übernehmen</option>
-            {CATAN_TIMES_OF_DAY.map((time) => <option key={time} value={time}>{CATAN_TIME_OF_DAY_LABELS[time]}</option>)}
-          </select>
-        </label>}
-      </div>}
-      {onTimeOfDayChange && automaticTime && <p id={`${timeId}-help`} className="catan-inline-hint">{CATAN_TIME_OF_DAY_HELP}</p>}
-      {onAmbientChange && <label htmlFor={ambientId} className="catan-ambient-preference"><span><strong>Lebendige Insel</strong><small>Tiere, Boote und kleine Bewegungen</small></span><input id={ambientId} type="checkbox" aria-label="Lebendige Insel" checked={ambientEnabled} onChange={(event) => onAmbientChange(event.target.checked)} /></label>}
-      {onWaterChange && <label htmlFor={waterId} className="catan-ambient-preference"><span><strong>Bewegtes Wasser</strong><small>Wellen und Wasserbewegung</small></span><input id={waterId} type="checkbox" aria-label="Bewegtes Wasser" checked={waterEnabled} onChange={(event) => onWaterChange(event.target.checked)} /></label>}
-    </div>}
     <div className="catan-overview-exit">{local && onHide && !finished && <Button type="button" variant="outline" className="catan-hide-button" data-catan-sound="cancel" aria-label={hideLabel} onClick={onHide}><LockKeyhole />{hideLabel}</Button>}{lobbyHref ? <a className="game-back-link" href={lobbyHref}><ArrowLeft aria-hidden="true" />Zur Lobbyübersicht</a> : <GameBackLink href={CATAN_MENU_PATH} />}</div>
     </section>
   </Screen>;

@@ -516,7 +516,7 @@ function CatanEntry() {
             </select>
             <ChevronDown aria-hidden="true" />
           </div>
-          <small id="catan-lobby-map-theme-help">Gilt für alle, die in der Übersicht die Vorgabe übernehmen.</small>
+          <small id="catan-lobby-map-theme-help">Gilt für alle, die beim Kartendesign „Automatisch“ wählen.</small>
         </div>
         <div className="catan-field catan-lobby-select">
           <label htmlFor="catan-lobby-time-of-day"><strong>Tageszeit in 3D</strong></label>
@@ -529,7 +529,7 @@ function CatanEntry() {
             </select>
             <ChevronDown aria-hidden="true" />
           </div>
-          <small id="catan-lobby-time-of-day-help">{timeOfDay === "auto" ? CATAN_TIME_OF_DAY_HELP : "Alle können die Tageszeit in ihrer Übersicht für sich ändern."}</small>
+          <small id="catan-lobby-time-of-day-help">{timeOfDay === "auto" ? CATAN_TIME_OF_DAY_HELP : "Alle können die Tageszeit über das Zahnrad im Spiel für sich ändern."}</small>
         </div>
         <TargetPoints value={state.lobby.targetPoints} onChange={(targetPoints) => void post("settings", { targetPoints })} disabled={busy} />
         <div className="catan-target catan-discoverable"><label htmlFor="catan-discoverable"><strong>Lobby und Runde anzeigen</strong><small>Vor dem Start sieht nur euer Netzwerk die Lobby. Sobald ihr spielt, können alle weltweit zuschauen. Ohne diese Freigabe brauchen Zuschauer einen Code oder Link.</small></label><Switch id="catan-discoverable" checked={state.lobby.discoverable} disabled={busy} onCheckedChange={(discoverable) => void post("settings", { discoverable })} /></div>

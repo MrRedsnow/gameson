@@ -16,8 +16,8 @@
 .catan-ambient-preference small { color:#aabfc6; font-size:.8rem; }
 .catan-ambient-preference input { width:20px; height:20px; flex-shrink:0; accent-color:#efd18a; }
 .catan-appearance-pickers { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap:10px; }
-.catan-appearance-pickers .catan-ambient-preference { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:1fr auto; gap:8px; }
-.catan-appearance-pickers select { width:100%; min-width:0; min-height:44px; padding:6px 10px; border:1px solid var(--catan-glass-edge,#536c76); border-radius:8px; background:var(--catan-glass-background,#132730); color:inherit; font:inherit; }
+.catan-appearance-pickers .catan-ambient-preference { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr)); align-content:space-between; gap:8px; }
+.catan-appearance-pickers select { width:100%; min-width:0; min-height:44px; padding:6px 32px 6px 8px; border:1px solid var(--catan-glass-edge,#536c76); border-radius:8px; background:var(--catan-glass-background,#132730); color:inherit; font:inherit; }
 .catan-appearance-pickers select:focus-visible { outline:2px solid #efd18a; outline-offset:2px; }
 @media(max-width:420px) {
   .catan-hand-bar .catan-hand-feedback :is(.catan-hand-gain,.catan-hand-loss) { font-size:.625rem; }

@@ -17,6 +17,7 @@ import { resolve, sep } from "node:path";
 import { build } from "esbuild";
 import { chromium, expect } from "@playwright/test";
 import { fixture } from "./catan-layout-browser.mjs";
+import { openSettings, selectView } from "./catan-settings-helpers.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const output = resolve(root, ".wrangler/catan-refinement");
@@ -302,16 +303,18 @@ async function measureScene(browser, url, width, height, tier, theme) {
     await expect(page.locator(".catan-hex-border")).toHaveCount({ "3-4": 19, "5-6": 29, "7-8": 43 }[tier]);
     assert.equal(await page.locator(".catan-play").getAttribute("data-catan-theme"), theme === "winter" ? "winter" : null);
     result.beforeHeap = await heap();
-    await button.click();
+    await selectView(page, "battery");
     await expect(button).toHaveAttribute("data-catan-view", "battery");
     for (const mode of ["detailed", "simple"]) {
+      const settings = await openSettings(page);
       const start = performance.now();
-      await button.click();
+      await settings.locator(`[data-catan-view-option="${mode}"]`).click();
       await expect(button).toHaveAttribute("data-catan-view", mode);
       await expect(button).toHaveAttribute("aria-busy", "false", { timeout: 30000 });
       await expect(canvas).toBeVisible();
       await expect(page.locator(".catan-board")).toHaveAttribute("data-catan-3d", "true");
       const readyMs = performance.now() - start;
+      await settings.getByRole("button", { name: "Menü schließen", exact: true }).click();
       const buffer = await sceneBuffer(canvas);
       const maxPixels = mode === "detailed" ? 3400000 : 950000;
       // One pixel of rounding per axis is permitted at the dynamic resolution cap.
@@ -324,7 +327,7 @@ async function measureScene(browser, url, width, height, tier, theme) {
       }
       result.modes[mode] = { readyMs, buffer, samples, retainedHeap: await heap() };
     }
-    await button.click();
+    await selectView(page, "map");
     await expect(button).toHaveAttribute("data-catan-view", "map");
     await expect(canvas).toHaveCount(0);
     result.afterHeap = await heap();

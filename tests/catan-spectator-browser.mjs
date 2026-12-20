@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { chromium, expect, request } from "@playwright/test";
 import { legalSettlements } from "../lib/catan.ts";
+import { selectView } from "./catan-settings-helpers.mjs";
 
 const baseURL = process.argv[2] ?? "http://localhost:3000";
 const name = `Zuschauen ${randomUUID().slice(0, 8)}`;
@@ -81,7 +82,7 @@ try {
   await expect(view).toHaveAttribute("data-catan-view", "detailed");
   await expect(board).toHaveAttribute("data-catan-3d", "true", { timeout: 20000 });
   await expect(board.locator("[data-catan-build-target]")).toHaveCount(0);
-  await view.click();
+  await selectView(viewer, "simple");
   await expect(view).toHaveAttribute("data-catan-view", "simple");
   await expect(view).toHaveAttribute("aria-busy", "false", { timeout: 20000 });
 
@@ -89,11 +90,11 @@ try {
   await expect(view).toHaveAttribute("data-catan-view", "simple", { timeout: 15000 });
   await expect(board).toHaveAttribute("data-catan-3d", "true", { timeout: 20000 });
   await expect(settlement).toHaveCount(1);
-  await view.click();
+  await selectView(viewer, "map");
   await expect(view).toHaveAttribute("data-catan-view", "map");
   await expect(viewer.locator(".catan-board-viewport")).toHaveAttribute("data-renderer", "webgl");
   await expect(settlement).toHaveAttribute("data-catan-building-target", String(position));
-  await view.click();
+  await selectView(viewer, "battery");
   await expect(view).toHaveAttribute("data-catan-view", "battery");
   await viewer.getByRole("button", { name: "Übersicht öffnen", exact: true }).click();
   await expect(viewer.getByRole("heading", { name: "Spieler", exact: true })).toBeVisible();

@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { Anchor, LocateFixed } from "lucide-react";
+import { Anchor, LocateFixed, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PLAYER_COLORS, RESOURCE_INFO, type CatanAction, type CatanView, type Hex, type Resource } from "@/lib/catan";
 import { islandOverviewFit, islandProjection, type BoardCameraFrame } from "@/lib/catan-camera";
@@ -11,7 +11,7 @@ import { coastlinePath } from "@/lib/catan-coastline";
 import { BuildingPiece, CATAN_ROBBER_ARTWORK, CATAN_TERRAIN_ARTWORK, HarborIllustration, HarborSeaClip, Landscape, LandscapeDefinitions, ROAD_PAINTS, RobberPiece } from "./landscape";
 import { HARBOR_BOAT_CLEARANCE, harborLayouts } from "@/lib/catan-harbor";
 import { ResourceIcon } from "./resource-icon";
-import { IslandViewButton, type ViewControls } from "./island-view";
+import type { ViewControls } from "./island-view";
 import { useIslandScene } from "./use-island-scene";
 import { useIslandTime } from "./use-island-time";
 import { DEFAULT_CATAN_TIME_OF_DAY, type CatanTimeOfDay } from "@/lib/catan-time-of-day";
@@ -167,7 +167,7 @@ const HexNumber = memo(function HexNumber({ artId, hex, blocked = false, tilted 
 export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, onInspect, fullscreen = false, menuOpen = false, islandVisible = true, animationBaseline = 0, ambientEnabled: ambientChoice = true, waterEnabled: waterChoice = true, winterEnabled = false, timeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs, viewControls, seaTarget, controlsTarget, ambientPreviewKind, ambientPreviewAtmosphere = false }: {
   game: CatanView; mode: BoardMode; choices: number[]; selected: number | null;
   onSelect: (id: number) => void; disabled: boolean; onInspect?: (resource: Resource) => void; fullscreen?: boolean; menuOpen?: boolean; islandVisible?: boolean; animationBaseline?: number; ambientEnabled?: boolean; waterEnabled?: boolean; seaTarget?: HTMLElement | null; controlsTarget?: HTMLElement | null;
-  viewControls?: ViewControls; ambientPreviewKind?: AmbientKind; ambientPreviewAtmosphere?: boolean; winterEnabled?: boolean;
+  viewControls?: ViewControls & { settingsId: string; settingsOpen: boolean; openSettings: () => void }; ambientPreviewKind?: AmbientKind; ambientPreviewAtmosphere?: boolean; winterEnabled?: boolean;
   timeOfDay?: CatanTimeOfDay; serverOffsetMs?: number;
 }) {
   const artId = `catan-${useId().replace(/:/g, "")}`;
@@ -443,7 +443,12 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const seaSurface = <CatanSeaBackground width={seaViewport.width} height={seaViewport.height} size={Math.max(seaViewport.width, seaViewport.height)} x={0} y={0} active={islandVisible && seaViewport.measured} ambientEnabled={false} waterEnabled={false} />;
   // Only the controls move into the shared toolbar; the camera and map stay mounted.
   const controls = <div className="catan-board-controls">
-    {viewControls && <IslandViewButton controls={viewControls} loading={loading} />}
+    {viewControls && <Button type="button" variant="outline" size="icon" className="catan-settings-button"
+      data-catan-menu-trigger="einstellungen" data-catan-view={viewControls.view} aria-busy={loading}
+      aria-label="Einstellungen öffnen" title="Einstellungen" aria-haspopup="dialog"
+      aria-expanded={viewControls.settingsOpen} aria-controls={viewControls.settingsId} onClick={viewControls.openSettings}>
+      <Settings aria-hidden="true" />
+    </Button>}
     <Button type="button" variant="outline" size="icon" className="catan-map-overview" aria-label="Ganze Insel anzeigen und zentrieren" title="Ganze Insel zentrieren" onClick={() => { reset(); setInspect(null); }}><LocateFixed /></Button>
   </div>;
   return <section className="catan-board-panel" aria-label="Catan-Spielbrett">
@@ -559,7 +564,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         </g>
       </svg>
       </div></div>
-      {viewControls?.notice && <p className="catan-board-field-info" role="status">{viewControls.notice}</p>}
+      {viewControls?.notice && !viewControls.settingsOpen && <p className="catan-board-field-info" role="status">{viewControls.notice}</p>}
       {tilted && winterEnabled && <div className="catan-winter-snow" aria-hidden="true" />}
       {inspectedBuilding?.building && inspectedOwner && <p
         ref={infoRef}

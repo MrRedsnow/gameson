@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
+import { openSettings } from "./catan-settings-helpers.mjs";
 import { auditLayout, fixture } from "./catan-layout-browser.mjs";
 
 const baseURL = new URL(process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002");
@@ -128,7 +129,7 @@ try {
       const canvasBox = await page.locator(".catan-island-canvas").boundingBox();
       const prefix = `${width}x${height}-${expanded ? "expanded" : "normal"}`;
       await auditWorld(page); await capture(page, `${prefix}-insel`);
-      for (const id of ["karten","bauen","handel","uebersicht"]) {
+      for (const id of ["karten","bauen","handel","uebersicht","einstellungen"]) {
         await trigger(page,id).click(); await observe(page);
         await auditWorld(page,id); await assertPersistentWorld(page,camera,canvasBox); await capture(page,`${prefix}-${id}`);
         await panel(page,id).getByRole("button", {name:"Menü schließen",exact:true}).click(); await observe(page);
@@ -154,7 +155,7 @@ try {
   await rememberWorld(page);
   const camera = {viewBox:await page.locator(".catan-board").getAttribute("viewBox"),zoom:await page.locator(".catan-board").getAttribute("data-zoom")};
   const canvasBox = await page.locator(".catan-island-canvas").boundingBox();
-  for (const id of ["bauen","karten","handel","uebersicht"]) {
+  for (const id of ["bauen","karten","handel","uebersicht","einstellungen"]) {
     await trigger(page,id).click(); await observe(page); await assertPersistentWorld(page,camera,canvasBox);
     await panel(page,id).press("Escape"); await observe(page); await assertPersistentWorld(page,camera,canvasBox);
   }
@@ -249,17 +250,22 @@ try {
     await capture(page,`390x844-${scenario}`);
   }
 
-  await fixture(page,"history"); await trigger(page,"uebersicht").click(); const overview = panel(page,"uebersicht");
-  const ambient = overview.getByLabel("Lebendige Insel",{exact:true});
+  await fixture(page,"history");
+  const settings = await openSettings(page);
+  const ambient = settings.getByLabel("Lebendige Insel",{exact:true});
   await expect(ambient).toBeChecked();
   const ambientSequence = await page.locator(".catan-play").getAttribute("data-catan-sequence");
   await ambient.uncheck(); await expect(ambient).not.toBeChecked();
   await ambient.check(); await expect(ambient).toBeChecked();
   await expect(page.locator(".catan-play")).toHaveAttribute("data-catan-sequence",ambientSequence);
-  const ambientCard = overview.locator(".catan-ambient-preference").filter({ has: page.getByRole("checkbox",{name:"Lebendige Insel",exact:true}) });
+  const ambientCard = settings.locator(".catan-ambient-preference").filter({ has: page.getByRole("checkbox",{name:"Lebendige Insel",exact:true}) });
   await ambientCard.scrollIntoViewIfNeeded();
   assert.equal(await ambientCard.evaluate((element) => getComputedStyle(element).borderRadius),"16px","Ambient preference shares the inner glass card material");
-  await capture(page,"390x844-overview-ambient-preference");
+  await capture(page,"390x844-settings-ambient-preference");
+  await trigger(page,"uebersicht").click();
+  await expect(settings).toBeHidden();
+  const overview = panel(page,"uebersicht");
+  await expect(overview.locator("select, input[type=checkbox], [data-catan-view-option]")).toHaveCount(0);
   await overview.getByRole("button",{name:"Spielverlauf",exact:true}).click();
   assert.ok(await overview.locator(".catan-log-entry").count() >= 60, "History fixture retains every long log entry");
   assert.ok(await overview.locator(".catan-screen-body").evaluate((element) => element.scrollHeight > element.clientHeight), "Long histories have scrollable content");
@@ -272,7 +278,7 @@ try {
   for (const [width,height] of [[320,568],[390,844],[844,390],[1440,1000]]) for (const expanded of [false,true]) {
     await page.setViewportSize({width,height}); await fixture(page,"cards",true);
     if (expanded) await page.getByRole("button",{name:"Insel im Vollbild öffnen",exact:true}).click();
-    for (const id of ["karten","bauen","handel","uebersicht"]) {
+    for (const id of ["karten","bauen","handel","uebersicht","einstellungen"]) {
       await trigger(page,id).click(); await observe(page); await auditWorld(page,id);
       await capture(page,`${width}x${height}-${expanded ? "expanded" : "normal"}-${id}-text200`);
       const actions = panel(page,id).locator(".catan-screen-actions");

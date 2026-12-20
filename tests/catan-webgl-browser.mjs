@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { chromium, expect, webkit } from "@playwright/test";
 import { fixture } from "./catan-layout-browser.mjs";
+import { selectView } from "./catan-settings-helpers.mjs";
 
 const url = process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002";
 const engine = process.env.CATAN_QA_BROWSER ?? "chromium";
@@ -105,7 +106,7 @@ async function gestures(theme) {
   for (const mode of ["map", "battery"]) {
     if (mode === "battery") {
       await page.getByRole("button", { name: "Ganze Insel anzeigen und zentrieren" }).click();
-      await view(page).click();
+      await selectView(page, mode);
       assert.ok(await canvas(page).evaluate(node => node === window.surface));
       await page.waitForTimeout(300);
       const count = await page.evaluate(() => window.counts.drawArrays);
@@ -163,7 +164,7 @@ async function recovery(mode) {
   const page = await open();
   await fixture(page, "setup");
   await renderer(page, "webgl");
-  if (mode === "battery") await view(page).click();
+  if (mode === "battery") await selectView(page, mode);
   await page.getByRole("button", { name: "Insel im Vollbild öffnen" }).click();
   const viewport = page.locator(".catan-board-viewport");
   await viewport.focus();
@@ -239,7 +240,7 @@ async function failedRetry() {
   await page.getByRole("button", { name: "Menü schließen", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.retryCount)).toBe(1);
   await canvas(page).dispatchEvent("webglcontextrestored");
-  await view(page).click();
+  await selectView(page, "battery");
   await page.waitForTimeout(500);
   await renderer(page, "svg");
   assert.equal(await page.evaluate(() => window.retryCount), 1, "Failed restoration must not poll or retry");

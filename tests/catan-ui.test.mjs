@@ -44,7 +44,18 @@ test("a small lobby offers eight optional colors and displays every member's cur
 test("New games request detailed 3D for online players, local players and spectators", () => {
   const game = createCatanGame(seats, 10, sequence([0]));
   for (const [viewer, local] of [["a", false], ["b", false], ["a", true], [null, false]]) {
-    assert.match(ui(game, viewer, { local }), /data-catan-view="detailed"/);
+    const html = ui(game, viewer, { local });
+    const gear = labelledButton(html, "Einstellungen öffnen");
+    const settings = menu(html, "einstellungen");
+    assert.match(gear, /lucide-settings/);
+    assert.equal(attribute(gear, "data-catan-view"), "detailed");
+    assert.equal(attribute(gear, "aria-controls"), attribute(settings, "id"));
+    assert.equal(attribute(gear, "aria-expanded"), "false");
+    assert.equal(attribute(gear, "aria-haspopup"), "dialog");
+    assert.match(settings, /<h2>Einstellungen<\/h2>/);
+    assert.match(settings, /data-catan-view-option="detailed" aria-pressed="true"/);
+    assert.match(settings, /Kartendesign[\s\S]*Tageszeit in 3D/);
+    assert.doesNotMatch(menu(html, "uebersicht"), /Anzeigemodus|Einstellungen|Kartendesign|Tageszeit in 3D|Bewegtes Wasser/);
   }
 });
 
@@ -155,7 +166,7 @@ test("zeigt fünf angeheftete Menübereiche mit sprechenden Gruppen", () => {
   const game = acceptedCatanGame(seats, 12, sequence([0]));
   const html = ui(game, game.players[0].id);
   assert.match(html, /<nav[^>]*class="catan-nav"[^>]*aria-label="Spielmenü"/);
-  const triggers = (html.match(/<button\b[^>]*>/g) ?? []).filter((tag) => attribute(tag, "data-catan-menu-trigger"));
+  const triggers = (html.slice(html.indexOf('<nav class="catan-nav"')).match(/<button\b[^>]*>/g) ?? []).filter((tag) => attribute(tag, "data-catan-menu-trigger"));
   assert.equal(triggers.length, 5);
   for (const trigger of triggers) assert.match(attribute(trigger, "class"), /\bcatan-nav-tab\b/);
   assert.deepEqual(triggers.map((tag) => attribute(tag, "data-catan-menu-trigger")), CATAN_TABS.map((tab) => tab.id));
@@ -506,7 +517,7 @@ test("normale Pflichtmenüs überlagern dieselbe aktive Insel und behalten eine 
     const island = (html.match(/<div\b[^>]*>/g) ?? []).find((tag) => attribute(tag, "class") === "catan-tab-panel catan-tab-insel");
     assert.equal(attribute(island, "data-state"), "active");
     const panels = (html.match(/<div\b[^>]*>/g) ?? []).filter((tag) => attribute(tag, "data-catan-menu-panel"));
-    assert.equal(panels.length, 4);
+    assert.equal(panels.length, 5);
     assert.deepEqual(panels.filter((tag) => attribute(tag, "data-state") === "active").map((tag) => attribute(tag, "data-catan-menu-panel")), [state.activeMenu]);
     const trigger = (html.match(/<button\b[^>]*>/g) ?? []).find((tag) => attribute(tag, "data-catan-menu-trigger") === state.activeMenu);
     const panel = panels.find((tag) => attribute(tag, "data-catan-menu-panel") === state.activeMenu);

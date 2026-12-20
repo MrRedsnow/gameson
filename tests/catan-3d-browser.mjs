@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 import { fixture } from "./catan-layout-browser.mjs";
+import { openSettings, selectView, settingsPanel } from "./catan-settings-helpers.mjs";
 
 const baseURL = process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002";
 const output = new URL("../.wrangler/catan-3d/", import.meta.url).pathname;
@@ -30,16 +31,28 @@ async function ready(page, mode) {
   }
 }
 
-async function start(page, count = 2) {
+async function start(page, mode = "detailed") {
   await ready(page,"map");
-  for (let i=0;i<count;i++) await button(page).click();
-  await ready(page,count === 2 ? "detailed" : "simple");
+  await selectView(page, mode);
+  await ready(page, mode);
+}
+
+async function selectWithKeyboard(page, mode, key) {
+  const panel = settingsPanel(page);
+  await button(page).press(key);
+  await expect(panel).toBeFocused();
+  const option = panel.locator(`[data-catan-view-option="${mode}"]`);
+  await option.press(key);
+  await expect(option).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(button(page)).toBeFocused();
 }
 
 async function newGameInSimpleView(page, scenario) {
   await fixture(page,scenario);
   await expect(button(page)).toHaveAttribute("data-catan-view","detailed");
-  await button(page).click();
+  await selectView(page, "simple");
   await ready(page,"simple");
 }
 
@@ -61,7 +74,7 @@ async function play(width,height,tier,theme) {
   const {width: diameter} = await page.locator(".catan-token-size circle").first().boundingBox();
   assert.ok(diameter >= 14, "The smallest overview tokens must remain readable.");
   await shot(page,theme+"-"+count);
-  // Zoom and pan over the projected map, then cycle without losing the camera.
+  // Zoom and pan over the projected map, then switch views without losing the camera.
   const box = await board(page).boundingBox();
   const x = box.x+box.width*.5, y = box.y+box.height*.52;
   await page.mouse.move(x,y);
@@ -73,7 +86,7 @@ async function play(width,height,tier,theme) {
   await expect(page.locator(".catan-board-viewport")).toHaveAttribute("data-interacting","false");
   await shot(page,theme+"-"+count+"-near");
   const frame = await board(page).getAttribute("viewBox");
-  await button(page).press("Space");
+  await selectWithKeyboard(page, "simple", "Space");
   await ready(page,"simple");
   await expect(board(page)).toHaveAttribute("viewBox",frame);
   await shot(page,theme+"-"+count+"-simple");
@@ -83,7 +96,7 @@ async function play(width,height,tier,theme) {
     await page.locator(".catan-fullscreen-toggle").click();
     await expect(board(page)).toHaveAttribute("viewBox",frame);
   }
-  await button(page).press("Enter");
+  await selectWithKeyboard(page, "map", "Enter");
   await ready(page,"map");
   await expect(page.locator("[data-catan-ground]")).not.toHaveAttribute("transform",/.+/);
   await expect(board(page)).toHaveAttribute("viewBox",frame);
@@ -94,24 +107,29 @@ async function play(width,height,tier,theme) {
   await page.locator(".qa-controls summary").click();
   await page.getByLabel("Kartendesign der Lobby").selectOption(other);
   await page.locator(".qa-controls summary").click();
-  // Cycling back to 2D before the load starts must skip the new season's textures.
+  // Switching back to 2D before the load starts must skip the new season's textures.
   await ready(page,"map");
-  await button(page).evaluate(async node => {
-    for (let i=0;i<4;i++) { node.click(); await Promise.resolve(); }
+  const settings = await openSettings(page);
+  await settings.evaluate(async panel => {
+    for (const mode of ["battery", "detailed", "simple", "map"]) {
+      panel.querySelector(`[data-catan-view-option="${mode}"]`).click();
+      await Promise.resolve();
+    }
   });
+  await settings.getByRole("button", { name: "Menü schließen", exact: true }).click();
   await ready(page,"map");
   await page.waitForTimeout(300);
   assert.ok(grounds.every(path => path.includes("/"+theme+"-")));
   await start(page);
   await shot(page,other+"-"+count);
-  await button(page).click();
+  await selectView(page, "simple");
   await ready(page,"simple");
   await shot(page,other+"-"+count+"-simple");
   assert.deepEqual(await page.locator(".catan-harbor").evaluateAll(nodes => nodes.map(n=>n.getAttribute("data-catan-harbor"))),harbors);
-  await button(page).click();
+  await selectView(page, "map");
   await ready(page,"map");
   if (tier === "3-4") {
-    await start(page,3);
+    await start(page, "simple");
     await page.locator('[data-catan-menu-trigger="bauen"]').click();
     const menu = page.locator('[data-catan-menu-panel="bauen"]');
     await menu.locator(".catan-build-choice").filter({has:page.locator("strong",{hasText:/^Stadt$/})}).click();
@@ -144,7 +162,7 @@ async function play(width,height,tier,theme) {
   assert.ok(point);
   await page.touchscreen.tap(point.x,point.y);
   await expect(targets.nth(point.index)).toHaveAttribute("aria-pressed","true");
-  await button(page).click();
+  await selectView(page, "map");
   await ready(page,"map");
   await expect(targets.nth(point.index)).toHaveAttribute("aria-pressed","true");
   await start(page);
@@ -177,10 +195,12 @@ async function fallback() {
   await page.goto(baseURL);
   await expect(page.getByText(/Dieses Gerät unterstützt 3D nicht/)).toBeVisible();
   await ready(page,"map");
-  await button(page).click();
+  const settings = await openSettings(page);
+  await expect(settings.locator("[data-catan-view-option]")).toHaveCount(2);
+  await selectView(page, "battery");
   await ready(page,"battery");
-  await expect(button(page)).toHaveAccessibleName(/Wechseln zu Lebendige Insel in 2D/);
-  await button(page).click();
+  await expect(button(page)).toHaveAccessibleName("Einstellungen öffnen");
+  await selectView(page, "map");
   await ready(page,"map");
   await expect(page.getByText(/Dieses Gerät unterstützt 3D nicht/)).toHaveCount(0);
   await page.close();
@@ -194,7 +214,7 @@ async function fallback() {
   await start(retry);
   await canvas(retry).evaluate(c=>c.getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
   await ready(retry,"map");
-  await start(retry,3);
+  await start(retry, "simple");
   await retry.close();
 }
 try {

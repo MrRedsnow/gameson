@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { build } from "esbuild";
 import { chooseDemoAction } from "./catan-demo-policy.mjs";
 import { observeDemoAudio, waitForDemoAudio } from "./catan-demo-audio.mjs";
+import { selectView } from "../catan-settings-helpers.mjs";
 
 const bundled = await build({ stdin: { contents: 'export * from "./lib/catan"; export { CATAN_SOUND_FILES } from "./lib/catan-sounds"; export { catanSoundEvents } from "./lib/catan-sound-events";', resolveDir: new URL("../../", import.meta.url).pathname }, bundle: true, write: false, platform: "node", format: "esm" });
 const rules = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`);
@@ -277,7 +278,7 @@ test("sichtbare Catan-Partie mit echter Zufallskarte und hörbaren Sounds", asyn
       for (const [i, seat] of seats.entries()) {
         const view = seat.page.locator("[data-catan-view]");
         await expect(view).toHaveAttribute("data-catan-view", "detailed");
-        for (let n = 0; n < [2, 1, 0][i]; n++) await view.click();
+        if (views[i] !== "detailed") await selectView(seat.page, views[i]);
         await expect(view).toHaveAttribute("data-catan-view", views[i]);
         await expect(view).toHaveAttribute("aria-busy", "false");
       }

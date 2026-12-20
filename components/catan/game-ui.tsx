@@ -17,6 +17,7 @@ import { CatanEventNotice } from "./event-notice";
 import { CheatNotice } from "./cheat-notice";
 import { CatanScoreboard, CatanStatusPlayerStats } from "./scoreboard";
 import { CardsPanel } from "./cards-panel";
+import { SettingsPanel } from "./settings-panel";
 import { OverviewPanel, type OverviewPage } from "./overview-panel";
 import { ResourceAmounts, Screen, type Send } from "./play-primitives";
 import { MapVoteActions } from "./map-vote";
@@ -192,7 +193,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   if (buildChoice && chosenBuild === null) setBuildChoice(null);
   const navigation = resolveNavigation(game, choice);
   if (navigation !== choice) setChoice(navigation);
-  const tab = navigation.tab === "cheat" ? "insel" : navigation.tab;
+  const tab = navigation.tab === "cheat" || navigation.tab === "einstellungen" ? "insel" : navigation.tab;
   const collapseMenu = useCallback(() => setChoice((current) => ({ ...current, tab: "insel" })), []);
   const fullscreen = useIslandFullscreen(collapseMenu);
   const { expanded } = fullscreen;
@@ -220,7 +221,8 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     fullscreenToggleRef.current?.focus({ preventScroll: true });
   }, [expanded]);
   const panelProps = (id: FullscreenMenu) => {
-    const { label, fullLabel } = id === "cheat" ? { label: "Mogeln" } : CATAN_TABS.find((item) => item.id === id)!;
+    const { label, fullLabel } = id === "cheat" ? { label: "Mogeln" }
+      : id === "einstellungen" ? { label: "Einstellungen" } : CATAN_TABS.find((item) => item.id === id)!;
     return {
       "data-state": activeMenu === id ? "active" : "inactive",
       "data-catan-menu-panel": id,
@@ -416,7 +418,10 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     <div data-state="active" className="catan-tab-panel catan-tab-insel">
       <section className="catan-screen catan-island-screen" inert={activeMenu !== null}>
         <div className="catan-island-canvas">
-          <CatanBoard key={game.mapVote?.id ?? "accepted"} game={game} mode={mode} choices={choices} selected={selected} onSelect={selectPlace} disabled={busy} onInspect={sounds.preview} menuOpen={activeMenu !== null} islandVisible animationBaseline={animationBaseline} ambientEnabled={ambient.enabled} waterEnabled={water.enabled} winterEnabled={winterEnabled} timeOfDay={timeOfDay.override ?? defaultTimeOfDay} serverOffsetMs={serverOffsetMs} viewControls={viewControls} seaTarget={seaTarget} controlsTarget={controlsTarget} fullscreen={expanded} />
+          <CatanBoard key={game.mapVote?.id ?? "accepted"} game={game} mode={mode} choices={choices} selected={selected} onSelect={selectPlace} disabled={busy} onInspect={sounds.preview} menuOpen={activeMenu !== null} islandVisible animationBaseline={animationBaseline} ambientEnabled={ambient.enabled} waterEnabled={water.enabled} winterEnabled={winterEnabled} timeOfDay={timeOfDay.override ?? defaultTimeOfDay} serverOffsetMs={serverOffsetMs} seaTarget={seaTarget} controlsTarget={controlsTarget} fullscreen={expanded}
+            viewControls={{ ...viewControls, settingsId: `${menuId}-einstellungen`, settingsOpen: activeMenu === "einstellungen",
+              openSettings: () => { viewControls.checkSupport(); selectTab("einstellungen"); } }}
+          />
         </div>
         <section className={`catan-island-dock${own && game.phase === "steal" ? " is-steal" : ""}`} aria-label={islandTitle} data-menu-hidden={activeMenu ? "true" : undefined} aria-hidden={activeMenu ? true : undefined} inert={activeMenu !== null}>
           {!voting && <div className="catan-island-context">
@@ -459,7 +464,11 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     {activeMenu === "cheat" && <div className="catan-tab-panel is-game-menu" {...panelProps("cheat")}>
       <CheatPanel game={game} send={send} busy={busy || offline} onClose={() => closeMenu(true)} />
     </div>}</>}
-    <div className="catan-tab-panel is-game-menu" {...panelProps("uebersicht")}><OverviewPanel onClose={() => closeMenu(true)} game={game} page={overviewPage} setPage={setOverviewPage} activity={activity.all} unreadActivity={activity.unread} unread={activity.unread.length} onRead={activity.read} local={local} onHide={onHide ? hideHand : undefined} onRematch={onRematch} lobbyHref={lobbyHref} busy={busy} ambientEnabled={ambient.enabled} onAmbientChange={ambient.setEnabled} waterEnabled={water.enabled} onWaterChange={water.setEnabled} mapThemeOverride={mapTheme.override} defaultMapTheme={defaultMapTheme} onMapThemeChange={mapTheme.setOverride} timeOfDayOverride={timeOfDay.override} defaultTimeOfDay={defaultTimeOfDay} onTimeOfDayChange={viewControls.no3d ? undefined : timeOfDay.setOverride} /></div>
+    <div className="catan-tab-panel is-game-menu" {...panelProps("uebersicht")}><OverviewPanel onClose={() => closeMenu(true)} game={game} page={overviewPage} setPage={setOverviewPage} activity={activity.all} unreadActivity={activity.unread} unread={activity.unread.length} onRead={activity.read} local={local} onHide={onHide ? hideHand : undefined} onRematch={onRematch} lobbyHref={lobbyHref} busy={busy} /></div>
+    <div className="catan-tab-panel is-game-menu" {...panelProps("einstellungen")}>
+      <SettingsPanel open={activeMenu === "einstellungen"} onClose={() => closeMenu(true)} controls={viewControls} ambient={ambient} water={water}
+        mapTheme={mapTheme} defaultMapTheme={defaultMapTheme} timeOfDay={timeOfDay} defaultTimeOfDay={defaultTimeOfDay} />
+    </div>
     </div>
     </div>
     <nav ref={menuNavRef} className="catan-nav" aria-label={expanded ? "Vollbild-Spielmenü" : "Spielmenü"}><div className="catan-nav-list">

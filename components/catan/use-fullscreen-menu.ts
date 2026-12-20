@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
-export type FullscreenMenu = "karten" | "bauen" | "handel" | "uebersicht" | "cheat";
+export type FullscreenMenu = "karten" | "bauen" | "handel" | "uebersicht" | "einstellungen" | "cheat";
 
 /** Click-only menus keep their contents mounted while the island is explored. */
 export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: FullscreenMenu | null) => void, expanded: boolean, task: string | null) {
@@ -12,9 +12,9 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
   const bindNav = useCallback((element: HTMLElement | null) => { nav.current = element; }, []);
   const bindBoard = useCallback((element: HTMLDivElement | null) => { board.current = element; }, []);
   const panel = useCallback((menu: FullscreenMenu) => nav.current?.closest(".catan-play")?.querySelector<HTMLElement>(`[data-catan-fullscreen-panel="${menu}"]`), []);
-  const trigger = useCallback((menu: string) => menu === "cheat"
-    ? nav.current?.closest(".catan-play")?.querySelector<HTMLButtonElement>('.catan-hand-resource[data-catan-resource="cards"]')
-    : nav.current?.querySelector<HTMLButtonElement>(`[data-catan-menu-trigger="${menu}"]`), []);
+  const trigger = useCallback((menu: string) => nav.current?.closest(".catan-play")?.querySelector<HTMLButtonElement>(
+    menu === "cheat" ? '.catan-hand-resource[data-catan-resource="cards"]' : `[data-catan-menu-trigger="${menu}"]`,
+  ), []);
   const close = useCallback((restoreFocus = true) => {
     select(null);
     if (restoreFocus && active) trigger(active)?.focus();

@@ -1,14 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BatteryCharging, Box, Map as MapIcon, Pyramid, Sparkles } from "lucide-react";
-import { Button } from "@/components/ui/button";
 
 const views = ["map", "battery", "detailed", "simple"] as const;
 export type IslandView = typeof views[number];
 const DEFAULT_VIEW: IslandView = "detailed";
-const labels = { map: "Lebendige Insel in 2D", battery: "Batteriesparen in 2D", detailed: "Detailreiches 3D", simple: "Vereinfachtes 3D" };
-const icons = { map: MapIcon, battery: BatteryCharging, detailed: Box, simple: Pyramid };
 const SESSION_KEY = "catan-island-view";
 let lastView: { game: string; view: IslandView } | undefined;
 let unavailable = false;
@@ -47,8 +43,8 @@ export function useIslandView(game: string) {
   const [no3d, setNo3d] = useState(unavailable);
   const requested = selection.game === game ? selection.view : readView(game);
   const view = no3d && (requested === "detailed" || requested === "simple") ? "map" : requested;
-  const next = views[(views.indexOf(view) + 1) % (no3d ? 2 : 4)];
   const choose = useCallback((view: IslandView) => {
+    setNotice("");
     lastView = { game, view };
     try { window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(lastView)); } catch { /* private storage */ }
     setSelection(lastView);
@@ -74,23 +70,9 @@ export function useIslandView(game: string) {
     const timeout = setTimeout(() => setNotice(""), 5200);
     return () => clearTimeout(timeout);
   }, [notice]);
-  const cycle = () => {
-    setNotice("");
-    if (next === "battery" && !supports3D()) {
-      choose(next);
-      disable3D();
-    } else if (next === "detailed" && !supports3D()) fallback(true);
-    else choose(next);
+  const checkSupport = () => {
+    if (!supports3D()) disable3D();
   };
-  return { view, next, cycle, fallback, notice, no3d };
+  return { view, choose, checkSupport, fallback, notice, no3d };
 }
 export type ViewControls = ReturnType<typeof useIslandView>;
-
-export function IslandViewButton({ controls: { view, next, cycle }, loading }: { controls: ViewControls; loading: boolean }) {
-  const Icon = icons[view];
-  const label = `Ansicht: ${labels[view]}${loading ? " wird geladen" : ""}. Wechseln zu ${labels[next]}`;
-  return <Button type="button" variant="outline" size="icon" className="catan-view-switch"
-    data-catan-view={view} aria-label={label} title={label} aria-busy={loading} onClick={cycle}>
-    <span key={view} aria-hidden="true"><Icon />{view === "detailed" && <Sparkles />}</span>
-  </Button>;
-}

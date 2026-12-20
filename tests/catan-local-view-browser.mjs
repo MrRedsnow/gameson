@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { legalSettlements, resourceCount } from "../lib/catan.ts";
+import { selectView } from "./catan-settings-helpers.mjs";
 
 const baseURL = process.argv[2] ?? "http://127.0.0.1:3000";
 const names = ["Mara", "Noah", "Ines"];
@@ -87,7 +88,7 @@ try {
   assert.deepEqual(await saved(), initial, "Loading 3D must not write to the saved game.");
   await button(page, "Akzeptieren").click();
   await unlock(page, names[1], "detailed");
-  await view(page).click();
+  await selectView(page, "simple");
   await ready(page, "simple");
   await button(page, "Akzeptieren").click();
   await unlock(page, names[2], "simple");
@@ -163,9 +164,7 @@ try {
   await missing.close();
 
   // An explicit 2D choice survives the split vote, handoff and reload.
-  await view(page).click();
-  await expect(view(page)).toHaveAttribute("data-catan-view", "simple");
-  await view(page).click();
+  await selectView(page, "map");
   await ready(page, "map");
   assert.deepEqual(await saved(), data, "Changing the view must not write to the saved game.");
   await button(page, "Akzeptieren").click();
