@@ -968,9 +968,48 @@ test("gegnerische Siegpunktkarten bleiben bis zum Spielende verdeckt, Endpunkte 
   assert.equal(finished.phase, "finished");
   const after = overview(finished, viewer.id, { onRematch() {} });
   assert.match(after, new RegExp(`<h2>${active.name} gewinnt!<\\/h2>`));
-  assert.match(after, new RegExp(`<strong>${active.name}[\\s\\S]*?<b\\b[^>]*>10 / 10<\\/b>`));
-  assert.equal((after.match(/class="catan-player-card"/g) ?? []).length, game.players.length);
+  assert.match(after, /10 Siegpunkte/);
+  assert.match(after, /Punktestand &amp; Spielverlauf/);
   assert.match(after, /Neue Partie vorbereiten/);
+  const scores = overview(finished, viewer.id, { page: "scores" });
+  assert.match(scores, new RegExp(`<strong>${active.name}[\\s\\S]*?<b\\b[^>]*>10 / 10<\\/b>`));
+  assert.equal((scores.match(/class="catan-player-card"/g) ?? []).length, game.players.length);
+  assert.match(scores, /Einen Schritt zurück/);
+});
+
+test("Spielende zeigt den tatsächlichen Siegpunktestand und alle gleichauf liegenden Räuber für jede Perspektive", () => {
+  const game = foundedGame();
+  const [robin, mara, lea] = game.players;
+  game.phase = "finished"; game.winner = mara.id; game.turn = 43;
+  mara.development = Array.from({ length: 9 }, (_, i) => ({ id: `vp-${i}`, type: "victory", boughtOnTurn: 1 }));
+  robin.robberMoves = lea.robberMoves = 5;
+  mara.robberMoves = 2;
+  mara.timesRobbed = 4;
+  lea.timesRobbed = 1;
+  for (const [viewer, local] of [[robin.id, false], [mara.id, true], [null, false]]) {
+    const html = menu(ui(game, viewer, { local, lobbyHref: viewer ? undefined : "/catan?join=1" }), "uebersicht");
+    assert.match(html, /<h2>Mara gewinnt!<\/h2>/);
+    assert.match(html, /11 Siegpunkte · 43 Züge/);
+    const text = html.split('class="catan-victory-stats"')[1].split("</dl>")[0].replace(/<[^>]+>/g, "");
+    assert.match(text, /Räuber am häufigsten versetzt\s*Robin\s*Lea\s*je 5×/);
+    assert.match(text, /Am häufigsten bestohlen\s*Mara\s*4×/);
+    assert.match(text, /Längste Straße/);
+    assert.doesNotMatch(html, /Neue Partie vorbereiten/);
+    assert.match(html, viewer ? /Zur Spielauswahl/ : /Zur Lobbyübersicht/);
+  }
+  assert.match(overview(game, robin.id, { page: "scores" }), /Räuber versetzt: 2× · Bestohlen: 4×/);
+});
+
+test("kein Räubereinsatz ergibt keinen Spitzenreiter und alte Partien zeigen nur vollständige Statistiken", () => {
+  const game = foundedGame();
+  game.phase = "finished"; game.winner = game.players[0].id;
+  const html = overview(game, null);
+  assert.equal((html.match(/Niemand/g) ?? []).length, 2);
+  delete game.players[0].timesRobbed;
+  const legacy = overview(game, null);
+  assert.doesNotMatch(legacy, /Räuber am häufigsten|Am häufigsten bestohlen/);
+  assert.match(legacy, /Meiste Ritter ausgespielt/);
+  assert.match(legacy, /Längste Straße/);
 });
 
 test("Regeln öffnen alle Themen als Akkordeon mit aktuellen Baukosten am Anfang", () => {

@@ -258,11 +258,68 @@ test("7: alle werfen korrekt ab, danach muss der Räuber ziehen und eine zufäll
   g = applyCatanAction(g, b.id, { type: "discard", resources: { brick: 4 } }); assert.equal(g.phase, "discard");
   g = applyCatanAction(g, a.id, { type: "discard", resources: { wood: 4 } }); assert.equal(g.phase, "robber");
   assert.throws(() => act(g, { type: "move_robber", hex: g.robberHex }), /anderes/);
+  assert.ok(g.players.every((player) => player.robberMoves === 0 && player.timesRobbed === 0));
   const hex = g.board.hexes.find((h) => h.id !== g.robberHex && h.vertices.some((id) => g.board.vertices[id].owner === b.id));
   g = act(g, { type: "move_robber", hex: hex.id }); assert.ok(g.victims.includes(b.id));
   assert.throws(() => act(g, { type: "steal", victimId: a.id }), /Person/);
+  assert.equal(active(g).robberMoves, 1);
+  assert.ok(g.players.every((player) => player.timesRobbed === 0));
   g = act(g, { type: "steal", victimId: b.id }, () => 0);
+  assert.deepEqual(g.players.map((player) => player.timesRobbed), [0, 1, 0, 0]);
   assert.equal(g.phase, "main"); assert.equal(g.players.find((p) => p.id === a.id).resources.brick, 1); assert.equal(g.players.find((p) => p.id === b.id).resources.brick, 3); invariant(g);
+});
+
+test("Die Räuberstatistik bleibt nach dem Speichern erhalten und wird erst am Ende sichtbar", () => {
+  let g = fresh(3); g.phase = "roll"; g.turn = 1;
+  const [actor, first, second] = g.players;
+  const target = g.board.hexes.find((hex) => hex.id !== g.robberHex);
+  for (const [index, player] of [first, second].entries()) {
+    Object.assign(g.board.vertices[target.vertices[index * 2]], { owner: player.id, building: "settlement" });
+    fund(g, player.id, { ore: 2 });
+  }
+  card(g, "knight");
+  g = act(g, { type: "play_development", cardId: "knight" });
+  assert.equal(active(g).robberMoves, 0);
+  const empty = g.board.hexes.find((h) => h.id !== g.robberHex && h.vertices.every((id) => !g.board.vertices[id].owner));
+  g = act(g, { type: "move_robber", hex: empty.id });
+  assert.equal(active(g).robberMoves, 1);
+  assert.equal(g.phase, "roll");
+  let die = 0;
+  g = act(JSON.parse(JSON.stringify(g)), { type: "roll" }, () => die++ ? 3 : 2);
+  g = act(g, { type: "move_robber", hex: target.id });
+  assert.deepEqual(g.victims, [first.id, second.id]);
+  g = act(g, { type: "steal", victimId: second.id });
+  assert.throws(() => act(g, { type: "steal", victimId: second.id }), /Person/);
+  const stats = (game) => game.players.map((player) => [player.robberMoves, player.timesRobbed]);
+  const expected = [[2, 0], [0, 0], [0, 1]];
+  assert.deepEqual(stats(g), expected);
+  for (const viewer of [actor.id, second.id, null]) {
+    assert.doesNotMatch(JSON.stringify(catanView(g, viewer)), /robberMoves|timesRobbed/);
+  }
+  const finished = JSON.parse(JSON.stringify({ ...g, phase: "finished", winner: actor.id, log: [], notifications: [] }));
+  for (const viewer of [actor.id, second.id, null]) {
+    const view = catanView(finished, viewer);
+    assert.deepEqual(stats(view), expected);
+    assert.ok(view.players.every((player) => !("resources" in player) && !("development" in player)));
+    assert.equal(view.me?.id ?? null, viewer);
+  }
+  delete finished.players[1].timesRobbed;
+  assert.doesNotMatch(JSON.stringify(catanView(finished, actor.id)), /robberMoves|timesRobbed/);
+});
+
+test("Alte Spielstände beginnen keine lückenhafte Räuberstatistik mitten in der Partie", () => {
+  let g = started(2);
+  for (const player of g.players) { delete player.robberMoves; delete player.timesRobbed; }
+  const victim = g.players[1];
+  fund(g, victim.id, { wood: 1 });
+  const target = g.board.hexes.find((h) => h.id !== g.robberHex && h.vertices.some((id) => g.board.vertices[id].owner === victim.id));
+  let die = 0;
+  g = act(g, { type: "roll" }, () => die++ ? 3 : 2);
+  g = act(g, { type: "move_robber", hex: target.id });
+  g = act(g, { type: "steal", victimId: victim.id });
+  assert.equal(resourceCount(g.players[1].resources), 0);
+  assert.ok(g.players.every((player) => player.robberMoves === undefined && player.timesRobbed === undefined));
+  assert.doesNotMatch(JSON.stringify(catanView({ ...g, phase: "finished", winner: active(g).id }, victim.id)), /robberMoves|timesRobbed/);
 });
 
 test("Bank und Häfen erlauben 4:1, 3:1 und passende 2:1-Tausche", () => {

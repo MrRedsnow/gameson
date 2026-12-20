@@ -188,7 +188,7 @@ test("ein eingehendes Angebot öffnet Handel mit Antwortaktionen und eigenem Hin
   assert.match(trigger, /catan-nav-badge is-alert[^>]*>1<\/span>/);
 });
 
-test("das Spielende öffnet die Übersicht mit Gewinner und erreichbarer Folgeaktion über derselben Insel", () => {
+test("das Spielende öffnet den Siegesscreen mit Gewinner und erreichbarer Folgeaktion über derselben Insel", () => {
   let game = foundedGame(); const actor = game.players[game.currentPlayer];
   actor.development = Array.from({ length: 8 }, (_, index) => ({ id: `point-${index}`, type: "victory", boughtOnTurn: 0 }));
   game = applyCatanAction(game, actor.id, { type: "roll" }, sequence([1, 3]));
@@ -197,7 +197,9 @@ test("das Spielende öffnet die Übersicht mit Gewinner und erreichbarer Folgeak
   assertMountedIsland(html, "uebersicht");
   const overview = panel(html, "uebersicht");
   assert.match(overview, /<h2>Robin gewinnt!<\/h2>/);
-  assert.equal((overview.match(/class="catan-player-card"/g) ?? []).length, 3);
+  assert.match(overview, /10 Siegpunkte · 1 Zug</);
+  assert.match(overview, /class="catan-victory-stats"/);
+  assert.match(overview, /Punktestand &amp; Spielverlauf/);
   assert.match(overview, /<footer class="catan-screen-actions">[\s\S]*>Neue Partie vorbereiten<\/button>/);
 });
 

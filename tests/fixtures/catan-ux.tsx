@@ -95,7 +95,14 @@ function fixture(name: string) {
     game.players[0].development.push({ id: "own-victory", type: "victory", boughtOnTurn: 1 });
     game.players[1].development.push({ id: "opponent-victory", type: "victory", boughtOnTurn: 1 });
   }
-  if (name === "finished") { game.phase = "finished"; game.winner = viewer; game.players[0].development.push(...Array.from({ length: 10 }, (_, i) => ({ id: `point-${i}`, type: "victory" as const, boughtOnTurn: 1 }))); }
+  if (name === "finished") {
+    game.phase = "finished"; game.winner = viewer; game.turn = 67;
+    game.players[0].development.push(...Array.from({ length: 10 }, (_, i) => ({ id: `point-${i}`, type: "victory" as const, boughtOnTurn: 1 })));
+    game.players.forEach((player, index) => {
+      player.robberMoves = [2, 5, 1, 3][index];
+      player.timesRobbed = [3, 0, 4, 1][index];
+    });
+  }
   if (name === "history") game.log.push(...Array.from({ length: 60 }, (_, i) => ({ id: ++game.sequence, text: `${i + 1}. Benjamin Alexander und Dominik Maximilian handeln miteinander. Anschließend wird eine neue Straße gebaut.` })));
   return { game, viewer };
 }

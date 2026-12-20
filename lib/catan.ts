@@ -47,7 +47,11 @@ export type Edge = { id: number; a: number; b: number; hexes: number[]; owner: s
 export type Harbor = { edge: number; resource: Resource | "any" };
 export type Board = { hexes: Hex[]; vertices: Vertex[]; edges: Edge[]; harbors: Harbor[] };
 export type DevCard = { id: string; type: Development; boughtOnTurn: number };
-export type CatanPlayer = { id: string; name: string; color: number; resources: Resources; development: DevCard[]; knights: number };
+export type CatanPlayer = {
+  id: string; name: string; color: number; resources: Resources; development: DevCard[]; knights: number;
+  // Older saves lack complete counts. Only new games start tracking from zero.
+  robberMoves?: number; timesRobbed?: number;
+};
 export type CatanPhase = "map_vote" | "setup_settlement" | "setup_road" | "roll" | "main" | "discard" | "robber" | "steal" | "free_roads" | "finished";
 export type CatanMapVote = { id: string; hostPlayerId: string; votes: Record<string, boolean> };
 // A null recipient offers the same trade to everyone; old direct offers stay valid.
@@ -312,6 +316,7 @@ export function createCatanGame(
   const developmentOrder = ["knight", "victory", "road_building", "plenty", "monopoly"] as const;
   const players = seats.map((p, index) => ({
     id: p.id, name: p.name.trim(), color: colors?.[index] ?? index, resources: emptyResources(), development: [], knights: 0,
+    robberMoves: 0, timesRobbed: 0,
   }));
   const game: CatanGame = {
     version: 1, id: crypto.randomUUID(), board, playerTier, islandTier, players: [...players.slice(start), ...players.slice(0, start)], targetPoints: validateTargetPoints(targetPoints),
@@ -775,6 +780,7 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
       assert(game.phase === "robber", "Der Räuber wird gerade nicht versetzt.");
       assert(Number.isInteger(action.hex) && game.board.hexes[action.hex] && action.hex !== game.robberHex, "Wähle ein anderes Landfeld für den Räuber.");
       game.robberHex = action.hex;
+      if (player.robberMoves !== undefined) player.robberMoves++;
       const owners = new Set(game.board.hexes[action.hex].vertices.map((id) => game.board.vertices[id].owner));
       game.victims = game.players.filter((p) => p.id !== actorId && owners.has(p.id) && resourceCount(p.resources) > 0).map((p) => p.id);
       game.phase = game.victims.length ? "steal" : game.returnPhase;
@@ -784,7 +790,14 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
       assert(game.phase === "steal" && game.victims.includes(action.victimId), "Wähle eine Person am Räuberfeld mit Rohstoffkarten.");
       const victim = game.players.find((p) => p.id === action.victimId)!;
       let index = random(resourceCount(victim.resources));
-      for (const r of RESOURCES) { if (index < victim.resources[r]) { transfer(victim.resources, player.resources, { [r]: 1 }); break; } index -= victim.resources[r]; }
+      for (const r of RESOURCES) {
+        if (index < victim.resources[r]) {
+          transfer(victim.resources, player.resources, { [r]: 1 });
+          if (victim.timesRobbed !== undefined) victim.timesRobbed++;
+          break;
+        }
+        index -= victim.resources[r];
+      }
       logAction(`${player.name} stiehlt ${victim.name} eine verdeckte Rohstoffkarte.`, `Hat ${victim.name} eine Rohstoffkarte gestohlen.`);
       game.victims = []; game.phase = game.returnPhase; break;
     }
@@ -885,7 +898,9 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
   checkWinner(game); recordNotifications(original, game, actorId, action); return game;
 }
 
-export type PublicCatanPlayer = { id: string; name: string; color: number; resourceCount: number; developmentCount: number; knights: number; points: number; roadLength: number; pieces: ReturnType<typeof pieceCounts> };
+export type PublicCatanPlayer = Pick<CatanPlayer, "id" | "name" | "color" | "knights" | "robberMoves" | "timesRobbed"> & {
+  resourceCount: number; developmentCount: number; points: number; roadLength: number; pieces: ReturnType<typeof pieceCounts>;
+};
 export type CatanView = Omit<CatanGame, "players" | "deck" | "pendingCheat"> & {
   players: PublicCatanPlayer[]; deckCount: number; me: CatanPlayer | null;
   pendingCheat?: Omit<NonNullable<CatanGame["pendingCheat"]>, "resources">;
@@ -893,13 +908,17 @@ export type CatanView = Omit<CatanGame, "players" | "deck" | "pendingCheat"> & {
 /** Explicit projection: opponents' hands, hidden VP and deck order never leave the server. */
 export function catanView(game: CatanGame, viewerId: string | null): CatanView {
   const { players, deck, notifications, pendingCheat, ...publicGame } = game;
+  const showRobberStats = game.phase === "finished" && players.every((p) => p.robberMoves !== undefined && p.timesRobbed !== undefined);
+  const me = viewerId === null ? null : structuredClone(players.find((p) => p.id === viewerId) ?? null);
+  if (me && !showRobberStats) { delete me.robberMoves; delete me.timesRobbed; }
   return {
     ...structuredClone(publicGame), deckCount: deck.length,
     ...(pendingCheat && { pendingCheat: { id: pendingCheat.id, playerId: pendingCheat.playerId, expiresAt: pendingCheat.expiresAt } }),
     notifications: structuredClone((notifications ?? []).filter((notice) => notice.playerId === null || notice.playerId === viewerId)),
     players: players.map((p) => ({ id: p.id, name: p.name, color: p.color, resourceCount: resourceCount(p.resources), developmentCount: p.development.length, knights: p.knights,
+      ...(showRobberStats && { robberMoves: p.robberMoves, timesRobbed: p.timesRobbed }),
       points: victoryPoints(game, p, game.phase === "finished"), roadLength: longestRoadLength(game.board, p.id), pieces: pieceCounts(game, p.id) })),
-    me: viewerId === null ? null : structuredClone(players.find((p) => p.id === viewerId) ?? null),
+    me,
   };
 }
 export function localActorId(game: Pick<CatanGame, "phase" | "players" | "discards" | "trade" | "currentPlayer" | "mapVote" | "cheatPenalty">): string {

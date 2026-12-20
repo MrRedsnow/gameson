@@ -211,7 +211,8 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const activeMenu = navigation.tab === "insel" ? null : navigation.tab;
   if (scoreboardOpen && (activeMenu || voting)) setScoreboardOpen(false);
   const selectMenu = useCallback((next: FullscreenMenu | null) => selectTab(next ?? "insel"), [selectTab]);
-  const { bindNav: menuNavRef, bindBoard: menuBoardRef, close: closeMenu, click: clickMenu } = useFullscreenMenu(activeMenu, selectMenu, expanded, navigation.task);
+  const menuTask = activeMenu === "uebersicht" && game.phase === "finished" ? `finished:${overviewPage}` : navigation.task;
+  const { bindNav: menuNavRef, bindBoard: menuBoardRef, close: closeMenu, click: clickMenu } = useFullscreenMenu(activeMenu, selectMenu, expanded, menuTask);
   const wasExpanded = useRef(expanded);
   useLayoutEffect(() => {
     if (wasExpanded.current === expanded) return;
@@ -408,7 +409,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     <div className="catan-world">
     <div ref={setSeaTarget} className="catan-world-sea" data-catan-frozen={winterEnabled || undefined} aria-hidden="true" />
     {me && (!voting || expanded) && <CatanResourceHand game={game} animationBaseline={animationBaseline} interactive={handInteractive} />}
-    {!voting && <CatanEventNotice game={game} animationBaseline={animationBaseline} />}
+    {!voting && !finished && <CatanEventNotice game={game} animationBaseline={animationBaseline} />}
     {!voting && !payingPenalty && <CheatNotice key={game.id} game={game} />}
 
     <div ref={menuBoardRef} className="catan-menu-stage">

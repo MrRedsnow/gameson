@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, Bell, BookOpen, CheckCheck, ChevronRight, LockKeyhole, Route, ScrollText, Shield, Trophy, Users, WalletCards } from "lucide-react";
+import { ArrowLeft, Bell, BookOpen, CheckCheck, ChevronRight, LockKeyhole, Route, ScrollText, Shield, Users, WalletCards } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GameBackLink } from "@/components/game-entry";
 import { CATAN_MAP_THEMES, CATAN_MAP_THEME_LABELS, DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "@/lib/catan-map-theme";
@@ -11,6 +11,7 @@ import { COSTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, res
 import { activitySummary, type CatanActivity } from "@/lib/catan-notifications";
 import { ResourceIcon } from "./board";
 import { BagText, Screen } from "./play-primitives";
+import { VictoryScreen } from "./victory-screen";
 
 const RULES = [
   { title: "Karte gemeinsam auswählen", text: "Landschaften, Zahlen und Hafenplätze werden passend zur Größenstufe frei zufällig verteilt. Auch größere Rohstoffgruppen und benachbarte 6 und 8 sind möglich. Vor jeder neuen Partie akzeptiert oder lehnt jede Person die Karte ab. Erst nach allen Stimmen gilt die Mehrheit. Bei Gleichstand entscheidet die Spielleitung. Bei Ablehnung wird eine neue Karte derselben Größe ausgelost. Lokal übernimmt die zuerst eingetragene Person die Spielleitung. Abgegebene Stimmen sind verbindlich." },
@@ -26,7 +27,7 @@ const RULES = [
 ];
 const BUILDING_NAMES: Record<keyof typeof COSTS, string> = { road: "Straße", settlement: "Siedlung", city: "Stadt", development: "Entwicklungskarte" };
 export type OverviewPage = "menu" | "scores" | "log" | "rules" | "activity";
-type OverviewDestination = Exclude<OverviewPage, "menu" | "scores">;
+type OverviewDestination = Exclude<OverviewPage, "menu">;
 
 const OVERVIEW_LINKS = [
   { id: "log", title: "Spielverlauf", description: "Neueste Aktionen zuerst", Icon: ScrollText },
@@ -72,13 +73,19 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
     nextFocus.current = "heading";
     setPage(destination);
   };
-  const destination = page === "menu" || page === "scores" ? null : page;
+  const finished = game.phase === "finished";
+  const winner = finished && game.players.find((player) => player.id === game.winner);
+  const destination = page === "menu" ? null : page;
   const back = () => {
     nextFocus.current = destination;
-    setPage("menu");
+    setPage(winner && page !== "scores" ? "scores" : "menu");
   };
   const screenProps = { className: "catan-overview-screen", onClose, headingRef: destination ? headingRef : undefined, bodyRef };
 
+  if (winner && page === "menu") return <VictoryScreen
+    game={game} winner={winner} busy={busy} onClose={onClose} onRematch={onRematch} lobbyHref={lobbyHref}
+    onScores={() => openPage("scores")} scoresRef={(button) => { linkRefs.current.scores = button; }}
+  />;
   if (page === "rules") return <Screen {...screenProps} title="Spielregeln & Baukosten" headingIcon={<BookOpen />} back={back} actions={turnActions}>
     <div className="catan-rule-list">
       <details className="catan-rule-section" open><summary>Baukosten</summary><div className="catan-rule-costs">{(Object.keys(COSTS) as (keyof typeof COSTS)[]).map((kind) => <div key={kind}><strong>{BUILDING_NAMES[kind]}</strong><span className="catan-cost">{RESOURCES.filter((resource) => COSTS[kind][resource]).map((resource) => <span key={resource} title={RESOURCE_INFO[resource].label}><ResourceIcon resource={resource} />{COSTS[kind][resource]}<span className="sr-only"> {RESOURCE_INFO[resource].label}</span></span>)}</span></div>)}</div></details>
@@ -103,12 +110,9 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
       </details>)}</div> : <p>Noch keine Meldungen.</p>}
     </Screen>;
   }
-  const finished = game.phase === "finished";
-  const winner = game.players.find((p) => p.id === game.winner);
   const turnPlayerId = !finished && game.phase !== "map_vote" ? game.players[game.currentPlayer]?.id : undefined;
   const hideLabel = game.phase === "map_vote" ? "Gerät weitergeben" : "Handkarten verdecken";
-  return <Screen {...screenProps} title={finished ? `${winner?.name} gewinnt!` : "Übersicht"} headingIcon={finished ? <Trophy /> : <Users />} actions={finished && onRematch ? <Button className="catan-primary" disabled={busy} onClick={onRematch}>Neue Partie vorbereiten</Button> : turnActions}>
-    {finished && <p className="catan-inline-hint"><Trophy /> {game.targetPoints} Punkte erreicht.</p>}
+  return <Screen {...screenProps} title={finished ? "Endstand" : "Übersicht"} headingIcon={<Users />} back={winner ? back : undefined} actions={turnActions}>
     <section className="catan-overview-section" aria-labelledby={playersId}>
     <div className="catan-overview-players-heading"><h3 id={playersId}>Spieler</h3><span>{game.targetPoints} Siegpunkte zum Sieg</span></div>
     <div className="catan-score-list">{game.players.map((p) => <details className="catan-player-card" key={p.id} data-current-turn={p.id === turnPlayerId ? "true" : undefined} style={{ "--player-color": PLAYER_COLORS[p.color] } as CSSProperties}>
@@ -120,6 +124,7 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
         </span>
       </summary>
       <div><p>{p.developmentCount} Entwicklungskarten</p>
+        {finished && p.robberMoves !== undefined && p.timesRobbed !== undefined && <p>Räuber versetzt: {p.robberMoves}× · Bestohlen: {p.timesRobbed}×</p>}
         {(game.longestRoad === p.id || game.largestArmy === p.id) && <p>{game.longestRoad === p.id ? "Längste Straße: +2 Punkte. " : ""}{game.largestArmy === p.id ? "Größte Rittermacht: +2 Punkte." : ""}</p>}
         <p>Vorrat: {15 - p.pieces.road} Straßen · {5 - p.pieces.settlement} Siedlungen · {4 - p.pieces.city} Städte</p></div>
     </details>)}</div>

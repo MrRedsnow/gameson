@@ -303,9 +303,6 @@
 .catan-dev-card strong { color:#efd395; }
 .catan-dev-card p { font-size:.875rem; color:#bacbd1; margin-top:6px; }
 .catan-tag { font-size:.8125rem; border:1px solid #ac9364; padding:4px 8px; border-radius:5px; color:#f3dba9; }
-.catan-victory { text-align:center; padding:28px 22px; }
-.catan-victory p { margin:12px 0 0; color:#c3ced0; }
-.catan-victory>svg { width:44px; height:44px; margin:0 auto 18px; color:#f2d388; }
 /* Shape and position come from the shared .game-dialog; the island only adds its own colours. */
 .catan-dialog { min-height:0; color:#f4f0e5; border-color:#54707c; background:#1b313e; }
 .catan-dialog [data-slot=dialog-description] { color:#bdcbd0; font-size:1rem; }
@@ -1354,6 +1351,82 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
 .catan-overview-screen .catan-overview-exit { padding-top:8px; }
 .catan-overview-screen :is(.catan-overview-link,summary):focus-visible { outline-offset:-3px; }
 .catan-overview-screen h2:focus-visible { outline:2px solid #efd18a; outline-offset:4px; }
+
+/* The final result shares the island menu's size limits and close controls. */
+.catan-world .catan-menu-stage>.is-game-menu[data-state=active]:has(>.catan-victory-screen) {
+  --catan-glass-alpha:.93;
+  display:flex;
+  flex-direction:column;
+  bottom:calc(12px + var(--catan-menu-height,100%) / 2);
+  translate:0 50%;
+  height:auto;
+  max-height:min(72dvh,var(--catan-menu-height,calc(100% - 24px)));
+  border-color:#ecc67288;
+  box-shadow:inset 0 1px 0 #fff0b82b,0 12px 48px #00172180;
+}
+.catan-world .is-game-menu>.catan-victory-screen.catan-screen {
+  --victory-gold:#ffdc91;
+  flex:1 1 auto;
+  height:auto;
+  background:radial-gradient(ellipse 75% 48% at center top,#efbe5b26,transparent);
+}
+.catan-world .is-game-menu>.catan-victory-screen>.catan-screen-heading {
+  position:relative;
+  display:grid;
+  justify-items:center;
+  grid-template-columns:minmax(0,1fr);
+  text-align:center;
+  gap:2px;
+}
+.catan-world .catan-victory-screen .catan-screen-heading>.catan-menu-close { position:absolute; top:0; right:0; }
+.catan-world .catan-victory-screen .catan-screen-heading>.catan-victory-cup {
+  width:min(150px,calc(100% - 90px));
+  height:clamp(48px,8dvh,68px);
+  margin:0;
+  filter:drop-shadow(0 3px 6px #05161ca8);
+}
+@media(prefers-reduced-motion:no-preference) {
+  .catan-victory-cup { animation:catan-cup-rise .45s ease-out; }
+}
+@keyframes catan-cup-rise { from { opacity:0; transform:translateY(6px) scale(.8); } }
+.catan-theme .catan-victory-screen .catan-screen-title h2 {
+  color:var(--victory-gold);
+  font:700 clamp(1.65rem,5vw,2.4rem)/1.1 Georgia,serif;
+  letter-spacing:-.03em;
+  text-wrap:balance;
+}
+.catan-world .is-game-menu .catan-victory-screen .catan-screen-subtitle { margin-top:7px; color:var(--catan-glass-text); font-size:.9375rem; }
+.catan-world .is-game-menu>.catan-victory-screen>.catan-screen-body { flex:0 1 auto; gap:8px; }
+.catan-victory-stats { margin:0; border-top:1px solid var(--catan-glass-edge); }
+.catan-victory-stats>div { position:relative; padding:10px 6px 10px 40px; border-bottom:1px solid var(--catan-glass-inner-edge); line-height:1.35; }
+.catan-victory-stats dt { font-size:.8125rem; color:var(--catan-glass-muted); }
+.catan-victory-stats dt svg { position:absolute; left:6px; top:50%; translate:0 -50%; width:22px; height:22px; color:var(--victory-gold); }
+.catan-victory-stats dd { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; margin:2px 0 0; }
+.catan-victory-stats strong { display:flex; flex:1 1 7rem; flex-wrap:wrap; gap:3px 12px; min-width:0; }
+.catan-victory-stats strong>span { display:flex; gap:7px; align-items:center; overflow-wrap:anywhere; min-width:0; }
+.catan-victory-count { color:var(--victory-gold); font-size:1.125rem; font-weight:700; font-variant-numeric:tabular-nums; }
+.catan-victory-count small { font-size:.8125rem; }
+.catan-victory-scores {
+  display:flex; gap:10px; align-items:center; min-height:46px; padding:10px 12px;
+  font-weight:650; font-size:.9375rem; line-height:1.3; text-align:left; overflow-wrap:anywhere;
+  border:1px solid var(--catan-glass-edge); border-radius:var(--catan-glass-button-radius); background:var(--catan-glass-inner);
+}
+.catan-victory-scores svg { flex:none; width:19px; height:19px; color:var(--victory-gold); }
+.catan-victory-scores svg:last-child { margin-left:auto; }
+.catan-victory-scores:hover { background:var(--catan-glass-hover); }
+.catan-victory-screen .catan-overview-exit { justify-content:center; }
+@media(max-height:650px) {
+  .catan-victory-stats>div { padding-block:4px; }
+  .catan-world .is-game-menu>.catan-victory-screen.catan-screen { gap:6px; }
+}
+@media(max-height:450px) and (orientation:landscape) {
+  .catan-world .is-game-menu>.catan-victory-screen>.catan-screen-heading { grid-template-columns:74px minmax(0,1fr) 44px; gap:8px; text-align:left; justify-items:start; }
+  .catan-world .catan-victory-screen .catan-screen-heading>.catan-victory-cup { width:100%; }
+  .catan-theme .catan-victory-screen .catan-screen-title h2 { font-size:1.5rem; }
+}
+.catan-menu-stage[data-catan-short-stage=true]>.is-game-menu>.catan-victory-screen { overflow:auto; overscroll-behavior:contain; }
+.catan-menu-stage:is([data-catan-short-stage=true],[data-catan-tiny-stage=true])>.is-game-menu>.catan-victory-screen>.catan-screen-body { flex:none; overflow:visible; }
+
 .catan-overview-log {
   display:grid;
   margin:0;
