@@ -50,7 +50,7 @@ function SpectatorGame({ lobby, gameId }: { lobby: string; gameId: string }) {
 
   const problem = error || (!lobby || !gameId ? "Öffne eine Partie über die Lobbyübersicht." : "");
   const showGame = snapshot && !problem;
-  const backHref = lobby ? `/catan?${new URLSearchParams({ lobby, overview: "1" })}` : "/catan";
+  const backHref = lobby ? `/catan?${new URLSearchParams({ lobby, join: "1" })}` : "/catan";
   return <main className={`catan-shell${showGame ? " catan-shell-wide catan-shell-play" : ""}`}>
     <header className="catan-spectator-header">
       <a className="game-back-link" href={backHref}><ArrowLeft aria-hidden="true" />{lobby ? "Zur Lobbyübersicht" : "Zur Spielauswahl"}</a>

@@ -37,20 +37,25 @@ try {
   });
   await viewer.goto("/catan");
   await viewer.getByRole("button", { name: /^Lobby beitreten/ }).click();
-  await expect(viewer.getByRole("heading", { name: "Bestehende Lobbys", exact: true })).toBeVisible();
-  await viewer.getByLabel("Lobbycode oder Gruppenname").fill(code.toLowerCase());
-  await expect(viewer.getByLabel("Dein Name")).toHaveValue("");
-  await viewer.getByRole("link", { name: "Lobbyübersicht öffnen", exact: true }).click();
-  await expect(viewer.getByRole("heading", { name, exact: true })).toBeVisible();
   await expect(viewer.getByRole("heading", { name: "Laufende Runden", exact: true })).toBeVisible();
-  await expect(viewer.getByText("In dieser Lobby läuft gerade keine Runde.")).toBeVisible();
-  await expect(viewer.getByRole("link", { name: "Lobby beitreten", exact: true })).toBeVisible();
-  await expect(viewer.getByRole("link", { name: /Zuschauen/ })).toHaveCount(0);
+  const waiting = viewer.getByRole("button", { name: new RegExp(name) });
+  const watch = viewer.getByRole("link", { name: new RegExp(`${name}.*Zuschauen`) });
+  const input = viewer.getByLabel("Lobbycode oder Gruppenname");
+  await expect(waiting).toBeVisible();
+  await expect(viewer.getByText("Lobbyübersicht öffnen", { exact: true })).toHaveCount(0);
+  await expect(watch).toHaveCount(0);
+  await waiting.click();
+  await expect(viewer.getByLabel("Dein Name")).toHaveValue("");
+  await expect(viewer.getByRole("button", { name: "Beitreten", exact: true })).toBeVisible();
+  await viewer.getByRole("button", { name: "Ändern", exact: true }).click();
 
   let state = await action(host.session, clara.state, "start");
   const gameUrl = `/catan/spectate?lobby=${code}&game=${state.game.id}`;
-  const watch = viewer.getByRole("link", { name: /Zuschauen/ });
   await expect(watch).toHaveAttribute("href", gameUrl, { timeout: 15000 });
+  await expect(waiting).toHaveCount(0);
+  await expect(input).toHaveValue("");
+  await expect(viewer.getByLabel("Dein Name")).toHaveCount(0);
+  await expect(watch).toContainText("3 Personen · Kartenabstimmung");
   await watch.click();
   await expect(viewer).toHaveURL(new URL(gameUrl, baseURL).href);
   await expect(viewer.getByText("Zuschauermodus", { exact: true })).toBeVisible();
@@ -70,7 +75,7 @@ try {
   const active = state.game.players[state.game.currentPlayer];
   const { session } = players.find(({ state }) => state.me.id === active.id);
   const position = legalSettlements(state.game, active.id, true)[0];
-  await action(session, state, "move", { type: "build", building: "settlement", position });
+  state = await action(session, state, "move", { type: "build", building: "settlement", position });
   await expect(settlement).toHaveCount(1, { timeout: 15000 });
   await expect(settlement).toHaveAttribute("data-catan-building-target", String(position));
   await expect(view).toHaveAttribute("data-catan-view", "detailed");
@@ -95,7 +100,36 @@ try {
   await expect(viewer.getByRole("button", { name: /^Deine Meldungen/ })).toHaveCount(0);
   await viewer.getByRole("button", { name: "Menü schließen", exact: true }).click();
   await viewer.getByRole("link", { name: "Zur Lobbyübersicht", exact: true }).click();
+  await expect(input).toHaveValue(code);
   await expect(watch).toHaveAttribute("href", gameUrl);
+
+  // A hidden game stays out of discovery but opens directly with its code.
+  await post({ action: "settings", lobbyId: code, revision: state.lobby.revision, discoverable: false }, host.session);
+  const listing = viewer.waitForResponse((response) => response.url().endsWith("/api/catan?nearby=1"));
+  await viewer.goto("/catan?join=1");
+  await listing;
+  await expect(watch).toHaveCount(0);
+  await input.fill(` ${code.toLowerCase()} `);
+  await expect(watch).toHaveAttribute("href", gameUrl);
+  await expect(viewer.getByLabel("Dein Name")).toHaveCount(0);
+  await input.clear();
+  await expect(watch).toHaveCount(0);
+  await expect(viewer.getByLabel("Dein Name")).toHaveCount(0);
+  // Submitting before the initial lookup resolves must also use the spectator path.
+  await viewer.goto("/catan?join=1");
+  await viewer.route("**/api/catan?overview=1&lobby=*", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+  }, { times: 1 });
+  await input.fill(code);
+  await input.press("Enter");
+  await expect(viewer).toHaveURL(new URL(gameUrl, baseURL).href);
+  await expect(board).toBeVisible();
+  await viewer.goto(`/catan?lobby=${code}&join=1`);
+  await expect(watch).toHaveAttribute("href", gameUrl);
+  await expect(viewer.getByLabel("Dein Name")).toHaveCount(0);
+  await watch.click();
+  await expect(board).toBeVisible();
   assert.equal(await viewer.evaluate(() => localStorage.getItem("gameson-catan-session-v1")), null);
   assert.deepEqual(writes, [], "Watching never sends a move or takes a seat.");
   assert.deepEqual(pageErrors, []);

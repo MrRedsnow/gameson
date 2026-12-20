@@ -70,6 +70,11 @@ server state.
 
 ### Catan in play
 
+**Lobby beitreten** shows nearby waiting lobbies and public games in progress
+across all networks. Select **Zuschauen** to watch without entering a name or
+taking a seat. If the host hides the lobby, spectators can still use its
+six-character code or invitation link. Players need a name to join before the start.
+
 ![Catan island with painted terrain, harbors, buildings and the resource hand](docs/images/catan-board.jpg)
 
 The island uses hand-painted terrain and building atlases. One sharp sea image

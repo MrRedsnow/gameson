@@ -28,6 +28,8 @@ export type CatanLobbyOverview = {
   joinable: boolean;
 };
 
+export type CatanListedRound = CatanLobbyOverview["rounds"][number] & { lobbyId: string; name: string };
+
 export type CatanSpectatorState = { serverNow: number; lobby: CatanPublicLobby; game: CatanView };
 
 export type CatanLiveClientMessage = { type: "authenticate"; token: string } | { type: "ping" };

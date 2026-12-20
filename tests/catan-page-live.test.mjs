@@ -86,7 +86,7 @@ const waitingLobby = {
 };
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
-async function harness(t, { revokeOnRefresh = false, storedPrompt = false } = {}) {
+async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listing = { lobbies: [], rounds: [] } } = {}) {
   let nextId = 0; let clock = 0;
   const frames = new Map(); const intervals = new Map(); const stored = new Map([[SESSION_KEY, JSON.stringify(session)]]);
   const timeouts = new Map();
@@ -142,8 +142,11 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false } = {}
         assert.equal(options.headers.Authorization, `Bearer ${session.token}`);
         return Promise.resolve({ ok: true, status: 200, json: async () => waitingLobby });
       }
+      if (url === `/api/catan?overview=1&lobby=${session.lobbyId}`) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ lobby: waitingLobby.lobby, members: waitingLobby.members, rounds: [], joinable: true }) });
+      }
       assert.equal(url, "/api/catan?nearby=1", "Session recovery uses the mounted live controller.");
-      return Promise.resolve({ ok: true, status: 200, json: async () => ({ lobbies: [] }) });
+      return Promise.resolve({ ok: true, status: 200, json: async () => listing });
     },
   };
   const original = Object.fromEntries(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
@@ -176,6 +179,10 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false } = {}
   }
   return {
     container, posts, gets, liveConnections, history, stored, find, click,
+    async refreshListing(next) {
+      listing = next;
+      await act(async () => { document.dispatchEvent({ type: "visibilitychange" }); await flush(); });
+    },
     async traverse(url) {
       const state = window.history.state;
       assert.ok(state?.catanRound, "Round navigation records Catan entries in the browser history.");
@@ -326,4 +333,25 @@ test("unsolicited revocation still asks the player to rejoin and preserves its r
   assert.equal(env.find((node) => node.getAttribute("id") === "catan-join-code")?.value, session.lobbyId);
   assert.equal(env.stored.has(SESSION_KEY), false);
   assert.equal(env.posts.length, 0); assert.equal(env.liveConnections[0].refreshes, 0); assert.equal(env.liveConnections[0].disposals, 1);
+});
+
+test("a selected waiting lobby becomes a direct spectator link alongside other live rounds", async (t) => {
+  const lobby = { id: session.lobbyId, name: "Inselrunde", player_count: 2, capacity: 8 };
+  const other = { lobbyId: "ABC123", name: "Abendrunde", id: "other", phase: "roll", turn: 8, playerCount: 4 };
+  const env = await harness(t, { listing: { lobbies: [lobby], rounds: [other] } });
+  await env.revoke();
+  const playerName = () => env.find((node) => node.getAttribute("id") === "catan-player-name");
+  const watch = (round) => env.find((node) => node.getAttribute("href") === `/catan/spectate?lobby=${round.lobbyId}&game=${round.id}`);
+  assert.match(env.container.textContent, /Ausgewählte LobbyInselrunde/);
+  assert.ok(playerName());
+  assert.match(watch(other).textContent, /Abendrunde.*Zug 8.*Zuschauen/);
+
+  const started = { lobbyId: lobby.id, name: lobby.name, id: "new", phase: "map_vote", turn: 0, playerCount: 2 };
+  await env.refreshListing({ lobbies: [], rounds: [other, started] });
+  assert.equal(playerName(), null);
+  assert.match(watch(started).textContent, /Inselrunde.*Kartenabstimmung.*Zuschauen/);
+  assert.match(env.container.textContent, /Laufende RundenInselrunde.*Abendrunde/);
+  assert.equal(env.container.textContent.match(/Inselrunde/g)?.length, 1);
+  assert.equal(env.posts.length, 0);
+  assert.equal(env.stored.has(SESSION_KEY), false);
 });

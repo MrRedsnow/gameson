@@ -14,6 +14,7 @@ const normalize = (value: string) => value.toLocaleLowerCase("de");
 const readLobby = (id: string) => readActiveCatanLobby(id, getD1(), publishCatanLobby);
 function token() { return Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join(""); }
 const DISCOVERY_WINDOW = 15 * 60 * 1000;
+const LOBBY_RETENTION_MS = 7 * 86400000;
 function networkPrefix(request: Request) {
   const value = (request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0] ?? "local-preview").trim();
   return value.includes(":") ? value.split(":").slice(0, 4).join(":") : value;
@@ -68,7 +69,8 @@ export async function GET(request: Request) {
     if (url.searchParams.get("nearby") === "1") {
       await ensureSchema();
       const [current, previous] = await Promise.all([networkHash(request), networkHash(request, -1)]);
-      const rows = await getD1().prepare(`
+      const db = getD1();
+      const nearby = db.prepare(`
         WITH nearby AS (
           SELECT id, name, updated_at, json_array_length(members) AS player_count,
             CASE player_mode WHEN 'auto' THEN ? WHEN '5-6' THEN ? WHEN '7-8' THEN ? ELSE ? END AS capacity
@@ -76,8 +78,19 @@ export async function GET(request: Request) {
         )
         SELECT id, name, player_count, capacity FROM nearby
         WHERE player_count > 0 AND player_count < capacity ORDER BY updated_at DESC LIMIT 8
-      `).bind(CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS["5-6"].max, CATAN_PLAYER_TIERS["7-8"].max, CATAN_PLAYER_TIERS["3-4"].max, current, previous).all();
-      return reply({ lobbies: rows.results ?? [] });
+      `).bind(CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS["5-6"].max, CATAN_PLAYER_TIERS["7-8"].max, CATAN_PLAYER_TIERS["3-4"].max, current, previous);
+      const running = db.prepare(`
+        SELECT id AS lobbyId, name, json_extract(game, '$.id') AS id,
+          json_extract(game, '$.phase') AS phase, json_extract(game, '$.turn') AS turn,
+          json_array_length(game, '$.players') AS playerCount
+        FROM catan_lobbies
+        WHERE discoverable = 1 AND game IS NOT NULL AND updated_at >= ?
+          AND json_extract(game, '$.phase') <> 'finished'
+        ORDER BY updated_at DESC
+      `).bind(Date.now() - LOBBY_RETENTION_MS);
+      // Read both lists in one transaction so a start moves the lobby between them atomically.
+      const [lobbies, rounds] = await db.batch([nearby, running]);
+      return reply({ lobbies: lobbies.results ?? [], rounds: rounds.results ?? [] });
     }
     const overview = url.searchParams.get("overview") === "1";
     const roundId = url.searchParams.get("spectate");
@@ -124,7 +137,7 @@ export async function POST(request: Request) {
         const lobbyName = clean(body.name, 32); if (lobbyName.length < 2) return fail("Der Gruppenname braucht mindestens zwei Zeichen.");
         let points: number;
         try { points = validateTargetPoints(body.targetPoints ?? DEFAULT_TARGET_POINTS); } catch (e) { return fail((e as Error).message); }
-        await getD1().prepare("DELETE FROM catan_lobbies WHERE updated_at < ?").bind(Date.now() - 7 * 86400000).run();
+        await getD1().prepare("DELETE FROM catan_lobbies WHERE updated_at < ?").bind(Date.now() - LOBBY_RETENTION_MS).run();
         const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         const id = Array.from({ length: 6 }, () => alphabet[randomIndex(alphabet.length)]).join("");
         const existing = await getD1().prepare("SELECT id FROM catan_lobbies WHERE normalized_name = ?").bind(normalize(lobbyName)).first();
