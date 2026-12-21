@@ -281,7 +281,8 @@ test("Die Punktetafel sortiert nach sichtbaren Punkten und markiert die Person a
   assert.deepEqual(order, [leader.id, viewer.id, active.id, other.id]);
   assert.match(rows[1], /data-catan-scoreboard-points[^>]*>3\b/);
   assert.deepEqual(rows.map((row) => row.includes("Am Zug")), [false, false, true, false]);
-  assert.doesNotMatch(html, /Partie beendet/);
+  assert.match(html, /Ziel 10 Punkte/);
+  assert.doesNotMatch(html, /Partie beendet|data-medal|catan-score-(?:crown|laurel)|is-winner/);
   assert.deepEqual(view.players.map((player) => player.id), game.players.map((player) => player.id));
   assert.deepEqual(scoreboard(catanView(game, null)).order, [leader.id, active.id, other.id, viewer.id]);
 });
@@ -297,6 +298,8 @@ test("Nach Spielende steht der Sieger auch dann oben, wenn jemand anderes mehr P
   assert.deepEqual(order, [winner.id, other.id, last.id]);
   assert.match(rows[0].replace(/<[^>]+>/g, ""), /10\s*\/\s*10/);
   assert.match(html, /Partie beendet/);
+  assert.match(html, /catan-score-crown/);
+  assert.deepEqual(rows.map((row) => attribute(row, "data-medal")), ["1", "2", "3"]);
   assert.doesNotMatch(html, /Am Zug/);
 });
 

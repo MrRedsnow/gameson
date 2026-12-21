@@ -7,7 +7,9 @@
 
 /* Anchor to the space beneath the hand, independent of the map camera. */
 .catan-scoreboard {
-  --score-gold:#ffdf91;
+  --score-accent:#e9f5ff;
+  --score-glow:#9addff38;
+  --score-tint:#315575d9;
   --score-edge:#cef0ff38;
   --score-inset:clamp(6px,1.8vw,11px);
   position:absolute;
@@ -24,8 +26,8 @@
   border:1px solid #d5e5ffa1;
   border-radius:clamp(12px,3.2vw,18px);
   background:
-    radial-gradient(ellipse 42% 28% at 50% 0,#ffdc923b,transparent),
-    linear-gradient(110deg,#365784dd,#394d67d9 53%,#75595fcb),
+    radial-gradient(ellipse 42% 28% at 50% 0,var(--score-glow),transparent),
+    linear-gradient(110deg,#365784dd,#394d67d9 53%,var(--score-tint)),
     #10274533;
   -webkit-backdrop-filter:blur(20px) saturate(115%);
   backdrop-filter:blur(20px) saturate(115%);
@@ -35,12 +37,17 @@
   line-height:1.25;
   text-shadow:0 1px 2px #071a32a6;
 }
+.catan-scoreboard.is-finished {
+  --score-accent:#ffdf91;
+  --score-glow:#ffdc923b;
+  --score-tint:#75595fcb;
+}
 .catan-scoreboard::before {
   content:"";
   position:absolute;
   inset:-1px 22% auto;
   height:2px;
-  background:linear-gradient(90deg,transparent,#fff0bc,transparent);
+  background:linear-gradient(90deg,transparent,var(--score-accent),transparent);
 }
 .catan-scoreboard-header {
   position:relative;
@@ -51,7 +58,7 @@
   gap:5px;
   padding:.62em calc(2 * var(--score-inset));
   border-bottom:1px solid var(--score-edge);
-  background:linear-gradient(120deg,#c3e3ff20,#fff2e216);
+  background:linear-gradient(120deg,#c3e3ff20,#ffffff16);
   text-transform:uppercase;
 }
 .catan-theme .catan-scoreboard-heading {
@@ -63,7 +70,7 @@
 }
 .catan-score-crown { width:1.3em; }
 @container (min-width:20rem) {
-  .catan-scoreboard-heading:has(.catan-score-crown)::before {
+  .catan-scoreboard.is-finished .catan-scoreboard-heading::before {
     content:"";
     position:absolute;
     top:0;
@@ -76,13 +83,18 @@
 }
 .catan-scoreboard-badge {
   padding:.25em .5em;
-  border:1px solid #ffe6aa99;
+  border:1px solid #c6e5ff80;
   border-radius:5px;
-  background:#e2af4724;
-  color:#ffe8b1;
+  background:#b0d7ff17;
+  color:var(--score-accent);
   font-size:.73em;
   font-weight:700;
   letter-spacing:.015em;
+}
+.catan-scoreboard.is-finished .catan-scoreboard-badge {
+  border-color:#ffe6aa99;
+  background:#e2af4724;
+  color:#ffe8b1;
 }
 .catan-scoreboard-list { padding:0 var(--score-inset) .25em; }
 .catan-scoreboard-table { width:100%; border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums; }
@@ -115,8 +127,8 @@
 }
 .catan-scoreboard-player-name { min-width:0; overflow-wrap:anywhere; }
 .catan-scoreboard-self { color:#e0e6f0; white-space:nowrap; }
-.catan-scoreboard-turn { display:block; font-size:.78em; font-weight:600; color:var(--score-gold); }
-.catan-scoreboard .catan-player-award { margin-inline-start:.35em; vertical-align:middle; }
+.catan-scoreboard-turn { display:block; font-size:.78em; font-weight:600; color:#afe6ff; }
+.catan-scoreboard .catan-player-award { margin-inline-start:.35em; vertical-align:middle; color:var(--score-accent); }
 .catan-scoreboard .catan-player-award svg { width:1em; height:1em; }
 .catan-scoreboard-rank {
   position:relative;
@@ -167,7 +179,7 @@
 }
 .catan-scoreboard-hand i { position:relative; display:inline-block; margin-inline:.56em .1em; vertical-align:-.08em; transform:rotate(15deg); }
 .catan-scoreboard-hand i::after { content:""; position:absolute; inset:0 auto auto -.24em; transform:rotate(-18deg); }
-.catan-scoreboard-score { display:flex; align-items:center; justify-content:flex-end; gap:.28em; white-space:nowrap; color:var(--score-gold); }
+.catan-scoreboard-score { display:flex; align-items:center; justify-content:flex-end; gap:.28em; white-space:nowrap; color:var(--score-accent); }
 .catan-scoreboard-score .catan-score-laurel { width:.85em; height:1.35em; }
 .catan-scoreboard-score .catan-score-cup { width:1.05em; }
 @container (max-width:20rem) {

@@ -32,16 +32,17 @@ export function CatanStatusPlayerStats({ game, player, points }: { game: CatanVi
 
 export function CatanScoreboard({ game, id, ownPoints, ref }: { game: CatanView; id: string; ownPoints: number; ref: Ref<HTMLElement> }) {
   const finished = game.phase === "finished";
+  const cup = finished ? <ScoreCup /> : <Trophy className="catan-score-cup" aria-hidden="true" />;
   const standings = game.players.map((player) => ({
     player,
     points: player.id === game.me?.id ? ownPoints : player.points,
     won: finished && player.id === game.winner,
   })).sort((a, b) => Number(b.won) - Number(a.won) || b.points - a.points);
 
-  return <section ref={ref} id={id} className="catan-scoreboard" aria-labelledby={`${id}-title`}>
+  return <section ref={ref} id={id} className={finished ? "catan-scoreboard is-finished" : "catan-scoreboard"} aria-labelledby={`${id}-title`}>
     <header className="catan-scoreboard-header">
       <h2 id={`${id}-title`} className="catan-scoreboard-heading">
-        <ScoreCup />Punktetafel{finished && <ScoreCrown />}
+        {cup}Punktetafel{finished && <ScoreCrown />}
       </h2>
       <span className="catan-scoreboard-badge">{finished ? "Partie beendet" : `Ziel ${game.targetPoints} Punkte`}</span>
     </header>
@@ -52,11 +53,12 @@ export function CatanScoreboard({ game, id, ownPoints, ref }: { game: CatanView;
         </tr></thead>
         <tbody>{standings.map(({ player, points, won }, index) => {
           const onTurn = !finished && player.id === game.players[game.currentPlayer].id;
+          const medal = finished && index < 3 ? index + 1 : undefined;
           return <tr key={player.id} data-catan-scoreboard-player={player.id} className={won ? "is-winner" : undefined} style={{ "--player-color": PLAYER_COLORS[player.color] } as CSSProperties}>
             <th scope="row" className="catan-scoreboard-player">
               <span className="catan-scoreboard-identity">
-                <span className="catan-scoreboard-rank" data-medal={index < 3 ? index + 1 : undefined}>
-                  <span className="sr-only">Platz </span>{index + 1}{index >= 3 && "."}
+                <span className="catan-scoreboard-rank" data-medal={medal}>
+                  <span className="sr-only">Platz </span>{index + 1}{!medal && "."}
                 </span>
                 <i className="catan-player-dot" aria-hidden="true" />
                 <span className="catan-scoreboard-player-name" title={player.name}>
@@ -70,7 +72,7 @@ export function CatanScoreboard({ game, id, ownPoints, ref }: { game: CatanView;
             <td className="catan-scoreboard-points"><span className="catan-scoreboard-score">
               {won && <ScoreLaurel />}
               <strong data-catan-scoreboard-points="">{points}{won && ` / ${game.targetPoints}`}</strong>
-              <ScoreCup />
+              {cup}
             </span></td>
           </tr>;
         })}</tbody>
