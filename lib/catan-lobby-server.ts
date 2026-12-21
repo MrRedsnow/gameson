@@ -77,15 +77,14 @@ function publicLobbyMetadata(lobby: CatanLobby, playerCount: number): CatanLobby
   return { id, name, revision, capacity, mapTheme, timeOfDay };
 }
 
-export function catanLobbyOverview(lobby: CatanLobby): CatanLobbyOverview {
-  const game = catanLobbyGame(lobby);
+export function catanLobbyOverview(lobby: CatanLobby, round: CatanLobbyOverview["rounds"][number] | null): CatanLobbyOverview {
   const members = catanLobbyMembers(lobby).map(({ id, name }) => ({ id, name }));
   const publicLobby = publicLobbyMetadata(lobby, members.length);
   return {
     lobby: publicLobby,
     members,
-    rounds: game && game.phase !== "finished" ? [{ id: game.id, phase: game.phase, turn: game.turn, playerCount: game.players.length }] : [],
-    joinable: !game && members.length < publicLobby.capacity,
+    rounds: round ? [{ id: round.id, phase: round.phase, turn: round.turn, playerCount: round.playerCount }] : [],
+    joinable: !lobby.game && members.length < publicLobby.capacity,
   };
 }
 

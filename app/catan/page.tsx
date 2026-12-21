@@ -103,11 +103,13 @@ function loadOverview(code: string) {
 
 function useLobbyOverview(code: string) {
   const [result, setResult] = useState<{ code: string; overview?: CatanLobbyOverview; error?: string }>();
+  // Discovery can take over temporarily. Never reuse an earlier link when the code lookup resumes.
+  if (result && result.code !== code) setResult(undefined);
 
   useEffect(() => {
     if (!lobbyCodePattern.test(code)) return;
     let active = true;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: number;
     async function load() {
       try {
         const overview = await loadOverview(code);
@@ -117,13 +119,16 @@ function useLobbyOverview(code: string) {
         if (!active) return;
         const missing = failure instanceof ApiError && [400, 404].includes(failure.status);
         const error = failure instanceof ApiError ? failure.message : "Die Lobbyübersicht ist gerade nicht erreichbar. Die Verbindung wird erneut versucht.";
-        setResult((previous) => ({ code, error, overview: !missing && previous?.code === code ? previous.overview : undefined }));
+        setResult((previous) => {
+          const overview = !missing && previous?.code === code ? previous.overview : undefined;
+          return { code, error, overview: overview && { ...overview, rounds: [] } };
+        });
         if (missing) return;
       }
-      timer = setTimeout(load, 10000);
+      timer = window.setTimeout(load, 10000);
     }
     void load();
-    return () => { active = false; clearTimeout(timer); };
+    return () => { active = false; window.clearTimeout(timer); };
   }, [code]);
   return result?.code === code ? result : undefined;
 }
@@ -201,21 +206,25 @@ function LobbyJoin({ code, busy, profileName, onCodeChange, onJoin }: {
     return () => { active = false; clearInterval(timer); document.removeEventListener("visibilitychange", load); };
   }, []);
   const nearby = listing?.lobbies ?? [];
-  const rounds = listing?.rounds ?? [];
+  const rounds = listingOffline ? [] : listing?.rounds ?? [];
   const normalizedCode = code.trim().toUpperCase();
   const selectedLobby = nearby.find((item) => item.id === normalizedCode);
   const listedRound = rounds.find((round) => round.lobbyId === normalizedCode);
   // An unlisted lobby can still be watched with its code, including via an invitation.
-  const overview = useLobbyOverview(!listedRound && !selectedLobby ? normalizedCode : "")?.overview;
+  const lookup = useLobbyOverview(!listedRound && !selectedLobby ? normalizedCode : "");
+  const overview = lookup?.overview;
   const selectedRound = listedRound ?? (overview?.rounds[0] && { ...overview.rounds[0], lobbyId: overview.lobby.id, name: overview.lobby.name });
   const visibleRounds = selectedRound ? [selectedRound, ...rounds.filter((round) => round.lobbyId !== selectedRound.lobbyId)] : rounds;
-  const showPlayerFields = Boolean(normalizedCode && !selectedRound);
+  const showPlayerFields = Boolean(normalizedCode && !selectedRound && overview?.joinable !== false);
+  const joinHint = selectedRound ? "Die Runde läuft. Du kannst direkt zuschauen."
+    : overview?.joinable === false ? lookup?.error ?? "In dieser Lobby kannst du gerade weder mitspielen noch zuschauen."
+    : "Zum Zuschauen brauchst du keinen Namen.";
 
   return <>
     <form onSubmit={(event) => {
       event.preventDefault();
       if (selectedRound) window.location.assign(spectatorPath(selectedRound.lobbyId, selectedRound.id));
-      else onJoin(String(new FormData(event.currentTarget).get("playerName") ?? ""));
+      else if (showPlayerFields) onJoin(String(new FormData(event.currentTarget).get("playerName") ?? ""));
     }}>
       {selectedLobby ? <div className="selected-lobby">
         <span><small>Ausgewählte Lobby</small><strong>{selectedLobby.name}</strong></span>
@@ -225,7 +234,7 @@ function LobbyJoin({ code, busy, profileName, onCodeChange, onJoin }: {
           <span>Lobbycode oder Gruppenname</span>
           <Input id="catan-join-code" required readOnly={busy} maxLength={40} autoComplete="off" value={code} onChange={(e) => onCodeChange(e.target.value)} placeholder="Code oder Gruppenname" aria-describedby="catan-join-help" />
         </label>
-        <p id="catan-join-help" className="catan-muted" role="status">{selectedRound ? "Die Runde läuft. Du kannst direkt zuschauen." : "Zum Zuschauen brauchst du keinen Namen."}</p>
+        <p id="catan-join-help" className="catan-muted" role="status">{joinHint}</p>
       </>}
       {showPlayerFields && <>
         <PlayerNameField profileName={profileName} required={Boolean(selectedLobby || overview) || !lobbyCodePattern.test(normalizedCode)} placeholder="Nur zum Mitspielen" />
@@ -379,9 +388,9 @@ function CatanEntry() {
       if (kind === "join" && !playerName.trim()) {
         // Enter can arrive before discovery or the code lookup has completed.
         const normalizedCode = code.trim().toUpperCase();
-        const round = (await loadOverview(normalizedCode)).rounds[0];
+        const { rounds: [round], joinable } = await loadOverview(normalizedCode);
         if (round) window.location.assign(spectatorPath(normalizedCode, round.id));
-        else setNotice("Hier läuft gerade keine Runde. Zum Mitspielen gib bitte deinen Namen ein.");
+        else if (joinable) setNotice("Hier läuft gerade keine Runde. Zum Mitspielen gib bitte deinen Namen ein.");
         return;
       }
       const preferredColor = unsavedColor.current === undefined ? readPreferredColor() : unsavedColor.current;

@@ -3,7 +3,7 @@ import { acceptsJson, catanSeatOwner } from "../../../lib/account-server";
 import type { CatanSeatOwner } from "../../../lib/catan-lobby-server";
 import { applyCatanAction, createCatanGame, DEFAULT_TARGET_POINTS, isCatanPlayerColor, randomIndex, validateTargetPoints, type CatanAction } from "../../../lib/catan";
 import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyIslandSize, catanLobbyIslandTier, catanLobbyMapTheme, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyOverview, catanLobbySpectatorView, catanLobbyTimeOfDay, catanLobbyView as view, catanTokenDigest as digest, readActiveCatanLobby, type CatanLobby as Lobby, type CatanLobbyMember } from "../../../lib/catan-lobby-server";
-import { publishCatanLobby } from "../../../lib/catan-live-server";
+import { listLiveCatanRounds, liveCatanRound, publishCatanLobby, type CatanRoundCandidate } from "../../../lib/catan-live-server";
 import { DEFAULT_CATAN_MAP_THEME, isCatanMapTheme } from "../../../lib/catan-map-theme";
 import { CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS, catanLobbyPlayerLimits, isCatanPlayerMode } from "../../../lib/catan-player-count";
 import { isCatanTimeOfDay } from "../../../lib/catan-time-of-day";
@@ -99,17 +99,19 @@ export async function GET(request: Request) {
         WHERE player_count > 0 AND player_count < capacity ORDER BY updated_at DESC LIMIT 8
       `).bind(CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS["5-6"].max, CATAN_PLAYER_TIERS["7-8"].max, CATAN_PLAYER_TIERS["3-4"].max, current, previous);
       const running = db.prepare(`
-        SELECT id AS lobbyId, name, json_extract(game, '$.id') AS id,
+        SELECT id AS lobbyId, name, revision, json_extract(game, '$.id') AS id,
+          json_extract(game, '$.winner') AS winner,
           json_extract(game, '$.phase') AS phase, json_extract(game, '$.turn') AS turn,
           json_array_length(game, '$.players') AS playerCount
         FROM catan_lobbies
-        WHERE discoverable = 1 AND game IS NOT NULL AND updated_at >= ?
+        WHERE discoverable = 1 AND game IS NOT NULL AND updated_at >= ? AND json_valid(game)
           AND json_extract(game, '$.phase') <> 'finished'
         ORDER BY updated_at DESC
       `).bind(Date.now() - LOBBY_RETENTION_MS);
       // Read both lists in one transaction so a start moves the lobby between them atomically.
-      const [lobbies, rounds] = await db.batch([nearby, running]);
-      return reply({ lobbies: lobbies.results ?? [], rounds: rounds.results ?? [] });
+      const [lobbies, candidates] = await db.batch([nearby, running]);
+      const rounds = await listLiveCatanRounds(candidates.results as CatanRoundCandidate[]);
+      return reply({ lobbies: lobbies.results ?? [], rounds });
     }
     const overview = url.searchParams.get("overview") === "1";
     const roundId = url.searchParams.get("spectate");
@@ -125,7 +127,14 @@ export async function GET(request: Request) {
       const state = catanLobbySpectatorView(lobby, roundId);
       return state ? reply(state) : fail("Diese Partie ist nicht mehr verfügbar.", 404);
     }
-    if (overview) return reply(catanLobbyOverview(lobby));
+    if (overview) {
+      const game = gameOf(lobby);
+      const round = game && await liveCatanRound({
+        lobbyId: lobby.id, name: lobby.name, revision: lobby.revision,
+        id: game.id, phase: game.phase, winner: game.winner, turn: game.turn, playerCount: game.players.length,
+      });
+      return reply(catanLobbyOverview(lobby, round));
+    }
     const me = await authenticate(request, lobby); if (!me) return fail("Bitte tritt der Lobby erneut bei.", 401);
     // Read-only polls keep long sessions alive without invalidating turn revisions; the host's polls also keep a waiting lobby discoverable on its current network.
     const hash = me.id === lobby.host_player_id && !lobby.game ? await networkHash(request) : lobby.network_hash;

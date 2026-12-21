@@ -43,10 +43,14 @@ globalThis.catanTestDB = {
 };
 const publications = [];
 const publicationRetries = [];
+const liveRooms = new Map();
 let publicationFailures = 0;
 globalThis.catanTestLiveBinding = {
   idFromName: (id) => id,
-  get: () => ({ async fetch(_url, options) {
+  get: (id) => ({ async fetch(url, options) {
+    if (new URL(url).pathname === "/presence") {
+      return liveRooms.get(id)?.fetch(new Request(url, options)) ?? new Response(null, { status: 404 });
+    }
     if (publicationFailures > 0) { publicationFailures--; throw new Error("transport unavailable"); }
     publications.push(JSON.parse(options.body));
     return new Response(null, { status: 204 });
@@ -56,6 +60,7 @@ globalThis.catanTestWaitUntil = (promise) => publicationRetries.push(promise);
 await mkdir(resolve(root, ".wrangler/test-artifacts"), { recursive: true });
 await build({ stdin: { resolveDir: root, contents: `
     export { GET, POST } from "./app/api/catan/route";
+    export { CatanLobbyLive } from "./worker/catan-lobby-live";
     export { GET as leaderboard } from "./app/api/catan/leaderboard/route";
     export { GET as profile, POST as update } from "./app/api/account/route";
     export { GET as photo } from "./app/api/account/photo/route";
@@ -67,8 +72,24 @@ await build({ stdin: { resolveDir: root, contents: `
     build.onLoad({ filter: /.*/, namespace: "test" }, ({ path }) => ({ contents: path === "db" ? "export const getD1=()=>globalThis.catanTestDB; export const ensureSchema=async()=>{};" : "export const env={get CATAN_LIVE(){return globalThis.catanTestLiveBinding}}; export const waitUntil=(promise)=>globalThis.catanTestWaitUntil(promise);", loader: "js" }));
   } }],
 });
-const { GET, POST, profile, update, signIn, leaderboard, photo } = createRequire(import.meta.url)(out);
-after(async () => { await Promise.allSettled(publicationRetries); db.close(); delete globalThis.catanTestDB; delete globalThis.catanTestLiveBinding; delete globalThis.catanTestWaitUntil; await rm(out, { force: true }); });
+const { GET, POST, profile, update, signIn, leaderboard, photo, CatanLobbyLive } = createRequire(import.meta.url)(out);
+globalThis.WebSocketRequestResponsePair = class {};
+after(async () => { await Promise.allSettled(publicationRetries); db.close(); delete globalThis.catanTestDB; delete globalThis.catanTestLiveBinding; delete globalThis.catanTestWaitUntil; delete globalThis.WebSocketRequestResponsePair; await rm(out, { force: true }); });
+
+// Model a hibernation wake-up: only the socket attachment and the last
+// automatic ping response survive. The Worker must verify the seat against D1.
+function connectedPlayer({ lobbyId, token }) {
+  const { members, revision } = db.prepare("SELECT members, revision FROM catan_lobbies WHERE id = ?").get(lobbyId);
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const memberId = JSON.parse(members).find(member => member.tokenHash === tokenHash).id;
+  const seat = { lobbyId, memberId, tokenHash, revision };
+  const socket = { readyState: WebSocket.OPEN, deserializeAttachment: () => seat, ping: new Date() };
+  liveRooms.set(lobbyId, new CatanLobbyLive({
+    getWebSockets: () => [socket], setWebSocketAutoResponse() {},
+    getWebSocketAutoResponseTimestamp: () => socket.ping,
+  }, { DB: globalThis.catanTestDB }));
+  return socket;
+}
 let requestId = 0;
 // Every request comes from its own address unless a test models one shared network.
 async function post(body, session, ip = `test-${++requestId}`, cookie = "") {
@@ -701,6 +722,10 @@ test("the lobby code opens a read-only overview and the selected round follows i
   confirmed(await command(host.session, "settings", { discoverable: false, mapTheme: "classic" }));
   const started = confirmed(await command(host.session, "start")).state;
   const gameId = started.game.id;
+  assert.deepEqual(confirmed(await overview()).rounds, []);
+  assert.equal(confirmed(await overview()).joinable, false);
+  assert.equal(confirmed(await spectate(gameId)).game.id, gameId, "A direct link still opens the saved game.");
+  connectedPlayer(host.session);
   const playing = confirmed(await overview());
   assert.equal(playing.lobby.mapTheme, "classic");
   assert.equal(playing.joinable, false);
@@ -745,6 +770,39 @@ test("the lobby code opens a read-only overview and the selected round follows i
   assert.deepEqual(confirmed(await overview()).rounds.map(({ id }) => id), [restarted.game.id]);
   assert.equal((await listedRound()).id, restarted.game.id);
   assert.equal((await spectate(gameId)).status, 404);
+});
+
+test("only current playing seats keep intermediate phases visible and failures stay local to the room", async () => {
+  const host = await create("Aktive Plätze");
+  const { lobbyId } = host.session;
+  const guest = confirmed(await join(lobbyId, "Ben"));
+  confirmed(await command(host.session, "start"));
+  const socket = connectedPlayer(guest.session);
+  const game = JSON.parse(db.prepare("SELECT game FROM catan_lobbies WHERE id = ?").get(lobbyId).game);
+  const save = changes => db.prepare("UPDATE catan_lobbies SET revision = revision + 1, game = ? WHERE id = ?")
+    .run(JSON.stringify({ ...game, ...changes }), lobbyId);
+  const visible = async () => confirmed(await nearby("198.51.100.27")).rounds.find(round => round.lobbyId === lobbyId);
+  for (const phase of ["setup_road", "roll", "main", "discard", "robber", "steal", "free_roads"]) {
+    save({ phase });
+    assert.equal((await visible()).phase, phase);
+  }
+  for (const state of [{ phase: "finished" }, { winner: host.state.me.id }, { phase: "unknown" },
+    { players: game.players.filter(player => player.id !== guest.state.me.id) }]) {
+    save(state);
+    assert.equal(await visible(), undefined);
+  }
+  save({});
+  socket.deserializeAttachment().tokenHash = "invalid";
+  assert.equal(await visible(), undefined);
+  connectedPlayer(guest.session);
+  assert.equal((await visible()).id, game.id);
+  const other = await create("Verbindungsfehler");
+  confirmed(await join(other.session.lobbyId, "Ben"));
+  confirmed(await command(other.session, "start"));
+  liveRooms.set(other.session.lobbyId, { fetch() { throw new Error("Offline"); } });
+  const listing = confirmed(await nearby("198.51.100.27"));
+  assert.equal(listing.rounds.some(round => round.lobbyId === other.session.lobbyId), false);
+  assert.equal(listing.rounds.some(round => round.lobbyId === lobbyId), true);
 });
 
 test("a spectator snapshot exposes no private hands, deck order, notices or player credentials", async () => {
@@ -892,20 +950,27 @@ test("Catan lists waiting lobbies locally and running rounds across networks, ev
   assert.deepEqual((await nearby(elsewhere)).body.lobbies, []);
   const full = confirmed(await command(a.session, "start", {}, elsewhere)).state;
   const code = a.session.lobbyId;
-  db.prepare("UPDATE catan_lobbies SET network_hash = 'expired', updated_at = ? WHERE id = ?").run(Date.now() - 3600000, code);
+  db.prepare("UPDATE catan_lobbies SET network_hash = 'expired', updated_at = ? WHERE id = ?").run(Date.now() - 4 * 86400000, code);
   const fullRound = { lobbyId: code, name: "Nachbarschaft", id: full.game.id, phase: "map_vote", turn: 0, playerCount: 4 };
+  assert.equal(confirmed(await nearby(wlan)).rounds.some(round => round.lobbyId === code), false);
+  const socket = connectedPlayer(b.session);
   assert.deepEqual(confirmed(await nearby(wlan)).rounds.find((round) => round.lobbyId === code), fullRound);
   const c = await create("Startbereit", 10, wlan);
   for (const name of ["Ben", "Clara"]) assert.equal((await join(c.session.lobbyId, name, wlan)).status, 200);
   assert.deepEqual((await nearby(wlan)).body.lobbies.map((lobby) => lobby.player_count), [3]);
   assert.equal(confirmed(await nearby(elsewhere)).rounds.some((round) => round.lobbyId === c.session.lobbyId), false);
   const started = confirmed(await command(c.session, "start", {}, wlan)).state;
+  connectedPlayer(c.session);
   const active = { lobbyId: c.session.lobbyId, name: "Startbereit", id: started.game.id, phase: "map_vote", turn: 0, playerCount: 3 };
   for (const ip of [wlan, elsewhere]) {
     const listing = confirmed(await nearby(ip));
     assert.deepEqual(listing.lobbies, []);
     assert.deepEqual(listing.rounds.filter((round) => [code, c.session.lobbyId].includes(round.lobbyId)), [active, fullRound]);
   }
+  socket.ping = new Date(Date.now() - 120000);
+  assert.equal(confirmed(await nearby(wlan)).rounds.some(round => round.lobbyId === code), false, "A half-open socket with no recent ping is stale.");
+  socket.ping = new Date();
+  assert.deepEqual(confirmed(await nearby(wlan)).rounds.find(round => round.lobbyId === code), fullRound);
   assert.equal((await command(c.session, "settings", { discoverable: false }, wlan)).status, 200);
   db.prepare("UPDATE catan_lobbies SET updated_at = ? WHERE id = ?").run(Date.now() - 8 * 86400000, code);
   assert.equal(confirmed(await nearby(wlan)).rounds.some((round) => [code, c.session.lobbyId].includes(round.lobbyId)), false);

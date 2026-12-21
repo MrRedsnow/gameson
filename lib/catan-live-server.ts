@@ -1,5 +1,7 @@
 import { env, waitUntil } from "cloudflare:workers";
 import { ensureSchema, getD1 } from "../db";
+import { CATAN_PLAY_PHASES, type CatanGame } from "./catan";
+import type { CatanListedRound } from "./catan-live";
 import { readCatanLobby, type CatanLobby } from "./catan-lobby-server";
 
 export type CatanLobbyPublication = { lobbyId: string; revision: number; lobby: CatanLobby | null };
@@ -10,6 +12,41 @@ export type CatanLiveNamespace = {
 
 const namespace = () => (env as { CATAN_LIVE?: CatanLiveNamespace }).CATAN_LIVE;
 const failure = (message: string, status: number) => Response.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
+
+export type CatanRoundCandidate = Pick<CatanGame, "id" | "phase" | "turn" | "winner"> & {
+  lobbyId: string; name: string; revision: number; playerCount: number;
+};
+
+/** Both discovery and code lookups require a playing seat on a live socket. */
+export async function liveCatanRound(candidate: CatanRoundCandidate, signal = AbortSignal.timeout(2000)): Promise<CatanListedRound | null> {
+  const { lobbyId, name, revision, id, phase, winner, turn, playerCount } = candidate;
+  if (!id || winner || phase === "finished" || !CATAN_PLAY_PHASES.includes(phase) || !playerCount) return null;
+  const binding = namespace();
+  if (!binding) return null;
+  try {
+    const query = new URLSearchParams({ lobby: lobbyId, game: id, revision: String(revision) });
+    const response = await binding.get(binding.idFromName(lobbyId)).fetch(`https://catan-live.internal/presence?${query}`, { signal });
+    return response.status === 204 ? { lobbyId, name, id, phase, turn, playerCount } : null;
+  } catch {
+    // An unreachable room must not hide other live games or waiting lobbies.
+    return null;
+  }
+}
+
+/** Bound simultaneous room lookups and preserve D1 order regardless of response time. */
+export async function listLiveCatanRounds(candidates: CatanRoundCandidate[]) {
+  const pending = candidates.entries();
+  const rounds: (CatanListedRound | null)[] = [];
+  const deadline = AbortSignal.timeout(4000);
+  async function checkRooms() {
+    for (const [index, candidate] of pending) {
+      if (deadline.aborted) return;
+      rounds[index] = await liveCatanRound(candidate, AbortSignal.any([deadline, AbortSignal.timeout(2000)]));
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(6, candidates.length) }, checkRooms));
+  return rounds.filter(round => round !== null);
+}
 
 export async function upgradeCatanLive(request: Request, binding = namespace()) {
   const url = new URL(request.url);

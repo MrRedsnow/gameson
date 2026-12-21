@@ -75,10 +75,16 @@ server state.
 
 ### Catan in play
 
-**Lobby beitreten** shows nearby waiting lobbies and public games in progress
-across all networks. Select **Zuschauen** to watch without entering a name or
-taking a seat. If the host hides the lobby, spectators can still use its
-six-character code or invitation link. Players need a name to join before the start.
+**Lobby beitreten** shows nearby waiting lobbies and live public games across
+all networks. From map voting through the last turn, a game appears while at
+least one player has an authenticated WebSocket with a recent heartbeat.
+The list refreshes every ten seconds. Spectators and saved seats do not keep
+a round listed. Players can still resume it, and direct spectator links still
+show the saved board or final result.
+
+Select **Zuschauen** to watch without entering a name or taking a seat.
+If the host hides a live game, spectators can still use its six-character code
+or invitation link. Players need a name to join before the start.
 
 ![Catan island with painted terrain, harbors, buildings and the resource hand](docs/images/catan-board.jpg)
 

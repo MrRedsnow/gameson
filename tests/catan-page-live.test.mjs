@@ -84,9 +84,10 @@ const waitingLobby = {
   lobby: { id: session.lobbyId, name: "Inselrunde", hostPlayerId: "host", targetPoints: 12, discoverable: true, revision: 2 },
   members: [{ id: "host", name: "Anna" }, { id: "guest", name: "Ben" }], me: { id: "guest", name: "Ben" }, game: null,
 };
+const waitingOverview = { lobby: waitingLobby.lobby, members: waitingLobby.members, rounds: [], joinable: true };
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
-async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listing = { lobbies: [], rounds: [] }, profile = null, entries = [] } = {}) {
+async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listing = { lobbies: [], rounds: [] }, overview = waitingOverview, profile = null, entries = [] } = {}) {
   let nextId = 0; let clock = 0;
   const frames = new Map(); const intervals = new Map(); const stored = new Map([[SESSION_KEY, JSON.stringify(session)]]);
   const timeouts = new Map();
@@ -152,9 +153,11 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listi
         return Promise.resolve({ ok: true, status: 200, json: async () => waitingLobby });
       }
       if (url === `/api/catan?overview=1&lobby=${session.lobbyId}`) {
-        return Promise.resolve({ ok: true, status: 200, json: async () => ({ lobby: waitingLobby.lobby, members: waitingLobby.members, rounds: [], joinable: true }) });
+        if (!overview) return Promise.reject(new Error("Overview offline"));
+        return Promise.resolve({ ok: true, status: 200, json: async () => overview });
       }
       assert.equal(url, "/api/catan?nearby=1", "Session recovery uses the mounted live controller.");
+      if (!listing) return Promise.reject(new Error("Discovery offline"));
       return Promise.resolve({ ok: true, status: 200, json: async () => listing });
     },
   };
@@ -191,6 +194,10 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listi
     async refreshListing(next) {
       listing = next;
       await act(async () => { document.dispatchEvent({ type: "visibilitychange" }); await flush(); });
+    },
+    async refreshOverview(next) {
+      overview = next;
+      await this.advance(10000);
     },
     async traverse(url) {
       const state = window.history.state;
@@ -431,4 +438,53 @@ test("a selected waiting lobby becomes a direct spectator link alongside other l
   assert.equal(env.container.textContent.match(/Inselrunde/g)?.length, 1);
   assert.equal(env.posts.length, 0);
   assert.equal(env.stored.has(SESSION_KEY), false);
+});
+
+test("the open spectator list removes disconnected rounds, recovers and drops stale links on errors", async (t) => {
+  const round = { lobbyId: "ABC123", name: "Abendrunde", id: "other", phase: "roll", turn: 8, playerCount: 4 };
+  const listing = { lobbies: [], rounds: [round] };
+  const env = await harness(t, { listing });
+  await env.revoke();
+  const watch = () => env.find(node => node.getAttribute("href") === "/catan/spectate?lobby=ABC123&game=other");
+  assert.ok(watch());
+  await env.refreshListing({ lobbies: [], rounds: [] });
+  assert.equal(watch(), null);
+  await env.refreshListing(listing);
+  assert.ok(watch());
+  await env.refreshListing(null);
+  assert.equal(watch(), null);
+  assert.match(env.container.textContent, /Liste konnte nicht aktualisiert werden/);
+});
+
+test("code lookup polls for live play without offering a closed seat when the last player leaves or the game ends", async (t) => {
+  const closed = { ...waitingOverview, joinable: false };
+  const playing = { ...closed, rounds: [{ id: "game", phase: "roll", turn: 8, playerCount: 3 }] };
+  const env = await harness(t, { overview: playing, profile: { id: "user", name: "Pia", avatar: null } });
+  await env.revoke();
+  const watch = () => env.find(node => node.getAttribute("href") === "/catan/spectate?lobby=ABCDEF&game=game");
+  const playerName = () => env.find(node => node.getAttribute("id") === "catan-player-name");
+  assert.ok(watch());
+  await env.refreshOverview(closed);
+  assert.equal(watch(), null);
+  assert.equal(playerName(), null);
+  assert.match(env.container.textContent, /weder mitspielen noch zuschauen/);
+  const requests = env.gets.length;
+  await act(async () => {
+    env.find(node => node.tagName === "FORM").dispatchEvent({ type: "submit", bubbles: true, preventDefault() { this.defaultPrevented = true; } });
+    await flush();
+  });
+  assert.equal(env.gets.length, requests);
+  assert.equal(env.posts.length, 0);
+
+  await env.refreshOverview(playing);
+  assert.ok(watch());
+  await env.refreshOverview(null);
+  assert.equal(watch(), null);
+  assert.equal(playerName(), null);
+  await env.refreshOverview(playing);
+  assert.ok(watch());
+  await env.refreshOverview(closed);
+  assert.equal(watch(), null);
+  await env.refreshOverview(waitingOverview);
+  assert.equal(playerName().value, "Pia");
 });

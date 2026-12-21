@@ -49,11 +49,28 @@ try {
   await expect(viewer.getByLabel("Dein Name")).toHaveValue("");
   await expect(viewer.getByRole("button", { name: "Beitreten", exact: true })).toBeVisible();
   await viewer.getByRole("button", { name: "Ändern", exact: true }).click();
+  await expect(waiting).toBeVisible();
 
   let state = await action(host.session, clara.state, "start");
   const gameUrl = `/catan/spectate?lobby=${code}&game=${state.game.id}`;
-  await expect(watch).toHaveAttribute("href", gameUrl, { timeout: 15000 });
-  await expect(waiting).toHaveCount(0);
+  // Wait for discovery to observe the HTTP start. None of the three seats is connected yet.
+  await expect(waiting).toHaveCount(0, { timeout: 15000 });
+  await expect(watch).toHaveCount(0);
+
+  const hostContext = await browser.newContext({ baseURL, serviceWorkers: "block" });
+  await hostContext.addInitScript((session) => localStorage.setItem("gameson-catan-session-v1", JSON.stringify(session)), host.session);
+  async function openHostTab() {
+    const tab = await hostContext.newPage();
+    tab.on("pageerror", (error) => pageErrors.push(error.message));
+    await tab.goto(`/catan?lobby=${code}`);
+    await expect(watch).toHaveAttribute("href", gameUrl, { timeout: 15000 });
+    return tab;
+  }
+  // The spectator's open list follows the last player leaving and rejoining without a move.
+  const hostTab = await openHostTab();
+  await hostTab.close();
+  await expect(watch).toHaveCount(0, { timeout: 15000 });
+  await openHostTab();
   await expect(input).toHaveValue("");
   await expect(viewer.getByLabel("Dein Name")).toHaveCount(0);
   await expect(watch).toContainText("3 Personen · Kartenabstimmung");

@@ -27,7 +27,11 @@ const mf = new Miniflare({
   d1Databases: { DB: "catan-live-tests" }, durableObjects: { CATAN_LIVE: { className: "CatanLobbyLive", useSQLite: true } },
 });
 const clients = [];
-after(async () => { clients.forEach((client) => client.socket.close()); await mf.dispose(); await rm(output, { force: true }); });
+after(async () => {
+  for (const { socket } of clients) if (socket.readyState === WebSocket.OPEN) socket.close();
+  await mf.dispose();
+  await rm(output, { force: true });
+});
 const seededDatabase = await mf.getD1Database("DB");
 for (const migration of ["0007_catan.sql", "0008_catan_nearby.sql"]) {
   const source = await readFile(resolve(root, "drizzle", migration), "utf8");
@@ -70,9 +74,56 @@ async function connect(session, token = session.token) {
     }); },
   };
   clients.push(client);
-  client.send({ type: "authenticate", token });
+  if (token !== null) client.send({ type: "authenticate", token });
   return client;
 }
+
+test("spectator lists follow authenticated player sockets, independently of saves, spectators and revisions", async () => {
+  const host = await create("Live-Zuschauen");
+  const { lobbyId } = host.session;
+  const guest = await join(host.session, "Ben");
+  const started = (await command(host.session, "start")).body.state;
+  const round = { id: started.game.id, phase: "map_vote", turn: 0, playerCount: 2 };
+  async function read(query) {
+    const response = await mf.dispatchFetch(`https://gameson.test/api/catan?${query}`);
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+  async function check(visible) {
+    const { rounds } = await read("nearby=1");
+    const overview = await read(`overview=1&lobby=${lobbyId}`);
+    assert.deepEqual(rounds.filter(item => item.lobbyId === lobbyId), visible ? [{ ...round, lobbyId, name: started.lobby.name }] : []);
+    assert.deepEqual(overview.rounds, visible ? [round] : []);
+    assert.equal(overview.joinable, false);
+  }
+  const spectate = () => read(`spectate=${round.id}&lobby=${lobbyId}`);
+  assert.equal((await spectate()).game.me, null);
+  assert.equal((await get(host.session)).status, 200);
+  const pending = await connect(host.session, null);
+  await check(false);
+  const guestTab = await connect(guest.session);
+  await guestTab.next(message => message.type === "hello");
+  await check(true);
+  const secondTab = await connect(guest.session);
+  await secondTab.next(message => message.type === "hello");
+  guestTab.socket.close();
+  await check(true);
+  secondTab.socket.close();
+  assert.equal((await spectate()).game.id, round.id);
+  await check(false);
+
+  pending.send({ type: "authenticate", token: host.session.token });
+  const hello = await pending.next(message => message.type === "hello");
+  assert.equal(hello.state.lobby.revision, started.lobby.revision);
+  await check(true);
+  // Keep the tab open across the final result. Even a delayed publication
+  // must not keep the game discoverable once D1 holds the win.
+  await seededDatabase.prepare(`UPDATE catan_lobbies SET revision = revision + 1,
+    game = json_set(game, '$.phase', 'finished', '$.winner', ?) WHERE id = ?`).bind(host.state.me.id, lobbyId).run();
+  await check(false);
+  assert.equal((await spectate()).game.winner, host.state.me.id);
+  pending.socket.close();
+});
 
 test("four clients receive builds, public cheat reports and automatic settlement with private receipts", async () => {
   const a = await create("Vier Live-Geräte"); const b = await join(a.session, "Ben"); const c = await join(a.session, "Clara"); const d = await join(a.session, "David");

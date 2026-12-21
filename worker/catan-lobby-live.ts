@@ -1,13 +1,14 @@
-import { authenticateCatanToken, catanLobbyGame, catanLobbyMembers, catanLobbyView, readActiveCatanLobby, type CatanLobby, type CatanLobbyDatabase } from "../lib/catan-lobby-server";
+import { authenticateCatanToken, catanLobbyGame, catanLobbyMembers, catanLobbyView, readActiveCatanLobby, readCatanLobby, type CatanLobby, type CatanLobbyDatabase } from "../lib/catan-lobby-server";
 import type { CatanLiveServerMessage } from "../lib/catan-live";
 import type { CatanLobbyPublication } from "../lib/catan-live-server";
 
 type LiveSocket = WebSocket & { serializeAttachment(value: unknown): void; deserializeAttachment(): Attachment | null };
-type Attachment = { lobbyId: string; deadline: number; revision: number; memberId?: string; tokenHash?: string };
+type Attachment = { lobbyId: string; deadline: number; revision: number; memberId?: string; tokenHash?: string; authenticatedAt?: number };
 type LiveContext = {
   acceptWebSocket(socket: WebSocket): void;
   getWebSockets(): LiveSocket[];
   setWebSocketAutoResponse(pair: unknown): void;
+  getWebSocketAutoResponseTimestamp(socket: WebSocket): Date | null;
   storage: {
     getAlarm(): Promise<number | null>; setAlarm(time: number): Promise<void>;
     get<T>(key: string): Promise<T | undefined>; put(key: string, value: string): Promise<void>; delete(key: string): Promise<boolean>;
@@ -15,6 +16,9 @@ type LiveContext = {
 };
 type LiveEnv = { DB: CatanLobbyDatabase };
 const AUTH_TIMEOUT_MS = 10000;
+// Clients ping every 30 seconds. Allow for background timer throttling, but never
+// advertise a half-open connection indefinitely after a network interruption.
+const PRESENCE_TIMEOUT_MS = 90000;
 const CHEAT_LOBBY = "pendingCheatLobby";
 
 /** Public changes are broadcast through one hibernating object per lobby. D1 owns all mutations. */
@@ -77,8 +81,36 @@ export class CatanLobbyLive {
     }
   }
 
+  private async hasLivePlayer(query: URLSearchParams) {
+    const id = query.get("lobby");
+    const revision = Number(query.get("revision"));
+    if (!id || id !== this.lobbyId || revision < this.revision) return false;
+    const sockets = this.ctx.getWebSockets();
+    if (!sockets.length) return false;
+    // Hibernation preserves socket attachments but drops the in-memory lobby.
+    const lobby = this.latest?.revision === revision ? this.latest : await readCatanLobby(id, this.env.DB);
+    if (!lobby || lobby.revision !== revision || this.revision > revision) return false;
+    if (this.revision === revision) this.latest ??= lobby;
+    const game = catanLobbyGame(lobby);
+    if (!game || game.id !== query.get("game") || game.phase === "finished" || game.winner) return false;
+    const members = catanLobbyMembers(lobby);
+    const cutoff = Date.now() - PRESENCE_TIMEOUT_MS;
+    return sockets.some((socket) => {
+      if (socket.readyState !== WebSocket.OPEN) return false;
+      const seat = socket.deserializeAttachment();
+      if (!seat?.memberId || seat.lobbyId !== id || !seat.tokenHash) return false;
+      const ping = this.ctx.getWebSocketAutoResponseTimestamp(socket);
+      return Math.max(ping?.getTime() ?? 0, seat.authenticatedAt ?? 0) >= cutoff
+        && members.some(member => member.id === seat.memberId && member.tokenHash === seat.tokenHash)
+        && game.players.some(player => player.id === seat.memberId);
+    });
+  }
+
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/presence" && request.method === "GET") {
+      return new Response(null, { status: await this.hasLivePlayer(url.searchParams) ? 204 : 404 });
+    }
     if (url.pathname === "/publish" && request.method === "POST") {
       const publication = await request.json() as CatanLobbyPublication;
       return this.serial(async () => {
@@ -132,7 +164,7 @@ export class CatanLobbyLive {
       else this.latest ??= lobby;
       const member = await authenticateCatanToken(parsed.token, lobby);
       if (!member) { this.revoke(socket, 401); return; }
-      const authenticated = { ...attachment, memberId: member.id, tokenHash: member.tokenHash, revision: lobby.revision };
+      const authenticated = { ...attachment, memberId: member.id, tokenHash: member.tokenHash, revision: lobby.revision, authenticatedAt: Date.now() };
       socket.serializeAttachment(authenticated);
       this.send(socket, { type: "hello", state: catanLobbyView(lobby, member) });
     });

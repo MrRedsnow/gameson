@@ -52,7 +52,8 @@ export type CatanPlayer = {
   // Older saves lack complete counts. Only new games start tracking from zero.
   robberMoves?: number; timesRobbed?: number;
 };
-export type CatanPhase = "map_vote" | "setup_settlement" | "setup_road" | "roll" | "main" | "discard" | "robber" | "steal" | "free_roads" | "finished";
+export const CATAN_PLAY_PHASES = ["map_vote", "setup_settlement", "setup_road", "roll", "main", "discard", "robber", "steal", "free_roads"] as const;
+export type CatanPhase = typeof CATAN_PLAY_PHASES[number] | "finished";
 export type CatanMapVote = { id: string; hostPlayerId: string; votes: Record<string, boolean> };
 // A null recipient offers the same trade to everyone; old direct offers stay valid.
 export type TradeOffer = { id: number; fromId: string; toId: string | null; give: Resources; receive: Resources; declinedBy?: string[] };
