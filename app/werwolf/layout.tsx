@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { GameLayout } from "@/components/gameson-footer";
 import "./werewolf.css";
 
 export const metadata: Metadata = {
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function WerewolfLayout({ children }: { children: React.ReactNode }) {
-  return <div className="werewolf-theme">{children}</div>;
+  return <GameLayout theme="werewolf-theme">{children}</GameLayout>;
 }

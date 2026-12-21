@@ -19,6 +19,7 @@
 }
 .gameson-legal > header { padding-bottom: 16px; border-bottom: 1px solid var(--legal-rule); }
 .gameson-legal > footer { padding-top: 16px; border-top: 1px solid var(--legal-rule); }
+.gameson-legal .gameson-legal-links { flex: 0 1 auto; justify-content: flex-start; }
 .gameson-legal > :is(header, footer) a {
   display: inline-flex;
   align-items: center;

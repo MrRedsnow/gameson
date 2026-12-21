@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { GameLayout } from "@/components/gameson-footer";
 import "./stadt-land-fluss.css";
 
 export const metadata: Metadata = {
@@ -7,4 +8,6 @@ export const metadata: Metadata = {
   openGraph: { title: "Stadt Land Fluss – Gameson", description: "Ein Buchstabe. Eure Spalten. Alle spielen gleichzeitig.", images: [] },
   twitter: { title: "Stadt Land Fluss – Gameson", description: "Ein Buchstabe. Eure Spalten. Alle spielen gleichzeitig.", images: [] },
 };
-export default function StadtLandFlussLayout({ children }: { children: React.ReactNode }) { return <div className="slf-theme">{children}</div>; }
+export default function StadtLandFlussLayout({ children }: { children: React.ReactNode }) {
+  return <GameLayout theme="slf-theme">{children}</GameLayout>;
+}

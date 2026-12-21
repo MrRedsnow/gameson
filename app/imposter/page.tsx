@@ -224,7 +224,7 @@ export default function Home() {
       <section className="hero-copy" aria-labelledby="home-title"><p className="kicker">Einer kennt nur die halbe Wahrheit.</p><h1 id="home-title">IMPOSTER</h1><p className="hero-subtitle">Finde heraus, wer blufft – bevor die Gruppe dir auf die Schliche kommt.</p></section>
       <GameModes onCreate={() => setScreen("create")} onJoin={() => setScreen("join")} onLocal={() => setScreen("local")} />
       <GameRules game="imposter" />
-      <footer className="home-footer">{installEvent ? <button className="install-link" onClick={async () => { await installEvent.prompt(); await installEvent.userChoice; setInstallEvent(null); }}>App installieren</button> : <><span className="status-dot" /><span>Bereit für eure nächste Runde</span></>}</footer>
+      <div className="home-footer">{installEvent ? <button className="install-link" onClick={async () => { await installEvent.prompt(); await installEvent.userChoice; setInstallEvent(null); }}>App installieren</button> : <><span className="status-dot" /><span>Bereit für eure nächste Runde</span></>}</div>
       {storedSession && <ResumeSessionDialog theme="imposter" lobby={storedLobby} onResume={resumeStoredSession} onDiscard={discardStoredSession} />}
       {activeNotice}
     </main>

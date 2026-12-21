@@ -3,6 +3,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { BatteryCharging, Box, Check, ChevronDown, Map as MapIcon, Pyramid, RotateCcw, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { GameFooter } from "@/components/gameson-footer";
 import { CATAN_MAP_THEMES, CATAN_MAP_THEME_LABELS, type CatanMapTheme } from "@/lib/catan-map-theme";
 import { CATAN_TIMES_OF_DAY, CATAN_TIME_OF_DAY_HELP, CATAN_TIME_OF_DAY_LABELS, type CatanTimeOfDay } from "@/lib/catan-time-of-day";
 import type { ViewControls } from "./island-view";
@@ -118,5 +119,6 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
       </label>}
     </fieldset>}
     {open && <ResetSettings onReset={onReset} />}
+    {open && <GameFooter />}
   </Screen>;
 }

@@ -43,7 +43,7 @@ test("Wolken mit Schatten, Segelboot und Piratenschiff behalten transparente qua
 
 test("der echte Service Worker aktualisiert Inselgrafiken und liefert die gesamte Darstellung auch ohne Netzwerk", async () => {
   const origin = "https://gameson.test"; const handlers = new Map();
-  const buckets = new Map([["gameson-shell-v35", new Map()]]);
+  const buckets = new Map([["gameson-shell-v36", new Map()]]);
   let online = true; let fetches = 0;
   const key = (request) => new URL(typeof request === "string" ? request : request.url, origin).href;
   const fetch = async (request) => {
@@ -75,8 +75,9 @@ test("der echte Service Worker aktualisiert Inselgrafiken und liefert die gesamt
     let pending; handlers.get(name)({ waitUntil: (promise) => { pending = promise; } }); await pending;
   }
   await lifecycle("install"); await lifecycle("activate");
-  assert.ok(skipped && claimed); assert.equal(buckets.has("gameson-shell-v35"), false);
-  assert.deepEqual([...buckets.keys()], ["gameson-shell-v36"]);
+  assert.ok(skipped && claimed); assert.equal(buckets.has("gameson-shell-v36"), false);
+  assert.deepEqual([...buckets.keys()], ["gameson-shell-v37"]);
+  for (const path of ["/datenschutz", "/nutzungsbedingungen"]) assert.ok(await caches.match(path), path);
   online = false; const fetchedBefore = fetches;
   for (const [path, expected] of offlineArtwork) {
     assert.ok(await caches.match(path), `${path} muss im Installationscache liegen.`);

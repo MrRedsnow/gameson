@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Camera, Dices, LogIn, LogOut, Pencil, Trophy, UserRound, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { LegalLinks } from "@/components/gameson-footer";
 import { fetchAccount, updateAccount, type AccountState } from "@/lib/account";
 import "./gameson-account.css";
 
@@ -285,10 +286,7 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
           <span className="gameson-account-divider">oder</span>
           <button type="button" className="gameson-account-primary" onClick={onClose}>Ohne Konto fortfahren</button>
         </div>
-        <div className="gameson-account-legal">
-          <a href="/datenschutz" target="_blank" rel="noreferrer">Datenschutz</a>
-          <a href="/nutzungsbedingungen" target="_blank" rel="noreferrer">Nutzungsbedingungen</a>
-        </div>
+        <LegalLinks newTab className="gameson-account-legal" />
       </>}
       {error && <p role="alert">{error}</p>}
     </DialogContent>

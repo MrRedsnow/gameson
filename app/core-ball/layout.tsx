@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { GameLayout } from "@/components/gameson-footer";
 import "./core-ball.css";
 
 export const metadata: Metadata = {
@@ -7,4 +8,6 @@ export const metadata: Metadata = {
   openGraph: { title: "Core Ball – Gameson", description: "Findet euren Rhythmus. Setzt Kugeln, schafft Level und gebt weiter.", images: [] },
   twitter: { title: "Core Ball – Gameson", description: "Das Arcade-Spiel für eure Gruppe. Ein Gerät oder eigene Handys.", images: [] },
 };
-export default function CoreBallLayout({ children }: { children: React.ReactNode }) { return <div className="core-ball-theme">{children}</div>; }
+export default function CoreBallLayout({ children }: { children: React.ReactNode }) {
+  return <GameLayout theme="core-ball-theme">{children}</GameLayout>;
+}

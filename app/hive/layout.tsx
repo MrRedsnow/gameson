@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { GameLayout } from "@/components/gameson-footer";
 import "./hive.css";
 
 export const metadata: Metadata = {
@@ -7,4 +8,6 @@ export const metadata: Metadata = {
   openGraph: { title: "HIVE – Gameson", description: "22 Steine. Zwei Köpfe. Eine Königin im Visier.", images: [] },
   twitter: { title: "HIVE – Gameson", description: "Strategie für zwei. Online oder auf einem Gerät.", images: [] },
 };
-export default function HiveLayout({ children }: { children: React.ReactNode }) { return <div className="hive-theme">{children}</div>; }
+export default function HiveLayout({ children }: { children: React.ReactNode }) {
+  return <GameLayout theme="hive-theme">{children}</GameLayout>;
+}

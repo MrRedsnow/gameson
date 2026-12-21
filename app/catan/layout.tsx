@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { GameLayout } from "@/components/gameson-footer";
 import "./catan.css";
 import "@/components/catan/scoreboard.css";
 import "@/components/catan/resource-feedback.css";
@@ -15,4 +16,6 @@ export const metadata: Metadata = {
   openGraph: { title: "Die Siedler von Catan – Gameson", description: "Handelt, baut und besiedelt die Insel. Online für 2–8 Personen.", images: [] },
   twitter: { title: "Die Siedler von Catan – Gameson", description: "Handelt, baut und besiedelt die Insel. Online für 2–8 Personen.", images: [] },
 };
-export default function CatanLayout({ children }: { children: React.ReactNode }) { return <div className="catan-theme">{children}</div>; }
+export default function CatanLayout({ children }: { children: React.ReactNode }) {
+  return <GameLayout theme="catan-theme">{children}</GameLayout>;
+}

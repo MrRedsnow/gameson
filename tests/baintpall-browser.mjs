@@ -110,6 +110,20 @@ async function checkMobileMatchHud(page) {
   }
 }
 
+async function checkMatchFooter(page) {
+  const info = page.getByRole("button", { name: /Spielinfo und Rechtliches/ });
+  const footer = page.locator(".baintpall-match footer");
+  await expect(footer).toBeHidden();
+  await info.click();
+  for (const name of ["Datenschutz", "Nutzungsbedingungen"]) {
+    const link = footer.getByRole("link", { name, exact: true });
+    await expect(link).toBeInViewport({ ratio: 1 });
+    await expect(link).toHaveAttribute("target", "_blank");
+  }
+  await info.click();
+  await expect(footer).toBeHidden();
+}
+
 async function turn(page, pointer, radians) {
   pointer.x += Math.round(-radians / mouseSensitivity);
   await page.mouse.move(pointer.x, pointer.y);
@@ -177,6 +191,7 @@ try {
   await expect(listedRoom(observer.page, desktopName)).toHaveCount(0);
 
   await desktop.page.goto(baseURL);
+  await desktop.page.getByRole("button", { name: "Ohne Konto fortfahren" }).click();
   await desktop.page.getByRole("link", { name: /baintpall/i }).click();
   await expect(desktop.page.getByRole("heading", { name: "Baintpall", exact: true })).toBeVisible();
   await desktop.page.waitForLoadState("networkidle");
@@ -248,6 +263,7 @@ try {
   await expect(mobileRestore).toHaveAttribute("aria-pressed", "true");
   await expect(mobileMatch).toHaveClass(expandedClass);
   assert.equal(await mobile.page.evaluate(() => document.fullscreenElement), null, "The mobile layout expands without native fullscreen");
+  await checkMatchFooter(mobile.page);
   await expect(desktopMaximize).toHaveAttribute("aria-pressed", "false");
   await expect(desktopMatch).not.toHaveClass(expandedClass);
   await checkMobileMatchHud(mobile.page);
@@ -297,6 +313,7 @@ try {
   await expect(desktopRestore).toHaveAttribute("aria-pressed", "true");
   await expect(desktopMatch).toHaveClass(expandedClass);
   await desktop.page.waitForFunction(() => document.fullscreenElement?.matches(".baintpall-match"));
+  await checkMatchFooter(desktop.page);
   await activateMouse.click();
   await desktop.page.waitForFunction(() => document.pointerLockElement?.matches(".baintpall-arena"));
   await desktop.page.evaluate(async () => {

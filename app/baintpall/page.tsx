@@ -1,8 +1,9 @@
 "use client";
 
 import { Suspense, lazy, type FormEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Copy, Crosshair, Link2, LogOut, Map, Maximize2, Minimize2, Plus, Trophy, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, Copy, Crosshair, Info, Link2, LogOut, Map, Maximize2, Minimize2, Plus, Trophy, Users } from "lucide-react";
 import { GameBackLink } from "@/components/game-entry";
+import { GameFooter, GameLayout } from "@/components/gameson-footer";
 import {
   BAINTPALL_DEFAULT_MAP_ID,
   BAINTPALL_DEFAULT_MARKER_ID,
@@ -356,8 +357,8 @@ export default function BaintpallPage() {
   else if (!canStart) status = "Beide Teams brauchen mindestens eine verbundene Person.";
   else if (!isHost) status = "Die Spielleitung startet die Runde.";
 
-  return <main className="baintpall-page">
-    <div className="baintpall-shell">
+  return <GameLayout theme="baintpall-page">
+    <main className="baintpall-shell">
       <GameBackLink />
       <header className="baintpall-heading">
         <span className="baintpall-title-icon" aria-hidden="true"><Crosshair /></span>
@@ -454,8 +455,8 @@ export default function BaintpallPage() {
         }}>{lobby ? "Runde starten" : "Zurück zur Lobby"}<ArrowRight aria-hidden="true" /></button>}
         <button className="baintpall-leave" type="button" onClick={leaveRoom}><ArrowLeft aria-hidden="true" />Raum verlassen</button>
       </section>}
-    </div>
-  </main>;
+    </main>
+  </GameLayout>;
 }
 
 function BaintpallMatch({ state, playerId, onLeave, children }: {
@@ -465,6 +466,7 @@ function BaintpallMatch({ state, playerId, onLeave, children }: {
   children: ReactNode;
 }) {
   const matchRef = useRef<HTMLElement>(null);
+  const infoId = useId();
   const headerRef = useRef<HTMLElement>(null);
   const fullscreenRef = useRef<ElementFullscreenController>(null);
   const [expanded, setExpanded] = useState(false);
@@ -498,10 +500,11 @@ function BaintpallMatch({ state, playerId, onLeave, children }: {
 
   return <main ref={matchRef} className={expanded ? "baintpall-match baintpall-match--expanded" : "baintpall-match"}>
     <header ref={headerRef} className="baintpall-match-header">
-      <div className="baintpall-match-caption">
+      <button type="button" className="baintpall-match-caption" popoverTarget={infoId} title="Spielinfo und Rechtliches">
         <strong className="baintpall-match-title">{BAINTPALL_MAPS[state.mapId].name}</strong>
-        <span>Ziel {state.target}</span>
-      </div>
+        <span>Ziel {state.target} <Info aria-hidden="true" /></span>
+        <span className="sr-only">Spielinfo und Rechtliches</span>
+      </button>
       <Scoreboard state={state} playerId={playerId} compact />
       <div className="baintpall-match-actions" role="group" aria-label="Spielmenü">
         <button className="baintpall-match-button" type="button" onClick={toggleFullscreen}
@@ -516,6 +519,10 @@ function BaintpallMatch({ state, playerId, onLeave, children }: {
     <section className="baintpall-match-stage" aria-label="Laufende Runde">
       {children}
     </section>
+    <div id={infoId} popover="auto" className="baintpall-match-info">
+      <strong>{BAINTPALL_MAPS[state.mapId].name} · Ziel {state.target}</strong>
+      <GameFooter />
+    </div>
   </main>;
 }
 

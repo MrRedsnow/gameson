@@ -11,14 +11,16 @@
 }
 
 .baintpall-page {
+  --muted-foreground: var(--bp-muted);
   min-height: 100svh;
-  padding: max(22px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(36px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+  padding: max(22px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 0 max(18px, env(safe-area-inset-left));
   background: radial-gradient(ellipse at 84% 0%, #3a414d, transparent 55%), #171c25;
 }
 
 .baintpall-shell {
   max-width: 820px;
   margin-inline: auto;
+  padding-bottom: 36px;
 }
 
 .baintpall-shell .game-back-link {
@@ -632,6 +634,10 @@
 .baintpall-match-caption {
   display: grid;
   flex: 0 0 auto;
+  align-content: center;
+  min-height: 44px;
+  text-align: left;
+  pointer-events: auto;
   gap: 2px;
   color: var(--bp-muted);
   font-size: .75rem;
@@ -643,9 +649,27 @@
   line-height: 1;
 }
 
-.baintpall-match-caption > span {
+.baintpall-match-caption > span:first-of-type {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   white-space: nowrap;
 }
+
+.baintpall-match-caption svg { width: 14px; height: 14px; }
+.baintpall-match-caption:is(:hover, :focus-visible) { color: var(--bp-orange); }
+.baintpall-match-info {
+  inset: var(--bp-hud-clearance) 0 auto;
+  margin: 0 auto;
+  width: min(21rem, calc(100% - 2 * var(--bp-hud-gutter)));
+  padding: 14px 8px 4px;
+  border: 1px solid var(--bp-line);
+  border-radius: 12px;
+  background: var(--bp-panel);
+  color: var(--bp-ink);
+  text-align: center;
+}
+.baintpall-match-info .game-legal-footer { color: var(--bp-muted); }
 
 .baintpall-match-header .baintpall-scoreboard-many {
   grid-template-columns: repeat(4, minmax(0, 1fr));

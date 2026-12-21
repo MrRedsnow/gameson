@@ -29,6 +29,27 @@ test("rendert die Gameson-Spielauswahl", async () => {
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape|SkeletonPreview/);
 });
 
+test("Jede Gameson-Seite hat genau eine Fußzeile mit beiden rechtlichen Links", async () => {
+  const games = ["/imposter", "/werwolf", "/catan", "/catan/spectate", "/stadt-land-fluss", "/hive", "/core-ball", "/baintpall"];
+  for (const path of ["/", "/datenschutz", "/nutzungsbedingungen", ...games]) {
+    const response = await render(path);
+    assert.equal(response.status, 200, path);
+    const html = await response.text();
+    const footers = [...html.matchAll(/<footer\b[^>]*>([\s\S]*?)<\/footer>/g)]
+      .map(([, footer]) => footer).filter(footer => footer.includes('aria-label="Rechtliches"'));
+    assert.equal(footers.length, 1, path);
+    for (const [url, label] of [["/datenschutz", "Datenschutz"], ["/nutzungsbedingungen", "Nutzungsbedingungen"]]) {
+      const links = [...footers[0].matchAll(/<a\b([^>]*)>([^<]*)<\/a>/g)].filter(([, , text]) => text === label);
+      assert.equal(links.length, 1, path);
+      assert.ok(links[0][1].includes(`href="${url}"`), path);
+      if (games.includes(path)) {
+        assert.match(links[0][1], /target="_blank"/, path);
+        assert.match(links[0][1], /noopener/, path);
+      }
+    }
+  }
+});
+
 test("Datenschutz und Nutzungsbedingungen sind ohne Anmeldung öffentlich erreichbar", async () => {
   for (const path of ["/datenschutz", "/nutzungsbedingungen"]) {
     const response = await render(path);

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { GameBackLink } from "./game-entry";
+import { LegalLinks } from "./gameson-footer";
 import "./gameson-legal.css";
 
 const email = "gadia545@googlemail.com";
@@ -26,9 +27,7 @@ export function GamesonLegal({ title, intro, children }: {
     </main>
     <footer>
       <GameBackLink />
-      {title === "Datenschutz"
-        ? <a href="/nutzungsbedingungen">Nutzungsbedingungen</a>
-        : <a href="/datenschutz">Datenschutz</a>}
+      <LegalLinks />
     </footer>
   </div>;
 }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bug, CircleDot, Crosshair, Hexagon, PencilLine } from "lucide-react";
 import { useGamesonAccount } from "@/components/gameson-account";
+import { LegalLinks } from "@/components/gameson-footer";
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -182,10 +183,7 @@ export default function GamesonHome() {
             <span aria-hidden="true">↓</span> App installieren
           </button>
         )}
-        <nav className="gameson-legal-links" aria-label="Rechtliches">
-          <a href="/datenschutz">Datenschutz</a>
-          <a href="/nutzungsbedingungen">Nutzungsbedingungen</a>
-        </nav>
+        <LegalLinks />
       </footer>
 
       {accountDialog}
