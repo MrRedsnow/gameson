@@ -796,7 +796,6 @@
 
 .catan-play>.catan-status-bar { min-height:60px; padding:6px clamp(8px,2vw,16px); border-radius:16px; container-type:inline-size; }
 .catan-play .catan-status { position:relative; gap:clamp(6px,1.2vw,14px); }
-.catan-play>.catan-status-bar:has(.catan-scoreboard) { position:relative; z-index:3; }
 .catan-play>.catan-status-bar.is-yours { border-color:#c69e527d; background:linear-gradient(105deg,#193c47,#0b2533 75%); }
 .catan-theme .catan-status-main { gap:9px; }
 .catan-status-main .catan-player-dot { flex:0 0 9px; width:9px; height:9px; }
@@ -839,41 +838,6 @@
   .catan-status-player-stats .catan-player-award { display:none; }
 }
 .catan-roll-button>svg { stroke-width:2.35; }
-.catan-scoreboard {
-  position:absolute;
-  inset-block-start:calc(100% + 8px);
-  inset-inline-end:0;
-  display:flex;
-  flex-direction:column;
-  gap:6px;
-  inline-size:min(19rem,100%);
-  max-block-size:min(24rem,calc(100dvh - 5.5rem));
-  padding:10px;
-  border:1px solid #4b7181;
-  border-radius:12px;
-  background:var(--popover);
-  color:var(--popover-foreground);
-  box-shadow:0 10px 24px #061a28a6;
-  font-size:.8125rem;
-  line-height:1.25;
-}
-.catan-theme .catan-scoreboard-heading { font-size:.9375rem; font-weight:750; }
-.catan-scoreboard-list { min-block-size:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
-.catan-scoreboard-table { inline-size:100%; border-collapse:collapse; table-layout:fixed; font-variant-numeric:tabular-nums; }
-.catan-scoreboard-table :is(th,td) { padding-block:6px; text-align:start; }
-.catan-scoreboard-columns { color:var(--muted-foreground); font-size:.6875rem; }
-.catan-scoreboard-columns th { font-weight:600; overflow-wrap:anywhere; }
-.catan-scoreboard-columns th:nth-child(2) { inline-size:29%; }
-.catan-scoreboard-columns th:nth-child(3) { inline-size:27%; }
-.catan-scoreboard-table [data-catan-scoreboard-player] { border-block-start:1px solid #7392a145; }
-.catan-scoreboard-table :is(.catan-scoreboard-columns th:not(:first-child),.catan-scoreboard-hand,.catan-scoreboard-points) { padding-inline-start:4px; text-align:end; }
-.catan-scoreboard-player { font-weight:600; }
-.catan-scoreboard-identity { display:flex; align-items:baseline; gap:6px; }
-.catan-scoreboard-identity .catan-player-dot { width:8px; height:8px; flex:0 0 8px; }
-.catan-scoreboard-player-name { min-inline-size:0; overflow-wrap:anywhere; }
-.catan-scoreboard-turn { display:block; padding-inline-start:14px; color:var(--primary); font-size:.6875rem; font-weight:500; }
-.catan-scoreboard-score { display:flex; align-items:center; justify-content:flex-end; gap:4px; color:var(--primary); font-size:1rem; font-weight:750; }
-.catan-scoreboard-score .catan-player-award>svg { width:14px; height:14px; flex:none; stroke-width:1.6; }
 .catan-play .catan-hand-strip { gap:4px; }
 .catan-world .catan-hand-strip>.catan-hand-resource {
   display:flex;

@@ -198,6 +198,9 @@ test("das Spielende öffnet den Siegesscreen mit Gewinner und erreichbarer Folge
   assert.equal(game.phase, "finished");
   const html = ui(game, game.players.find((player) => player.id !== actor.id).id, { onRematch() {} });
   assertMountedIsland(html, "uebersicht");
+  const status = html.slice(0, html.indexOf('<div class="catan-world">'));
+  assert.match(status, /aria-label="Punktetafel: Robin gewinnt mit 10 von 10 Siegpunkten"/);
+  assert.match(status, /class="catan-status-points"[^>]*>[\s\S]*?>10<small> \/ 10<\/small>/);
   const overview = panel(html, "uebersicht");
   assert.match(overview, /<h2>Robin gewinnt!<\/h2>/);
   assert.match(overview, /10 Siegpunkte · 1 Zug</);

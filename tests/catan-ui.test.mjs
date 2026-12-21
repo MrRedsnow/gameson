@@ -14,11 +14,11 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const output = resolve(root, `.wrangler/test-artifacts/catan-ui-${process.pid}.cjs`);
 await mkdir(dirname(output), { recursive: true });
 await build({
-  stdin: { contents: 'export * from "./components/catan/game-ui";\nexport { CatanBoard, WoodIcon, ResourceIcon } from "./components/catan/board";\nexport { CardsPanel } from "./components/catan/cards-panel";\nexport { LobbyPlayerColors } from "./components/catan/lobby-player-colors";\nexport { OverviewPanel } from "./components/catan/overview-panel";\nexport { ResourceAmounts } from "./components/catan/play-primitives";\nexport { TradeInventoryPreview } from "./components/catan/trade-panel";\nexport * from "./lib/catan";\nexport * from "./lib/catan-ux";', resolveDir: root, loader: "tsx" },
+  stdin: { contents: 'export * from "./components/catan/game-ui";\nexport { CatanBoard, WoodIcon, ResourceIcon } from "./components/catan/board";\nexport { CatanScoreboard } from "./components/catan/scoreboard";\nexport { CardsPanel } from "./components/catan/cards-panel";\nexport { LobbyPlayerColors } from "./components/catan/lobby-player-colors";\nexport { OverviewPanel } from "./components/catan/overview-panel";\nexport { ResourceAmounts } from "./components/catan/play-primitives";\nexport { TradeInventoryPreview } from "./components/catan/trade-panel";\nexport * from "./lib/catan";\nexport * from "./lib/catan-ux";', resolveDir: root, loader: "tsx" },
   absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", jsx: "automatic", outfile: output, logLevel: "silent",
 });
 after(() => rm(output, { force: true }));
-const { CatanGameUI, CatanRules, CatanBoard, CardsPanel, LobbyPlayerColors, OverviewPanel, ResourceAmounts, TradeInventoryPreview, CATAN_TABS, suggestedTab, navigationTask, resolveNavigation, WoodIcon, ResourceIcon, createCatanGame, applyCatanAction, catanView, legalSettlements, legalRoads, tradeRatio, COSTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, emptyResources, buildUnavailable, hasBuildOption, buildingPreview, developmentGroups } = createRequire(import.meta.url)(output);
+const { CatanGameUI, CatanRules, CatanBoard, CatanScoreboard, CardsPanel, LobbyPlayerColors, OverviewPanel, ResourceAmounts, TradeInventoryPreview, CATAN_TABS, suggestedTab, navigationTask, resolveNavigation, WoodIcon, ResourceIcon, createCatanGame, applyCatanAction, catanView, legalSettlements, legalRoads, tradeRatio, COSTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, emptyResources, buildUnavailable, hasBuildOption, buildingPreview, developmentGroups } = createRequire(import.meta.url)(output);
 const render = (component, props) => renderToStaticMarkup(createElement(component, props));
 const send = async () => true;
 const seats = [{ id: "a", name: "Robin" }, { id: "b", name: "Mara" }, { id: "c", name: "Lea" }];
@@ -263,6 +263,41 @@ test("die aktive Gegenspielerin zeigt öffentliche Punkte, Rohstoffkarten und ge
   const ownStatus = statusRow(ui(game, actor.id));
   assert.match(ownStatus, /data-catan-status-player-points[^>]*aria-label="7 Siegpunkte"/);
   assert.match(ownStatus, /data-catan-status-player-hand[^>]*aria-label="9 Rohstoffkarten"/);
+});
+
+function scoreboard(game, ownPoints = 0) {
+  const html = render(CatanScoreboard, { game, ownPoints, id: "scores", ref: null });
+  const rows = html.match(/<tr\b[^>]*data-catan-scoreboard-player=[\s\S]*?<\/tr>/g) ?? [];
+  return { html, rows, order: rows.map((row) => attribute(row, "data-catan-scoreboard-player")) };
+}
+
+test("Die Punktetafel sortiert nach sichtbaren Punkten und markiert die Person am Zug", () => {
+  const game = foundedGame([...seats, { id: "d", name: "Dana" }]);
+  const [active, leader, other, viewer] = game.players;
+  game.longestRoad = leader.id;
+  viewer.development.push({ id: "eigener-punkt", type: "victory", boughtOnTurn: 1 });
+  const view = catanView(game, viewer.id);
+  const { html, order, rows } = scoreboard(view, 3);
+  assert.deepEqual(order, [leader.id, viewer.id, active.id, other.id]);
+  assert.match(rows[1], /data-catan-scoreboard-points[^>]*>3\b/);
+  assert.deepEqual(rows.map((row) => row.includes("Am Zug")), [false, false, true, false]);
+  assert.doesNotMatch(html, /Partie beendet/);
+  assert.deepEqual(view.players.map((player) => player.id), game.players.map((player) => player.id));
+  assert.deepEqual(scoreboard(catanView(game, null)).order, [leader.id, active.id, other.id, viewer.id]);
+});
+
+test("Nach Spielende steht der Sieger auch dann oben, wenn jemand anderes mehr Punkte hat", () => {
+  const game = catanView(foundedGame(), null);
+  const [other, last, winner] = game.players;
+  game.phase = "finished";
+  game.winner = winner.id;
+  other.points = 11;
+  winner.points = game.targetPoints;
+  const { html, order, rows } = scoreboard(game);
+  assert.deepEqual(order, [winner.id, other.id, last.id]);
+  assert.match(rows[0].replace(/<[^>]+>/g, ""), /10\s*\/\s*10/);
+  assert.match(html, /Partie beendet/);
+  assert.doesNotMatch(html, /Am Zug/);
 });
 
 test("nur Mitspielende oder die Gruppe am gemeinsamen Gerät können den Mogelversuch antippen", () => {

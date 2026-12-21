@@ -1,6 +1,7 @@
 import type { CSSProperties, Ref } from "react";
 import { Route, Shield, Trophy, WalletCards } from "lucide-react";
 import { PLAYER_COLORS, type CatanView, type PublicCatanPlayer } from "@/lib/catan";
+import { ScoreCrown, ScoreCup, ScoreLaurel } from "./score-art";
 
 const PLAYER_AWARDS = [
   { key: "longestRoad", label: "Längste Straße", Icon: Route },
@@ -30,28 +31,46 @@ export function CatanStatusPlayerStats({ game, player, points }: { game: CatanVi
 }
 
 export function CatanScoreboard({ game, id, ownPoints, ref }: { game: CatanView; id: string; ownPoints: number; ref: Ref<HTMLElement> }) {
+  const finished = game.phase === "finished";
+  const standings = game.players.map((player) => ({
+    player,
+    points: player.id === game.me?.id ? ownPoints : player.points,
+    won: finished && player.id === game.winner,
+  })).sort((a, b) => Number(b.won) - Number(a.won) || b.points - a.points);
+
   return <section ref={ref} id={id} className="catan-scoreboard" aria-labelledby={`${id}-title`}>
-    <h2 id={`${id}-title`} className="catan-scoreboard-heading">Punktetafel</h2>
+    <header className="catan-scoreboard-header">
+      <h2 id={`${id}-title`} className="catan-scoreboard-heading">
+        <ScoreCup />Punktetafel{finished && <ScoreCrown />}
+      </h2>
+      <span className="catan-scoreboard-badge">{finished ? "Partie beendet" : `Ziel ${game.targetPoints} Punkte`}</span>
+    </header>
     <div className="catan-scoreboard-list">
       <table className="catan-scoreboard-table">
         <thead><tr className="catan-scoreboard-columns">
           <th scope="col">Spieler</th><th scope="col" aria-label="Rohstoffkarten">Karten</th><th scope="col">Punkte</th>
         </tr></thead>
-        <tbody>{game.players.map((player, index) => {
-          const own = player.id === game.me?.id;
-          const onTurn = game.phase !== "finished" && index === game.currentPlayer;
-          return <tr key={player.id} data-catan-scoreboard-player={player.id} style={{ "--player-color": PLAYER_COLORS[player.color] } as CSSProperties}>
+        <tbody>{standings.map(({ player, points, won }, index) => {
+          const onTurn = !finished && player.id === game.players[game.currentPlayer].id;
+          return <tr key={player.id} data-catan-scoreboard-player={player.id} className={won ? "is-winner" : undefined} style={{ "--player-color": PLAYER_COLORS[player.color] } as CSSProperties}>
             <th scope="row" className="catan-scoreboard-player">
               <span className="catan-scoreboard-identity">
+                <span className="catan-scoreboard-rank" data-medal={index < 3 ? index + 1 : undefined}>
+                  <span className="sr-only">Platz </span>{index + 1}{index >= 3 && "."}
+                </span>
                 <i className="catan-player-dot" aria-hidden="true" />
-                <span className="catan-scoreboard-player-name" title={player.name}>{player.name}{own && " · Du"}</span>
+                <span className="catan-scoreboard-player-name" title={player.name}>
+                  {player.name}{player.id === game.me?.id && <span className="catan-scoreboard-self"> · Du</span>}
+                  <PlayerAwards game={game} playerId={player.id} />
+                  {onTurn && <span className="catan-scoreboard-turn">Am Zug</span>}
+                </span>
               </span>
-              {onTurn && <span className="catan-scoreboard-turn">Am Zug</span>}
             </th>
-            <td className="catan-scoreboard-hand" data-catan-scoreboard-hand="">{player.resourceCount}</td>
+            <td className="catan-scoreboard-hand" data-catan-scoreboard-hand="">{player.resourceCount}<i aria-hidden="true" /></td>
             <td className="catan-scoreboard-points"><span className="catan-scoreboard-score">
-              <PlayerAwards game={game} playerId={player.id} />
-              <strong data-catan-scoreboard-points="">{own ? ownPoints : player.points}</strong>
+              {won && <ScoreLaurel />}
+              <strong data-catan-scoreboard-points="">{points}{won && ` / ${game.targetPoints}`}</strong>
+              <ScoreCup />
             </span></td>
           </tr>;
         })}</tbody>

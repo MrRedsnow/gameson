@@ -678,6 +678,18 @@ try {
     await scenario(statusPage, name);
     await nav(statusPage, "insel").click();
     if (expanded) await statusPage.getByRole("button", { name: "Insel im Vollbild öffnen", exact: true }).click();
+    const victoryTitle = statusPage.locator(".catan-status .catan-victory-title");
+    if (expanded && name === "finished") {
+      await expect(victoryTitle).toHaveText("Sieg! Anna gewinnt");
+      await expect(statusPage.locator(".catan-status-points")).toHaveText("12 / 12");
+      await statusPage.locator(".catan-status-points").click();
+      const scores = statusPage.getByRole("region", { name: "Punktetafel" });
+      await expect(scores.getByText("Partie beendet")).toBeVisible();
+      await expect(scores.locator("[data-catan-scoreboard-points]").first()).toHaveText("12 / 12");
+      await statusPage.keyboard.press("Escape");
+    } else {
+      await expect(victoryTitle).toHaveCount(0);
+    }
     if (name === "waiting") await expect(statusPage.locator(".catan-status-player-name")).toHaveText("Anna");
     for (const local of [false, true]) {
       await qa(statusPage, () => statusPage.getByLabel("Lokales Spiel", { exact: true }).setChecked(local));

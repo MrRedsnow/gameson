@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./catan.css";
+import "@/components/catan/scoreboard.css";
 import "@/components/catan/resource-feedback.css";
 import "@/components/catan/event-notice.css";
 import "@/components/catan/cheat-notice.css";

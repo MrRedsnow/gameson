@@ -16,6 +16,7 @@ import { useTimeOfDayPreference } from "./use-time-of-day-preference";
 import { CatanEventNotice } from "./event-notice";
 import { CheatNotice } from "./cheat-notice";
 import { CatanScoreboard, CatanStatusPlayerStats } from "./scoreboard";
+import { ScoreCup, ScoreLaurel, VictoryTrim } from "./score-art";
 import { CardsPanel } from "./cards-panel";
 import { SettingsPanel } from "./settings-panel";
 import { OverviewPanel, type OverviewPage } from "./overview-panel";
@@ -309,6 +310,9 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const outgoingTrade = me && game.trade?.fromId === me.id;
   const statusHint = offline ? "Verbindung unterbrochen" : catanTurnStatus(game, { choosingBuild: mode !== null }).replace(/\.$/, "");
   const points = me ? victoryPoints(game, me) : statusPlayer.points;
+  const victoryBanner = expanded && finished;
+  const scoreLabel = victoryBanner ? `Punktetafel: ${statusPlayer.name} gewinnt mit ${statusPlayer.points} von ${game.targetPoints} Siegpunkten`
+    : me ? `Punktetafel: Du hast ${points} von ${game.targetPoints} Siegpunkten` : "Punktetafel";
   let turnActions: ReactNode;
   if (voting) turnActions = me && (!voted || resolvesMapTie) ? <MapVoteActions mapId={game.mapVote!.id} resolvesTie={resolvesMapTie} send={send} busy={busy} /> : undefined;
   else if (needsDiscard) turnActions = go("karten", `${discardCount} ${discardCount === 1 ? "Karte" : "Karten"} abgeben`);
@@ -368,14 +372,21 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     if (control?.getAttribute("data-catan-sound") === "cancel" && !control.hasAttribute("disabled") && control.getAttribute("aria-disabled") !== "true") sounds.cue("ui_cancel");
   }}>
     <div className={`catan-status-bar${own ? " is-yours" : ""}`}>
-      <div className="catan-status" style={{ "--player-color": PLAYER_COLORS[statusPlayer.color] } as React.CSSProperties}>
+      <div className="catan-status" data-catan-victory={victoryBanner || undefined} style={{ "--player-color": PLAYER_COLORS[statusPlayer.color] } as React.CSSProperties}>
+        {victoryBanner && <VictoryTrim />}
         <div className="catan-status-main" aria-live="polite" aria-atomic="true" onPointerDown={(event) => {
           // Keep the synthetic mouse event after a mobile tap from blurring the dialog.
           if (handInteractive && event.pointerType === "touch" && event.target instanceof Element && event.target.closest("[data-catan-status-player-hand]")) event.preventDefault();
         }}>
-          <i className="catan-player-dot" aria-hidden="true" />
+          {victoryBanner ? <ScoreLaurel /> : <i className="catan-player-dot" aria-hidden="true" />}
           <span className="catan-status-copy">
-            {voting ? <strong>Kartenabstimmung</strong> : <span className="catan-status-identity">
+            {voting ? <strong>Kartenabstimmung</strong> : victoryBanner ? <strong className="catan-victory-title">
+              <span className="catan-victory-winner">
+                <span aria-hidden="true">Sieg! </span>
+                <span className="catan-status-player-name" title={statusPlayer.name}>{statusPlayer.name}</span>
+              </span>
+              <span aria-hidden="true"> gewinnt</span>
+            </strong> : <span className="catan-status-identity">
               <strong className="catan-status-player-name" title={statusPlayer.name}>{statusPlayer.name}</strong>
               <CatanStatusPlayerStats game={game} player={statusPlayer} points={statusPlayer.id === me?.id ? points : statusPlayer.points} />
             </span>}
@@ -389,17 +400,21 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
           </span>
         </div>
         {!voting && <div className="catan-status-metrics">
-          <div className="catan-status-roll">
+          {(!victoryBanner || game.dice) && <div className="catan-status-roll">
             {game.dice ? <CatanDice dice={game.dice} /> : me && <span className="catan-status-roll-label">Würfeln</span>}
-          </div>
-          <button ref={scoreboardToggleRef} type="button" className="catan-status-points" aria-label={me ? `Punktetafel: Du hast ${points} von ${game.targetPoints} Siegpunkten` : "Punktetafel"} aria-expanded={scoreboardOpen} aria-controls={scoreboardOpen ? scoreboardId : undefined} onClick={() => {
+          </div>}
+          <button ref={scoreboardToggleRef} type="button" className="catan-status-points" aria-label={scoreLabel} aria-expanded={scoreboardOpen} aria-controls={scoreboardOpen ? scoreboardId : undefined} onClick={() => {
             if (activeMenu) closeMenu(false);
             setScoreboardOpen(!scoreboardOpen);
           }}>
-            <Trophy aria-hidden="true" />{me && <span>{points}<small> / {game.targetPoints}</small></span>}
+            {victoryBanner ? <>
+              <ScoreCup /><span>{statusPlayer.points}<small> / {game.targetPoints}</small></span>
+              <span className="catan-victory-progress" aria-hidden="true" />
+            </> : <><Trophy aria-hidden="true" />{me && <span>{points}<small> / {game.targetPoints}</small></span>}</>}
           </button>
-          {scoreboardOpen && <CatanScoreboard ref={scoreboardRef} id={scoreboardId} game={game} ownPoints={points} />}
+          {victoryBanner && <ScoreLaurel />}
         </div>}
+        {victoryBanner && <VictoryTrim />}
       </div>
       {voting && !local && <ul className="catan-map-player-colors" aria-label="Spielerfarben">
         {game.players.map((player) => <li key={player.id} style={{ "--player-color": PLAYER_COLORS[player.color] } as React.CSSProperties}>
@@ -415,6 +430,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     {!voting && !payingPenalty && <CheatNotice key={game.id} game={game} />}
 
     <div ref={menuBoardRef} className="catan-menu-stage">
+    {scoreboardOpen && <CatanScoreboard ref={scoreboardRef} id={scoreboardId} game={game} ownPoints={points} />}
     <div data-state="active" className="catan-tab-panel catan-tab-insel">
       <section className="catan-screen catan-island-screen" inert={activeMenu !== null}>
         <div className="catan-island-canvas">
