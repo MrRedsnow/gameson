@@ -24,7 +24,7 @@ function initial() {
   }
   game.board.vertices.find((vertex) => vertex.owner === seats[2].id)!.building = "city";
   // This fixture targets the 2D WebGL building hit areas, including after a reset.
-  sessionStorage.setItem("catan-island-view", JSON.stringify({ game: game.id, view: "map" }));
+  localStorage.setItem("catan-island-view", "map");
   return game;
 }
 

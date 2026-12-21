@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 const views = ["map", "battery", "detailed", "simple"] as const;
 export type IslandView = typeof views[number];
 const DEFAULT_VIEW: IslandView = "detailed";
-const SESSION_KEY = "catan-island-view";
-let lastView: { game: string; view: IslandView } | undefined;
+const VIEW_KEY = "catan-island-view";
+let unsavedView: IslandView | undefined;
+// Keep a failed load in 2D across local handoffs, without changing the next game's preference.
+let fallbackGame: string | undefined;
 let unavailable = false;
 let checked = false;
 let hintSeen = false;
@@ -26,29 +28,41 @@ export function supports3D() {
 }
 
 function readView(game: string): IslandView {
-  if (typeof window === "undefined") return DEFAULT_VIEW;
-  if (lastView?.game === game) return lastView.view;
+  if (fallbackGame === game) return "map";
+  if (unsavedView) return unsavedView;
   try {
-    const saved = JSON.parse(window.sessionStorage.getItem(SESSION_KEY) ?? "null");
-    if (saved?.game === game && views.includes(saved.view)) return saved.view;
-  } catch { /* The in-memory choice still survives a handoff. */ }
-  return DEFAULT_VIEW;
+    const saved = window.localStorage.getItem(VIEW_KEY);
+    return views.find((view) => view === saved) ?? DEFAULT_VIEW;
+  } catch { return DEFAULT_VIEW; }
 }
 
-// The board is remounted after map voting and the whole UI between local
-// players. The view belongs to this tab and game, never to the lobby.
+function subscribe(listener: () => void) {
+  const storage = (event: StorageEvent) => {
+    if (event.key !== VIEW_KEY && event.key !== null) return;
+    unsavedView = undefined;
+    fallbackGame = undefined;
+    listener();
+  };
+  window.addEventListener("storage", storage);
+  window.addEventListener(VIEW_KEY, listener);
+  return () => {
+    window.removeEventListener("storage", storage);
+    window.removeEventListener(VIEW_KEY, listener);
+  };
+}
+
 export function useIslandView(game: string) {
-  const [selection, setSelection] = useState(() => ({ game, view: readView(game) }));
   const [notice, setNotice] = useState("");
   const [no3d, setNo3d] = useState(unavailable);
-  const requested = selection.game === game ? selection.view : readView(game);
+  const requested = useSyncExternalStore(subscribe, () => readView(game), () => DEFAULT_VIEW);
   const view = no3d && (requested === "detailed" || requested === "simple") ? "map" : requested;
   const choose = useCallback((view: IslandView) => {
     setNotice("");
-    lastView = { game, view };
-    try { window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(lastView)); } catch { /* private storage */ }
-    setSelection(lastView);
-  }, [game]);
+    fallbackGame = undefined;
+    try { window.localStorage.setItem(VIEW_KEY, view); unsavedView = undefined; }
+    catch { unsavedView = view; }
+    window.dispatchEvent(new Event(VIEW_KEY));
+  }, []);
   const disable3D = useCallback(() => {
     unavailable = true;
     checked = true;
@@ -61,10 +75,11 @@ export function useIslandView(game: string) {
     }
   }, []);
   const fallback = useCallback((unsupported: boolean) => {
-    choose("map");
-    if (unsupported) disable3D();
-    else setNotice("3D ist gerade nicht verfügbar. Du kannst in 2D weiterspielen und es später erneut versuchen.");
-  }, [choose, disable3D]);
+    if (unsupported) return disable3D();
+    fallbackGame = game;
+    window.dispatchEvent(new Event(VIEW_KEY));
+    setNotice("3D ist gerade nicht verfügbar. Du kannst in 2D weiterspielen und es später erneut versuchen.");
+  }, [game, disable3D]);
   useEffect(() => {
     if (!notice) return;
     const timeout = setTimeout(() => setNotice(""), 5200);

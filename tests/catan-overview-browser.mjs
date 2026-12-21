@@ -259,14 +259,15 @@ async function preferences(page) {
   await water.uncheck();
   await closeMenu.click();
   assert.deepEqual(await stored(), ["false", "false"]);
-  // Switching local players remounts the same game. Reloading this QA fixture
-  // creates a new game with a saved 2D view and the same motion preferences.
+  // Both a local handoff and a new game retain the manual mode.
   await qa(page, async () => {
     await page.getByLabel("Lokales Spiel", { exact: true }).check();
     await page.getByLabel("Perspektive").selectOption("qa-1");
   });
   await assertView(page, "battery", false, false);
   await page.reload();
+  await assertView(page, "battery", false, false);
+  await selectView(page, "map");
   await assertView(page, "map", true, true);
   await expect.poll(() => page.evaluate(() => window.qaWaterDraws)).toBeGreaterThan(0);
   await control.press("Enter");

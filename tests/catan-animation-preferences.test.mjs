@@ -8,10 +8,16 @@ import { build } from "esbuild";
 const root = resolve(import.meta.dirname, "..");
 const output = resolve(root, `.wrangler/test-artifacts/catan-animation-preferences-${process.pid}.cjs`);
 await mkdir(resolve(root, ".wrangler/test-artifacts"), { recursive: true });
-await build({ stdin: { contents: 'export { useAmbientPreference } from "./components/catan/use-ambient-preference"; export { useWaterPreference } from "./components/catan/use-water-preference"; export { useMapThemePreference } from "./components/catan/use-map-theme-preference"; export { useTimeOfDayPreference } from "./components/catan/use-time-of-day-preference";', resolveDir: root, loader: "ts" }, absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", outfile: output, logLevel: "silent" });
+await build({ stdin: { contents: `
+  export { useAmbientPreference } from "./components/catan/use-ambient-preference";
+  export { useWaterPreference } from "./components/catan/use-water-preference";
+  export { useMapThemePreference } from "./components/catan/use-map-theme-preference";
+  export { useTimeOfDayPreference } from "./components/catan/use-time-of-day-preference";
+  export { useIslandView } from "./components/catan/island-view";
+`, resolveDir: root, loader: "ts" }, absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", outfile: output, logLevel: "silent" });
 after(() => rm(output, { force: true }));
 const require = createRequire(import.meta.url); const React = require("react");
-const { useAmbientPreference, useWaterPreference, useMapThemePreference, useTimeOfDayPreference } = require(output);
+const { useAmbientPreference, useWaterPreference, useMapThemePreference, useTimeOfDayPreference, useIslandView } = require(output);
 
 function PreferenceEnvironment(t) {
   const stored = new Map(); const listeners = new Map(); const stores = [];
@@ -40,6 +46,32 @@ function PreferenceEnvironment(t) {
   });
   return { stored, window, ambient, water, mapTheme, time, ambientStore, waterStore, mapThemeStore, timeStore, blockStorage(value) { blocked = value; } };
 }
+
+test("only explicit view choices become the default for later matches", (t) => {
+  const env = PreferenceEnvironment(t);
+  t.mock.method(React, "useState", (value) => [value, () => {}]);
+  t.mock.method(React, "useEffect", () => {});
+  const key = "catan-island-view";
+  const first = useIslandView("first");
+  assert.equal(first.view, "detailed");
+  assert.equal(env.stored.has(key), false);
+  env.stored.set(key, "unknown");
+  assert.equal(useIslandView("second").view, "detailed");
+  first.choose("simple");
+  first.fallback(false);
+  assert.equal(useIslandView("first").view, "map", "A local handoff keeps the fallback");
+  assert.equal(env.stored.get(key), "simple");
+  assert.equal(useIslandView("second").view, "simple");
+  first.choose("map");
+  assert.equal(useIslandView("second").view, "map", "Choosing 2D during fallback saves it");
+  env.blockStorage(true);
+  first.choose("battery");
+  assert.equal(useIslandView("third").view, "battery");
+  env.blockStorage(false);
+  first.choose("detailed");
+  assert.equal(useIslandView("fourth").view, "detailed");
+  assert.equal(env.stored.get(key), "detailed");
+});
 
 test("3D time distinguishes an explicit clock from inheritance and survives disabled storage", (t) => {
   const env = PreferenceEnvironment(t);

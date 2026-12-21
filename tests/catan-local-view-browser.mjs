@@ -139,16 +139,18 @@ try {
   await checkHand(recipient);
   assert.deepEqual(await saved(), next);
 
-  // A separate tab sees the same game, but starts with its own default view.
+  // A second tab shares this client's preference, including subsequent changes.
   const separate = await context.newPage();
   await separate.goto("/catan?local=1");
-  await unlock(separate, recipient.name, "detailed");
+  await unlock(separate, recipient.name, "simple");
+  await selectView(separate, "map");
+  await ready(page, "map");
   await separate.close();
   await page.goto("/catan?menu=1");
   await start(names.slice(0, 2), true);
   assert.notEqual((await saved()).id, initial.id);
   assert.equal((await saved()).players.length, 2);
-  await unlock(page, names[0], "detailed");
+  await unlock(page, names[0], "map");
   // A missing model bundle must not prevent a local map vote. Block service
   // workers here so a prior offline cache cannot hide the simulated failure.
   const missing = await browser.newPage({ baseURL, serviceWorkers:"block" });
@@ -163,8 +165,7 @@ try {
   await expect(button(missing, "Akzeptieren")).toBeEnabled();
   await missing.close();
 
-  // An explicit 2D choice survives the split vote, handoff and reload.
-  await selectView(page, "map");
+  // The client's 2D choice survives the split vote, handoff and reload.
   await ready(page, "map");
   assert.deepEqual(await saved(), data, "Changing the view must not write to the saved game.");
   await button(page, "Akzeptieren").click();

@@ -83,10 +83,10 @@ zooming. Reduced motion keeps a still background. The screenshot shows a sample
 position using the real game components; the artwork and original generation
 prompts are documented in [Catan artwork](assets/catan/README.md).
 
-Players and spectators start each new match in detailed 3D. Devices without
-WebGL 2 start in 2D. The gear above the center-map control opens
-**Einstellungen**. Players and spectators can choose any supported view
-directly. A check mark identifies the current view.
+Detailed 3D is the default for players and spectators. Devices without WebGL 2
+start in 2D. The gear above the center-map control opens **Einstellungen**.
+The browser remembers the last view you chose across tabs, reloads and future
+matches, including local games. A check mark identifies the current view.
 
 | Icon | Island view |
 | --- | --- |
@@ -95,9 +95,10 @@ directly. A check mark identifies the current view.
 | Map | Animated 2D |
 | Battery | Still 2D with island life and moving water off |
 
-The same menu lets each person follow the lobby or choose a personal map
-design and 3D time of day. **Lebendige Insel** and **Bewegtes Wasser** control
-the two 3D animations independently. The sea stays frozen in winter.
+The browser also remembers your map design, 3D time of day, animation, sound
+and interaction preferences. Choose **Automatisch** for the design or time to
+follow each lobby's defaults again. **Lebendige Insel** and **Bewegtes Wasser**
+control the two 3D animations independently. The sea stays frozen in winter.
 In detailed 3D, wind waves reflect the sky and sunlight. The shallows show
 refracted light on the sand and shadows from boats and piers. Simplified 3D
 keeps the faceted waves. Both views follow the island's actual coastline.
@@ -110,8 +111,8 @@ resident geometry and textures. Transparent targets preserve native keyboard,
 screen reader and touch controls. The battery view redraws on changes and
 brief dice feedback. Opening a menu pauses decorative animation.
 
-Reloading or handing over the device retains the chosen view for this match in
-this tab. If WebGL 2 is unavailable or the context is lost, the static SVG map
+An automatic switch to 2D after a graphics failure leaves your saved view
+unchanged. If WebGL 2 is unavailable or the context is lost, the static SVG map
 takes over. A browser restoration signal allows one automatic return per match
 and tab, after the island is visible, unlocked and free of input. The first
 complete frame replaces the fallback. A second loss leaves SVG active.

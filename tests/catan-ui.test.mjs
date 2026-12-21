@@ -41,7 +41,7 @@ test("a small lobby offers eight optional colors and displays every member's cur
   assert.doesNotMatch(rows[2], /catan-player-dot/);
 });
 
-test("New games request detailed 3D for online players, local players and spectators", () => {
+test("Without a client preference online players, local players and spectators default to detailed 3D", () => {
   const game = createCatanGame(seats, 10, sequence([0]));
   for (const [viewer, local] of [["a", false], ["b", false], ["a", true], [null, false]]) {
     const html = ui(game, viewer, { local });

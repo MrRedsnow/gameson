@@ -50,8 +50,9 @@ async function selectWithKeyboard(page, mode, key) {
 }
 
 async function newGameInSimpleView(page, scenario) {
+  const previous = await button(page).getAttribute("data-catan-view");
   await fixture(page,scenario);
-  await expect(button(page)).toHaveAttribute("data-catan-view","detailed");
+  await expect(button(page)).toHaveAttribute("data-catan-view", previous);
   await selectView(page, "simple");
   await ready(page,"simple");
 }
@@ -195,6 +196,7 @@ async function fallback() {
   await page.goto(baseURL);
   await expect(page.getByText(/Dieses Gerät unterstützt 3D nicht/)).toBeVisible();
   await ready(page,"map");
+  assert.equal(await page.evaluate(() => localStorage.getItem("catan-island-view")), null);
   const settings = await openSettings(page);
   await expect(settings.locator("[data-catan-view-option]")).toHaveCount(2);
   await selectView(page, "battery");
@@ -210,11 +212,14 @@ async function fallback() {
   await retry.goto(baseURL);
   await expect(retry.getByText(/3D ist gerade nicht verfügbar/)).toBeVisible({timeout:15000});
   await ready(retry,"map");
+  assert.equal(await retry.evaluate(() => localStorage.getItem("catan-island-view")), null);
   await retry.unroute("**/ground/**");
-  await start(retry);
+  await start(retry, "simple");
   await canvas(retry).evaluate(c=>c.getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
   await ready(retry,"map");
-  await start(retry, "simple");
+  assert.equal(await retry.evaluate(() => localStorage.getItem("catan-island-view")), "simple");
+  await fixture(retry, "setup");
+  await ready(retry,"simple");
   await retry.close();
 }
 try {

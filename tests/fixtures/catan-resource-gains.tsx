@@ -51,7 +51,7 @@ export function resourceGainFixture(scenario: Scenario): Fixture {
   const random = ambientRandom("harvest-2841");
   let game = acceptMap(createCatanGame(seats, 12, max => Math.floor(random() * max)), applyCatanAction);
   const view = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("initialView");
-  if (view === "map" || view === "battery") sessionStorage.setItem("catan-island-view", JSON.stringify({ game: game.id, view }));
+  if (view === "map" || view === "battery") localStorage.setItem("catan-island-view", view);
   const viewer = game.players[0].id;
   const reserved = new Set([CITY_VERTEX, SECOND_VERTEX]);
   for (const id of [...reserved]) for (const edgeId of game.board.vertices[id].edges) {
