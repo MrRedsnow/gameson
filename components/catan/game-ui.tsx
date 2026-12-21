@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRightLeft, BookOpen, Castle, Check, Dices, FileBadge, Flag, Hammer, Map as MapIcon, Maximize2, Minimize2, Route, Trophy, Users, VenetianMask, Volume2, VolumeX, WifiOff, type LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { ArrowRightLeft, BookOpen, Castle, Check, Dices, FileBadge, Flag, Hammer, Maximize2, Minimize2, Route, Trophy, VenetianMask, Volume2, VolumeX, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CatanBoard, ResourceIcon, boardAction, type BoardMode } from "./board";
 import { CatanDice } from "./dice";
@@ -19,6 +19,7 @@ import { CatanEventNotice } from "./event-notice";
 import { CheatNotice } from "./cheat-notice";
 import { CatanScoreboard, CatanStatusPlayerStats } from "./scoreboard";
 import { ScoreCup, ScoreLaurel, VictoryTrim } from "./score-art";
+import { NavigationCrest, NavigationHammer, NavigationMap, NavigationPlayers } from "./navigation-art";
 import { CardsPanel } from "./cards-panel";
 import { SettingsPanel } from "./settings-panel";
 import { OverviewPanel, type OverviewPage } from "./overview-panel";
@@ -77,9 +78,12 @@ function Cost({ cost, available }: { cost: Partial<Resources>; available?: Resou
   })}</span>;
 }
 export type CatanTab = "insel" | FullscreenMenu;
-export const CATAN_TABS: { id: CatanTab; label: string; fullLabel?: string; Icon: LucideIcon }[] = [
-  { id: "insel", label: "Insel", Icon: MapIcon }, { id: "karten", label: "Entw.", fullLabel: "Entwicklungskarten", Icon: FileBadge },
-  { id: "bauen", label: "Bauen", Icon: Hammer }, { id: "handel", label: "Handel", Icon: ArrowRightLeft }, { id: "uebersicht", label: "Übersicht", Icon: Users },
+export const CATAN_TABS: { id: CatanTab; label: string; fullLabel?: string; Icon: ComponentType }[] = [
+  { id: "insel", label: "Insel", Icon: NavigationMap },
+  { id: "karten", label: "Entw.", fullLabel: "Entwicklungskarten", Icon: FileBadge },
+  { id: "bauen", label: "Bauen", Icon: NavigationHammer },
+  { id: "handel", label: "Handel", Icon: ArrowRightLeft },
+  { id: "uebersicht", label: "Übersicht", Icon: NavigationPlayers },
 ];
 const SPECTATOR_TABS = CATAN_TABS.filter(({ id }) => id === "insel" || id === "uebersicht");
 const CARD_TAPS_TO_OPEN = 5;
@@ -531,15 +535,27 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     </div>
     </div>
     </div>
-    <nav ref={menuNavRef} className="catan-nav" aria-label={expanded ? "Vollbild-Spielmenü" : "Spielmenü"}><div className="catan-nav-list">
-      <span className="catan-nav-highlight" aria-hidden="true" style={{ "--catan-nav-index": tabs.findIndex(({ id }) => id === tab) } as React.CSSProperties} />
-      {tabs.map(({ id, label, fullLabel, Icon }) => {
-        const badge = badges[id]; const unavailable = voting && ["karten", "bauen", "handel"].includes(id);
-        const actionLabel = id === "insel" ? "Insel anzeigen" : id === "karten" && needsDiscard ? "Rohstoffe abgeben" : `${fullLabel ?? label} öffnen`;
-        return <Button key={id} type="button" variant="ghost" disabled={unavailable} className="catan-nav-tab" data-state={tab === id ? "active" : "inactive"} data-catan-menu-trigger={id} data-catan-fullscreen-trigger={expanded && id !== "insel" ? id : undefined} aria-label={`${actionLabel}${badge ? `, ${badge.description}` : ""}`} aria-haspopup={id === "insel" ? undefined : "dialog"} aria-expanded={id === "insel" ? undefined : activeMenu === id} aria-pressed={id === "insel" ? tab === "insel" : undefined} aria-controls={id === "insel" ? undefined : `${menuId}-${id}`} onClick={() => id === "insel" ? closeMenu() : clickMenu(id)}>
-          <span className="catan-nav-icon"><Icon />{badge && <span className={`catan-nav-badge ${badge.tone}`} aria-hidden="true" title={id === "karten" || id === "bauen" ? badge.description : undefined}>{badge.text}</span>}</span><span className="catan-nav-label">{label}</span>{badge && <span className="sr-only">, {badge.description}</span>}
-        </Button>;
-      })}
-    </div></nav>
+    <nav ref={menuNavRef} className="catan-nav" aria-label={expanded ? "Vollbild-Spielmenü" : "Spielmenü"}>
+      <NavigationCrest />
+      <div className="catan-nav-list">
+        <span className="catan-nav-highlight" aria-hidden="true" style={{ "--catan-nav-index": tabs.findIndex(({ id }) => id === tab) } as React.CSSProperties} />
+        {tabs.map(({ id, label, fullLabel, Icon }) => {
+          const badge = badges[id]; const unavailable = voting && ["karten", "bauen", "handel"].includes(id);
+          const actionLabel = id === "insel" ? "Insel anzeigen" : id === "karten" && needsDiscard ? "Rohstoffe abgeben" : `${fullLabel ?? label} öffnen`;
+          return <Button key={id} type="button" variant="ghost" disabled={unavailable} className="catan-nav-tab"
+            data-state={tab === id ? "active" : "inactive"} data-catan-menu-trigger={id} data-catan-fullscreen-trigger={expanded && id !== "insel" ? id : undefined}
+            aria-label={`${actionLabel}${badge ? `, ${badge.description}` : ""}`} aria-haspopup={id === "insel" ? undefined : "dialog"}
+            aria-expanded={id === "insel" ? undefined : activeMenu === id} aria-pressed={id === "insel" ? tab === "insel" : undefined}
+            aria-controls={id === "insel" ? undefined : `${menuId}-${id}`} onClick={() => id === "insel" ? closeMenu() : clickMenu(id)}>
+            <span className="catan-nav-icon">
+              <Icon />
+              {badge && <span className={`catan-nav-badge ${badge.tone}`} aria-hidden="true" title={id === "karten" || id === "bauen" ? badge.description : undefined}>{badge.text}</span>}
+            </span>
+            <span className="catan-nav-label">{label}</span>
+            {badge && <span className="sr-only">, {badge.description}</span>}
+          </Button>;
+        })}
+      </div>
+    </nav>
   </div>;
 }
