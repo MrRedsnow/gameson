@@ -153,7 +153,7 @@ export class MapScene {
     this.interacting = interacting;
     this.camera = frame;
     this.stop();
-    this.draw(performance.now());
+    this.draw(performance.now(), false);
   }
 
   private stop() {
@@ -167,11 +167,11 @@ export class MapScene {
 
   private tick = (now: number) => {
     this.pending = 0;
-    if (this.dirty || this.playback.busy || now - this.lastDraw >= 1000 / 30 - .5) this.draw(now);
+    if (this.dirty || this.playback.busy || now - this.lastDraw >= 1000 / 30 - .5) this.draw(now, true);
     else this.schedule();
   };
 
-  private draw(now: number) {
+  private draw(now: number, animationFrame: boolean) {
     const { state, p, gl, camera, layout, playback, interacting } = this;
     if (!this.ready || !camera || !layout || !state.visible || document.hidden) return;
     try {
@@ -182,7 +182,7 @@ export class MapScene {
       const animate = !state.menuOpen && !interacting && !frame.reduced && (state.ambient || state.water);
       if (this.dirty || animate || playback.busy || this.current?.scale !== scale) {
         this.dirty = false;
-        playback.tick(now);
+        playback.tick(now, animationFrame);
         frame.busy = playback.busy;
         p.begin(frame);
         this.art.draw(state, frame, playback.effects,

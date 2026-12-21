@@ -24,12 +24,16 @@ function setup(ambient = true) {
   return { playback, state, game, calls, doc };
 }
 
-for (const ambient of [false, true]) test(`WebGL ${ambient ? "live" : "battery"} waits for dice, shows blocked hits once, then goes idle`, () => {
+for (const ambient of [false, true]) for (const reduced of [false, true]) test(`WebGL ${ambient ? "live" : "battery"} waits for dice before a ${reduced ? "reduced" : "normal"} roll highlight`, () => {
   const { playback, state, game, doc, calls } = setup(ambient);
   const rolled = { ...game, sequence: 11, dice: [3, 3] };
+  playback.update({ ...state, game: rolled }, reduced);
+  // The synchronous camera paint precedes the sibling dice overlay's layout effect.
+  playback.tick(0, false);
+  assert.equal(playback.effects.roll, undefined);
   doc.documentElement.classList.add("catan-dice-rolling");
-  playback.update({ ...state, game: rolled }, false);
   playback.tick(100);
+  playback.tick(1700);
   assert.equal(playback.effects.roll, undefined);
   doc.documentElement.classList.clear();
   playback.tick(2000);
@@ -39,9 +43,10 @@ for (const ambient of [false, true]) test(`WebGL ${ambient ? "live" : "battery"}
   playback.roll(state, { scale: .6 });
   assert.equal(calls.filter(([kind, label]) => kind === "sprite" && label === "blocked").length, 1);
   assert.equal(calls.filter(([kind]) => kind === "fillHex").length, game.board.hexes.filter(hex => hex.number === 6).length);
-  playback.tick(2899);
+  const end = 2000 + (reduced ? 450 : 900);
+  playback.tick(end - 1);
   assert.ok(playback.busy);
-  playback.tick(2900);
+  playback.tick(end);
   assert.equal(playback.busy, false);
   assert.equal(playback.effects.roll, undefined);
   playback.update({ ...state, game: rolled }, false);

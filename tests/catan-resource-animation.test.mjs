@@ -10,11 +10,11 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const output = resolve(root, `.wrangler/test-artifacts/catan-resource-animation-${process.pid}.cjs`);
 await mkdir(dirname(output), { recursive: true });
 await build({
-  stdin: { contents: 'export { playResourceGain, playResourceLoss } from "./components/catan/resource-hand"; export { RESOURCES, emptyResources, resourceCount } from "./lib/catan";', resolveDir: root, loader: "tsx" },
+  stdin: { contents: 'export { webglCameraFrames } from "./components/catan/resource-flights"; export { playResourceGain, playResourceLoss } from "./components/catan/resource-hand"; export { RESOURCES, emptyResources, resourceCount } from "./lib/catan";', resolveDir: root, loader: "tsx" },
   absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", jsx: "automatic", outfile: output, logLevel: "silent",
 });
 after(() => rm(output, { force: true }));
-const { playResourceGain, playResourceLoss, RESOURCES, emptyResources, resourceCount } = createRequire(import.meta.url)(output);
+const { webglCameraFrames, playResourceGain, playResourceLoss, RESOURCES, emptyResources, resourceCount } = createRequire(import.meta.url)(output);
 
 class Classes {
   values = new Set();
@@ -144,7 +144,7 @@ test("gains increment every 120ms with cumulative badges only on individual reso
   assert.match(env.announcement.textContent, /Erhalten: 3 Holz/);
 });
 
-test("board receipts without a visible 3D board wait for the dice and count without flights", (t) => {
+test("board receipts without a visible board wait for the dice and count without flights", (t) => {
   const env = environment(t);
   env.document.documentElement.classList.add("catan-dice-rolling");
   start(env, { gains: { wood: 1 }, origins: { wood: [0] } });
@@ -164,7 +164,7 @@ function showIsland(env) {
   const viewport = { getBoundingClientRect: () => ({ left: 10, top: 90, right: 470, bottom: 600 }) };
   const world = new Node();
   const ground = new Node();
-  const board = ".catan-board[data-catan-3d]";
+  const board = ".catan-board";
   ground.getScreenCTM = () => matrix;
   ground.closest = selector => selector === ".catan-board-viewport" ? viewport : selector === board ? world : null;
   world.queries.set(board + " [data-catan-ground]", ground);
@@ -209,6 +209,25 @@ test("3D receipts launch from the projected field after the dice and count each 
   assert.equal(flights().length, 0); assert.equal(env.frames.size, 0);
 });
 
+test("flat 2D receipts launch at the field center and track live WebGL panning before the second card", t => {
+  const env = environment(t);
+  const { matrix, ground, flights } = showIsland(env);
+  Object.assign(matrix, { a: 2, b: 0, c: 0, d: 2, e: 80, f: 200 });
+  const svg = { getBoundingClientRect: () => ({ left: 10, top: 100, width: 460, height: 400 }) };
+  ground.ownerSVGElement = svg;
+  start(env, { gains: { wood: 2 }, origins: { wood: [0, 0] } });
+  env.frameAt(0);
+  assert.match(flights()[0].style.transform, /^translate3d\(160px,240px,/);
+  // A pinch changes the WebGL camera but leaves the SVG hit areas in place until release.
+  webglCameraFrames.set(svg, { camera: { x: 60, y: 30 }, scale: 3 });
+  env.frameAt(140);
+  assert.match(flights()[1].style.transform, /^translate3d\(180px,270px,/);
+  env.frameAt(840);
+  assert.equal(flights().length, 0);
+  assert.equal(env.count("wood"), 7);
+  assert.equal(env.gain("wood"), "+2");
+});
+
 test("clipped and unattributed gains use the normal counter while a visible 3D field still flies", t => {
   const env = environment(t);
   const { matrix, flights } = showIsland(env);
@@ -223,7 +242,7 @@ test("clipped and unattributed gains use the normal counter while a visible 3D f
   assert.equal(env.frames.size, 0);
 });
 
-test("leaving 3D removes the flying icons and still settles the hand", t => {
+test("leaving the board removes the flying icons and still settles the hand", t => {
   const env = environment(t);
   const { flights, ground } = showIsland(env);
   start(env, { gains: { wood: 2 }, origins: { wood: [0, 0] } });

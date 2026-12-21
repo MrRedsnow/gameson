@@ -127,10 +127,13 @@ export class MapPlayback {
     if (batch?.awards.length || batch?.cards.length) this.active.set("notice", { duration: 1800, paint: () => {} });
   }
 
-  tick(now: number) {
+  tick(now: number, animationFrame = true) {
     this.reset();
     for (const [id, effect] of this.active) {
-      if (id === "roll" && document.documentElement.classList.contains("catan-dice-rolling")) continue;
+      // The first synchronous camera paint can precede the dice overlay's
+      // layout effect. Start the field response on a frame after docking.
+      if (id === "roll" && effect.start === undefined &&
+          (!animationFrame || document.documentElement.classList.contains("catan-dice-rolling"))) continue;
       effect.start ??= now;
       const progress = Math.max(0, (now - effect.start) / effect.duration);
       if (progress >= 1) this.active.delete(id);

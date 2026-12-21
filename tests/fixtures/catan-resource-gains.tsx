@@ -50,6 +50,8 @@ function fund(game: CatanGame, playerId: string, resources: Resources) {
 export function resourceGainFixture(scenario: Scenario): Fixture {
   const random = ambientRandom("harvest-2841");
   let game = acceptMap(createCatanGame(seats, 12, max => Math.floor(random() * max)), applyCatanAction);
+  const view = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("initialView");
+  if (view === "map" || view === "battery") sessionStorage.setItem("catan-island-view", JSON.stringify({ game: game.id, view }));
   const viewer = game.players[0].id;
   const reserved = new Set([CITY_VERTEX, SECOND_VERTEX]);
   for (const id of [...reserved]) for (const edgeId of game.board.vertices[id].edges) {
@@ -179,10 +181,11 @@ function Preview() {
       <output data-qa-animation-events>{animationEvents}</output>
       {error && <p role="alert">{error}</p>}
     </details>
-    <CatanDiceOverlay game={state.game} />
     <div className="catan-theme"><main className="catan-shell catan-shell-wide catan-shell-play">
       <CatanGameUI key={state.game.id} game={catanView(state.game, state.viewer)} send={send} busy={false} local={false} afterNotificationSequence={state.game.sequence} />
     </main></div>
+    {/* Match the live route. The map can paint synchronously before the dice overlay mounts. */}
+    <CatanDiceOverlay game={state.game} />
   </>;
 }
 

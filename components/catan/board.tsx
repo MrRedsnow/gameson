@@ -17,6 +17,7 @@ import { useIslandTime } from "./use-island-time";
 import { DEFAULT_CATAN_TIME_OF_DAY, type CatanTimeOfDay } from "@/lib/catan-time-of-day";
 import { buildingTarget } from "./three/building-layout";
 import { useMap } from "./map/use-map";
+import { webglCameraFrames } from "./resource-flights";
 import { useBoardCamera } from "./use-board-camera";
 import { useConstructionPlayback } from "./use-construction-playback";
 import { CatanSeaBackground } from "./sea-background";
@@ -259,11 +260,15 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   useLayoutEffect(() => () => touchLayer("release", 0), [touchLayer, tilted, islandVisible, webgl]);
 
   const paintCamera = useCallback((frame: BoardCameraFrame, base: BoardCameraFrame | null, layerOnly: boolean) => {
+    const svg = svgRef.current;
+    if (svg) {
+      if (webgl) webglCameraFrames.set(svg, frame);
+      else webglCameraFrames.delete(svg);
+    }
     if (!tilted) {
       paintMap(frame, !!base);
       if (webgl) return;
     }
-    const svg = svgRef.current;
     const layer = mapLayerRef.current;
     if (!svg || !layer) return;
     // SVG fallback only. Transform an HTML layer: changing even the root SVG's CSS transform can

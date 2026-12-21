@@ -1,11 +1,16 @@
 import type { Board, Resource } from "@/lib/catan";
+import type { BoardCameraFrame } from "@/lib/catan-camera";
 import type { ResourceGainStep } from "@/lib/catan-resource-gains";
 
 const FLIGHT_MS = 700;
 const FIELD_STAGGER_MS = 60;
 const UNIT_STAGGER_MS = 140;
 const COUNTER_STEP_MS = 120;
-const BOARD = ".catan-board[data-catan-3d]";
+const BOARD = ".catan-board";
+
+// During WebGL gestures the transparent SVG keeps its settled hit areas.
+// Share the camera with the hand without rewriting the SVG on every move.
+export const webglCameraFrames = new WeakMap<SVGSVGElement, BoardCameraFrame>();
 
 type Flight = {
   hexId: number;
@@ -21,14 +26,23 @@ export function resourceArrivals(hand: HTMLElement, board: Board, cells: Record<
   const viewport = ground?.closest(".catan-board-viewport");
   const active = () => ground?.closest(BOARD) && !ground.closest(".is-menu-open");
   function origin(hexId: number) {
-    // The ground group includes the camera's tilt and yaw. The root SVG only
-    // accounts for zoom and pan.
-    const matrix = ground?.getScreenCTM();
     const bounds = viewport?.getBoundingClientRect();
     const hex = board.hexes[hexId];
-    if (!matrix || !bounds || !hex) return;
-    const x = matrix.a * hex.x + matrix.c * hex.y + matrix.e;
-    const y = matrix.b * hex.x + matrix.d * hex.y + matrix.f;
+    if (!ground || !bounds || !hex) return;
+    const svg = ground.ownerSVGElement;
+    const frame = svg && webglCameraFrames.get(svg);
+    let x, y;
+    if (frame) {
+      const rect = svg.getBoundingClientRect();
+      x = rect.left + rect.width / 2 + (hex.x - frame.camera.x) * frame.scale;
+      y = rect.top + rect.height / 2 + (hex.y - frame.camera.y) * frame.scale;
+    } else {
+      // The ground projection also includes tilt and yaw in 3D.
+      const matrix = ground.getScreenCTM();
+      if (!matrix) return;
+      x = matrix.a * hex.x + matrix.c * hex.y + matrix.e;
+      y = matrix.b * hex.x + matrix.d * hex.y + matrix.f;
+    }
     if (x >= Math.max(0, bounds.left) + 12 && x <= Math.min(window.innerWidth, bounds.right) - 12 &&
         y >= Math.max(0, bounds.top) + 12 && y <= Math.min(window.innerHeight, bounds.bottom) - 12) return { x, y };
   }
