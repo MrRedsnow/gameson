@@ -38,6 +38,10 @@ Use the public HTTPS address of the site. For example, a site at
   Register the callback as an authorized redirect URI. Set `GOOGLE_CLIENT_ID`
   and `GOOGLE_CLIENT_SECRET`. Gameson requests the [OpenID Connect scopes](https://developers.google.com/identity/openid-connect/openid-connect)
   `openid profile` and uses only the verified `sub` claim for identity.
+  The optional [Google sign-in logo](../assets/branding/gameson-google.png) is a
+  120 × 120 PNG exported from the [Gameson island artwork](../assets/branding/gameson-island.png).
+  Google applies this branding to the whole OAuth project and [reviews logos for
+  external production apps](https://support.google.com/cloud/answer/15549049).
 * **Apple** requires an [existing App Store app with Sign in with Apple](https://developer.apple.com/documentation/signinwithapple/configuring-your-environment-for-sign-in-with-apple).
   [Associate a Services ID](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web/)
   with its primary App ID and register the domain and callback. Use the Services
