@@ -9,22 +9,36 @@ const { outputFiles } = await build({
   stdin: { resolveDir: root, loader: "tsx", contents: `
     import { createRoot } from "react-dom/client";
     import { flushSync } from "react-dom";
-    import { EndTurnButton, useCatanInteractions, useLocalHandoffVibration } from "./components/catan/interactions";
+    import { EndTurnButton, useCatanInteractions, useLocalGameVibration } from "./components/catan/interactions";
     import { SettingsPanel } from "./components/catan/settings-panel";
     import { applyCatanAction, createCatanGame, catanView, emptyResources } from "./lib/catan";
     const root = createRoot(document.querySelector("main"));
+    const params = new URLSearchParams(location.search);
     const players = ["Anna", "Bob"].map(name => ({ name, id: name }));
     let game = createCatanGame(players, 10, () => 0);
     game.phase = "main";
     game.turn = 1;
     delete game.mapVote;
-    game.players[0].resources = emptyResources(4);
+    for (const player of game.players) player.resources = emptyResources(4);
+    // The deterministic dice always roll two.
+    const site = game.board.hexes.find(hex => hex.number === 2).vertices[0];
+    window.positions = { settlement: site, city: site, road: game.board.vertices[site].edges[0] };
+    if (params.has("setup")) {
+      game.phase = "setup_settlement";
+      game.turn = 0;
+      if (params.get("setup") === "second") game.setupIndex = 3;
+    }
+    if (params.has("production")) {
+      game.phase = "roll";
+      Object.assign(game.board.vertices[site], { owner: params.get("production"), building: "settlement" });
+    }
     window.ends = 0;
     window.pulses = [];
-    Object.defineProperty(navigator, "vibrate", { value: location.search ? undefined : ms => window.pulses.push(ms) });
+    Object.defineProperty(navigator, "vibrate", { value: params.has("unsupported") ? undefined : ms => window.pulses.push(ms) });
+    if (params.has("blocked")) Object.defineProperty(window, "localStorage", { get() { throw new Error("blocked"); } });
     function App({ game, local, disabled, baseline }) {
-      const interactions = useCatanInteractions(catanView(game, "Anna"), baseline);
-      useLocalHandoffVibration(local ? game : null);
+      const interactions = useCatanInteractions(local ? null : catanView(game, "Anna"), baseline);
+      useLocalGameVibration(local ? game : null);
       return <>
         <EndTurnButton disabled={disabled} hold={interactions.hold} onEnd={() => window.ends++} />
         <SettingsPanel open controls={{ no3d: true, view: "map" }} interactions={interactions}
@@ -41,15 +55,22 @@ const { outputFiles } = await build({
 });
 const browser = await chromium.launch({ headless: true });
 try {
-  const page = await browser.newPage({ hasTouch: true });
   const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  await page.route("http://127.0.0.1/**", (route) => route.fulfill({ contentType: "text/html", body: "<main></main>" }));
-  async function load(path = "") {
-    await page.goto("http://127.0.0.1/" + path);
-    await page.addStyleTag({ path: resolve(root, "components/catan/interactions.css") });
-    await page.addScriptTag({ content: outputFiles[0].text });
+  const page = await browser.newPage({ hasTouch: true, isMobile: true });
+  const desktop = await browser.newPage();
+  for (const target of [page, desktop]) {
+    target.on("pageerror", (error) => errors.push(error.message));
+    await target.route("http://127.0.0.1/**", (route) => route.fulfill({ contentType: "text/html", body: "<main></main>" }));
   }
+  async function load(path = "", target = page) {
+    await target.goto("http://127.0.0.1/" + path);
+    await target.addStyleTag({ path: resolve(root, "components/catan/interactions.css") });
+    await target.addScriptTag({ content: outputFiles[0].text });
+  }
+  await load("", desktop);
+  await expect(desktop.getByRole("checkbox", { name: "Zugende absichern" })).not.toBeChecked();
+  await expect(desktop.getByRole("checkbox", { name: "Vibration" })).not.toBeChecked();
+  await desktop.close();
   await load();
   const end = page.getByRole("button", { name: "Zug beenden", exact: true });
   const hold = page.getByRole("checkbox", { name: "Zugende absichern" });
@@ -58,11 +79,23 @@ try {
   const pulses = () => page.evaluate(() => window.pulses);
   const update = (props) => page.evaluate((options) => window.update(options), props);
   const purchase = { move: { type: "buy_development" } };
+  const positions = await page.evaluate(() => window.positions);
+  const buildPiece = (building) => ({ move: { type: "build", building, position: positions[building] } });
+  await expect(hold).toBeChecked();
+  await expect(vibration).toBeChecked();
+  await end.tap();
+  assert.equal(await ends(), 0, "A fresh touch device protects the turn by default");
+  await update(purchase);
+  assert.deepEqual(await pulses(), [12]);
+  await hold.uncheck();
+  await vibration.uncheck();
+  await load();
   await expect(hold).not.toBeChecked();
   await expect(vibration).not.toBeChecked();
   await end.tap();
   assert.equal(await ends(), 1);
   await update(purchase);
+  await update({ move: { type: "bank_trade", give: "wood", receive: "ore" } });
   await hold.check();
   await vibration.check();
   assert.deepEqual(await pulses(), []);
@@ -122,12 +155,49 @@ try {
   assert.deepEqual(await pulses(), [], "Another player's turn is silent");
   await update({ actor: "Bob", move: { type: "end_turn" } });
   assert.deepEqual(await pulses(), [24], "The online player is notified at the start of their turn");
+  await load("?production=Anna");
+  await update({ move: { type: "roll" } });
+  await update();
+  assert.deepEqual(await pulses(), [12], "The dice payout pulses once");
+  await update(buildPiece("city"));
+  assert.deepEqual(await pulses(), [12, 16], "An upgrade and its payment give a single pulse");
+  await update({ move: { type: "end_turn" } });
+  await update({ actor: "Bob", move: { type: "roll" } });
+  assert.deepEqual(await pulses(), [12, 16, 12], "Two resources from another player's roll give one pulse");
+  await load("?production=Bob");
+  await update({ move: { type: "roll" } });
+  await update({ move: { type: "end_turn" } });
+  await update({ actor: "Bob", move: { type: "roll" } });
+  await update({ actor: "Bob", ...buildPiece("road") });
+  assert.deepEqual(await pulses(), [], "Other players' resources and construction are silent");
+  await load("?setup=second");
+  await update(buildPiece("settlement"));
+  assert.deepEqual(await pulses(), [16], "Starting resources and a free settlement share one pulse");
+  await update(buildPiece("road"));
+  assert.deepEqual(await pulses(), [16, 24], "The last setup road and the first turn share one pulse");
+  await load("?setup");
+  await update(buildPiece("settlement"));
+  await update(buildPiece("road"));
+  assert.deepEqual(await pulses(), [16, 16], "An online player feels both free placements without a payment receipt");
+  await load("?setup");
+  await update({ local: true });
+  await update({ local: true, ...buildPiece("settlement") });
+  await update({ local: true, ...buildPiece("road") });
+  assert.deepEqual(await pulses(), [16, 24], "A free build followed by a road and handoff gives one pulse per action");
   await load();
   await update({ local: true });
+  await update({ local: true, move: { type: "bank_trade", give: "wood", receive: "ore" } });
   await update({ local: true, move: { type: "end_turn" } });
-  assert.deepEqual(await pulses(), [24], "The next player receives one pulse at handoff");
+  assert.deepEqual(await pulses(), [12, 24], "Local trade gains and turn handoffs each pulse once");
+  await load("?blocked");
+  await expect(hold).toBeChecked();
+  await expect(vibration).toBeChecked();
+  await vibration.uncheck();
+  await update(purchase);
+  assert.deepEqual(await pulses(), [], "Opting out still works when storage is unavailable");
   await load("?unsupported");
   await expect(vibration).toHaveCount(0);
+  await expect(hold).toBeChecked();
   await update(purchase);
   assert.deepEqual(errors, []);
 } finally {

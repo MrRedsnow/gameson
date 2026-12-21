@@ -216,8 +216,10 @@ incoming offers open the relevant area.
   in a request for those quantities. Choose a recipient and review before sending.
 - The gear menu has two optional device preferences under **Bedienung**.
   **Zugende absichern** requires a 0.7-second hold on **Zug beenden**.
-  **Vibration** gives short pulses for purchases, incoming offers and your
-  turn on supported devices. Both settings start off.
+  **Vibration** gives a short pulse when you receive resources, build, buy a
+  card, get a trade offer or start your turn. Both settings default to on for
+  touch-first devices and off for mouse users. Saved choices take precedence.
+  Vibration is only available in browsers that support it.
 - A three-step setup guide explains placement and production probabilities. It
   can be skipped or reopened during setup.
 - Development cards are grouped by type and availability; an older playable

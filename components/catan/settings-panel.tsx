@@ -91,7 +91,7 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
         <input type="checkbox" aria-label="Zugende absichern" aria-describedby={`${controlHelpId}-hold`} checked={interactions.hold} onChange={(event) => interactions.setHold(event.target.checked)} />
       </label>
       {interactions.vibration !== null && <label className="catan-ambient-preference">
-        <span><strong>Vibration</strong><small id={`${controlHelpId}-vibration`}>Bei Käufen, eingehenden Angeboten und zu Beginn deines Zuges.</small></span>
+        <span><strong>Vibration</strong><small id={`${controlHelpId}-vibration`}>Wenn du Rohstoffe erhältst, baust, Karten kaufst, Angebote bekommst oder am Zug bist.</small></span>
         <input type="checkbox" aria-label="Vibration" aria-describedby={`${controlHelpId}-vibration`} checked={interactions.vibration} onChange={(event) => interactions.setVibration(event.target.checked)} />
       </label>}
     </fieldset>}

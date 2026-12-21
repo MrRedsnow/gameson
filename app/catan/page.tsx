@@ -11,7 +11,7 @@ import { CatanDiceOverlay } from "@/components/catan/dice";
 import { LobbyPlayerColors } from "@/components/catan/lobby-player-colors";
 import { useBuildHandoff } from "@/components/catan/use-build-handoff";
 import { useLocalCheatTimer } from "@/components/catan/use-local-cheat-timer";
-import { useLocalHandoffVibration } from "@/components/catan/interactions";
+import { useLocalGameVibration } from "@/components/catan/interactions";
 import { CHEAT_WINDOW_MS, DEFAULT_TARGET_POINTS, PLAYER_COLORS, applyCatanAction, catchCatanCheat, catanView, createCatanGame, isCatanPlayerColor, localActorId, type CatanAction, type CatanGame } from "@/lib/catan";
 import { buildHandoffViewer } from "@/lib/catan-build-handoff";
 import { restoreLocalSeen } from "@/lib/catan-notifications";
@@ -267,7 +267,7 @@ function CatanEntry() {
     setLocalGame(next);
   };
   useLocalCheatTimer(localGame, saveLocalGame);
-  useLocalHandoffVibration(localGame);
+  useLocalGameVibration(localGame);
   const acceptState = useCallback((next: LobbyState, baseline = false) => {
     setConnected(true);
     if (stateRef.current?.lobby.id === next.lobby.id && stateRef.current.lobby.revision >= next.lobby.revision) return;

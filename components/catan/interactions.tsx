@@ -4,12 +4,19 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncEx
 import { Check, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { isTradeRecipient, localActorId, type CatanGame, type CatanView } from "@/lib/catan";
+import { constructionBatch } from "@/lib/catan-construction";
+
+const coarsePointer = typeof window !== "undefined" ? window.matchMedia?.("(pointer: coarse)") : undefined;
 
 function deviceOption(key: string) {
   let unsaved: boolean | undefined;
   const read = () => {
     if (unsaved !== undefined) return unsaved;
-    try { return window.localStorage.getItem(key) === "true"; } catch { return false; }
+    try {
+      const saved = window.localStorage.getItem(key);
+      if (saved === "true" || saved === "false") return saved === "true";
+    } catch { /* Use the device default when storage is blocked. */ }
+    return coarsePointer?.matches ?? false;
   };
   const write = (value: boolean) => {
     try { window.localStorage.setItem(key, String(value)); unsaved = undefined; }
@@ -20,7 +27,12 @@ function deviceOption(key: string) {
     const storage = (event: StorageEvent) => { if (!event.key || event.key === key) listener(); };
     window.addEventListener("storage", storage);
     window.addEventListener(key, listener);
-    return () => { window.removeEventListener("storage", storage); window.removeEventListener(key, listener); };
+    coarsePointer?.addEventListener("change", listener);
+    return () => {
+      window.removeEventListener("storage", storage);
+      window.removeEventListener(key, listener);
+      coarsePointer?.removeEventListener("change", listener);
+    };
   };
   return { read, write, subscribe };
 }
@@ -29,42 +41,44 @@ const holdOption = deviceOption("catan-hold-end-turn");
 const vibrationOption = deviceOption("catan-vibration-enabled");
 const vibrationSetting = () => typeof window.navigator.vibrate === "function" ? vibrationOption.read() : null;
 
-// Only confirmed events for this player can trigger a pulse. A free build has no payment receipt.
+// One pulse per confirmed update, even when a new settlement also grants resources.
 function vibrateForChange(before: CatanGame | CatanView, game: CatanGame | CatanView, playerId: string, handoff = false) {
   if (document.hidden || !vibrationSetting()) return;
   const newTurn = game.phase !== "map_vote" && game.phase !== "finished" && game.players[game.currentPlayer].id === playerId
     && (before.phase === "map_vote" || before.turn !== game.turn || before.currentPlayer !== game.currentPlayer);
   const offer = (handoff || game.trade?.id !== before.trade?.id) && isTradeRecipient(game.trade, playerId);
-  const purchase = game.notifications?.some((notice) => notice.id > before.sequence && notice.playerId === playerId &&
-    ((notice.kind === "card" && notice.tone === "gain") || (notice.kind === "resources" && notice.tone === "loss" && notice.title === "Baukosten")));
-  const duration = newTurn ? 24 : offer ? 18 : purchase ? 12 : 0;
+  const built = constructionBatch(before, game)?.events.some((event) => event.ownerId === playerId);
+  const gain = game.notifications?.some((notice) => notice.id > before.sequence && notice.id <= game.sequence &&
+    notice.playerId === playerId && notice.tone === "gain" && (notice.kind === "resources" || notice.kind === "card"));
+  const duration = newTurn ? 24 : offer ? 18 : built ? 16 : gain ? 12 : 0;
   if (!duration) return;
   try { window.navigator.vibrate(duration); } catch { /* Device policy may block haptics. */ }
 }
 
-export function useCatanInteractions(game: CatanView, animationBaseline = 0) {
+export function useCatanInteractions(game: CatanView | null, animationBaseline = 0) {
   const hold = useSyncExternalStore(holdOption.subscribe, holdOption.read, () => false);
   const vibration = useSyncExternalStore(vibrationOption.subscribe, vibrationSetting, () => null);
   const previous = useRef({ game, animationBaseline });
   useEffect(() => {
     const last = previous.current;
-    const sameViewer = game.id === last.game.id && game.me?.id === last.game.me?.id && last.animationBaseline === animationBaseline;
-    if (sameViewer && game.sequence <= last.game.sequence) return;
+    if (game && last.game && game.id === last.game.id && game.me?.id === last.game.me?.id && last.animationBaseline === animationBaseline) {
+      if (game.sequence <= last.game.sequence) return;
+      if (game.me) vibrateForChange(last.game, game, game.me.id);
+    }
     previous.current = { game, animationBaseline };
-    if (sameViewer && game.me) vibrateForChange(last.game, game, game.me.id);
   }, [game, animationBaseline]);
   return { hold, setHold: holdOption.write, vibration, setVibration: vibrationOption.write };
 }
 
-// The private view unmounts at a local handoff. Notify the next player while the hand is covered.
-export function useLocalHandoffVibration(game: CatanGame | null) {
+// Observe local games once at page level, even when the previous hand stays visible during a build.
+export function useLocalGameVibration(game: CatanGame | null) {
   const previous = useRef(game);
   useEffect(() => {
     const last = previous.current;
     previous.current = game;
     if (!last || !game || game.id !== last.id || game.sequence <= last.sequence) return;
     const actor = localActorId(game);
-    if (actor !== localActorId(last)) vibrateForChange(last, game, actor, true);
+    vibrateForChange(last, game, actor, actor !== localActorId(last));
   }, [game]);
 }
 

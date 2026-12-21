@@ -102,7 +102,7 @@ async function assertScoreboard(page, expanded) {
   await play.locator(".catan-status-roll").tap();
   await expect(scoreboard).toBeHidden();
 
-  await play.getByRole("button", { name: "Zug beenden", exact: true }).click();
+  await play.getByRole("button", { name: "Zug beenden", exact: true }).click({ delay: 800 });
   await expect(play.locator(".catan-status-player-name")).toHaveText("Benjamin Alexander");
   await expect(activeStats).toHaveAttribute("data-catan-status-player-stats", "qa-1");
   await expect(activeStats.locator("[data-catan-status-player-points]")).toHaveText(/^4\b/);
@@ -309,7 +309,7 @@ async function assertCheatMenu() {
   await expect(hint).toHaveText(original);
   await expect(cards).toBeEnabled();
 
-  await page.getByRole("button", { name: "Zug beenden", exact: true }).tap();
+  await page.getByRole("button", { name: "Zug beenden", exact: true }).click({ delay: 800 });
   await expect(cards).toBeDisabled();
   await tapCards(5, counter);
   await expect(panel).toHaveCount(0);

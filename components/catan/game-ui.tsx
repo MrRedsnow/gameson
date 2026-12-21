@@ -265,7 +265,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   };
   const activity = useCatanActivity(game, afterNotificationSequence, onActivityRead);
   const sounds = useCatanSounds(game, animationBaseline);
-  const interactions = useCatanInteractions(game, animationBaseline);
+  const interactions = useCatanInteractions(local ? null : game, animationBaseline);
   const ambient = useAmbientPreference();
   const water = useWaterPreference();
   const mapTheme = useMapThemePreference();
