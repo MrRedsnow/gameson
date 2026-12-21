@@ -249,8 +249,11 @@ test("sichtbare Catan-Partie mit echter Zufallskarte und hörbaren Sounds", asyn
     for (const seat of seats) await expect(patchNotes(seat.page)).toHaveCount(0);
     await host.page.getByRole("button", { name: "Partie starten", exact: true }).click();
     reference = seats.find((seat) => seat.name === viewerName);
+    await Promise.all(seats.map(seat =>
+      expect(patchNotes(seat.page).getByRole("button", { name: /^Zur Kartenabstimmung in \d+ s$/ })).toBeDisabled()
+    ));
     for (const seat of seats) {
-      await patchNotes(seat.page).getByRole("button", { name: "Zur Kartenabstimmung" }).click();
+      await patchNotes(seat.page).getByRole("button", { name: "Zur Kartenabstimmung", exact: true }).click({ timeout: 45000 });
       await expect(patchNotes(seat.page)).toHaveCount(0);
       const mute = button(seat.page, "Soundeffekte ausschalten");
       await expect(mute).toHaveAttribute("aria-pressed", "true");

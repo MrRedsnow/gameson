@@ -24,6 +24,8 @@ const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("gameson
 const view = tab => tab.locator("[data-catan-view]");
 const button = (tab, name) => tab.getByRole("button", { name, exact: true });
 const patchNotes = tab => tab.getByRole("dialog", { name: "Neu in Catan" });
+const patchDate = "21. Dezember 2026";
+const patchKey = "gameson-catan-patch-notes-v2";
 
 async function start(participants, replace = false) {
   await page.getByRole("button", { name: /^Ein Gerät für alle/ }).click();
@@ -82,13 +84,37 @@ async function checkHand(player) {
 
 try {
   await page.goto("/catan");
+  await page.evaluate(date => localStorage.setItem("gameson-catan-patch-notes-v1", date), patchDate);
   await start(names);
   const initial = await saved();
+  await locked(page, names[0]);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await button(page, "Ich bin " + names[0]).click();
+  const notes = patchNotes(page);
+  const countdown = notes.getByRole("button", { name: /^Zur Kartenabstimmung in \d+ s$/ });
+  const close = button(notes, "Patch-Notes schließen");
+  await expect(notes).toContainText("Zug beenden");
+  await expect(countdown).toBeDisabled();
+  await expect(countdown).toBeInViewport({ ratio: 1 });
+  await expect(close).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(notes).toBeVisible();
+  await page.locator('[data-slot="dialog-overlay"]').click({ position: { x: 8, y: 8 } });
+  await expect(notes).toBeVisible();
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), patchKey), null);
+
+  // Reloading during the countdown must not acknowledge the notes.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  const beforeUnlock = performance.now();
   await unlock(page, names[0], "detailed");
-  await expect(patchNotes(page)).toBeVisible();
-  await expect(patchNotes(page)).toContainText("Zug beenden");
-  await button(page, "Zur Kartenabstimmung").click();
-  await expect(patchNotes(page)).toHaveCount(0);
+  await expect(countdown).toBeDisabled();
+  await expect(close).toBeEnabled({ timeout: 30000 });
+  assert.ok(performance.now() - beforeUnlock >= 20000, "Patch notes must stay locked for 20 seconds.");
+  await button(notes, "Zur Kartenabstimmung").click();
+  await expect(notes).toHaveCount(0);
+  const acknowledged = await page.evaluate(key => localStorage.getItem(key), patchKey);
+  assert.equal(acknowledged, patchDate);
   assert.ok(downloads.some(url => url.includes("/ground/")));
   assert.ok(downloads.some(url => url.includes("/scene-")));
   assert.deepEqual(await saved(), initial, "Loading 3D must not write to the saved game.");
@@ -163,15 +189,16 @@ try {
   // workers here so a prior offline cache cannot hide the simulated failure.
   const missing = await browser.newPage({ baseURL, serviceWorkers:"block" });
   const data = await saved();
-  await missing.addInitScript(game => localStorage.setItem("gameson-catan-local-v1", JSON.stringify(game)), data);
+  await missing.addInitScript(({ game, key, date }) => {
+    localStorage.setItem("gameson-catan-local-v1", JSON.stringify(game));
+    localStorage.setItem(key, date);
+  }, { game: data, key: patchKey, date: acknowledged });
   await missing.route("**/chunks/scene-*.js", route => route.abort());
   await missing.goto("/catan?local=1");
   await locked(missing, names[0]);
   await button(missing, "Ich bin " + names[0]).click();
-  await expect(patchNotes(missing)).toBeVisible();
-  await missing.keyboard.press("Escape");
-  await expect(patchNotes(missing)).toHaveCount(0);
   await expect(missing.getByText(/3D ist gerade nicht verfügbar/)).toBeVisible({timeout:15000});
+  await expect(patchNotes(missing)).toHaveCount(0);
   await ready(missing, "map");
   await expect(button(missing, "Akzeptieren")).toBeEnabled();
   await missing.close();

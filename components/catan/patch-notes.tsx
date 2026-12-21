@@ -6,8 +6,9 @@ import { GameDialog } from "@/components/game-entry";
 import { Button } from "@/components/ui/button";
 import { storePreference } from "./store-preference";
 
-const STORAGE_KEY = "gameson-catan-patch-notes-v1";
+const STORAGE_KEY = "gameson-catan-patch-notes-v2";
 const PATCH_DATE = "21. Dezember 2026";
+const READ_SECONDS = 20;
 const changes = [
   {
     Icon: ArrowLeftRight, title: "Bauen und handeln",
@@ -41,15 +42,31 @@ function isNewPatch() {
 
 export function CatanPatchNotes() {
   const [open, setOpen] = useState(isNewPatch);
+  const [remaining, setRemaining] = useState(READ_SECONDS);
   useEffect(() => {
-    if (open) shownWithoutStorage = !storePreference(STORAGE_KEY, PATCH_DATE);
+    if (!open) return;
+    const deadline = performance.now() + READ_SECONDS * 1000;
+    let timer = window.setTimeout(tick, 1000);
+    function tick() {
+      const ms = Math.max(0, deadline - performance.now());
+      setRemaining(Math.ceil(ms / 1000));
+      if (ms > 0) timer = window.setTimeout(tick, Math.min(ms, 1000));
+    }
+    return () => window.clearTimeout(timer);
   }, [open]);
   if (!open) return null;
 
-  const close = () => setOpen(false);
-  return <GameDialog theme="catan" kicker={`Patch-Notes · ${PATCH_DATE}`} title="Neu in Catan"
-    closeLabel="Patch-Notes schließen" onClose={close}
-    footer={<Button className="game-accept-action" onClick={close}>Zur Kartenabstimmung</Button>}>
+  const locked = remaining > 0;
+  const close = () => {
+    if (locked) return;
+    shownWithoutStorage = !storePreference(STORAGE_KEY, PATCH_DATE);
+    setOpen(false);
+  };
+  return <GameDialog theme="catan" className="catan-patch-dialog" kicker={`Patch-Notes · ${PATCH_DATE}`} title="Neu in Catan"
+    closeLabel="Patch-Notes schließen" busy={locked} onClose={close}
+    footer={<Button className="game-accept-action tabular-nums" disabled={locked} onClick={close}>
+      Zur Kartenabstimmung{locked && ` in ${remaining} s`}
+    </Button>}>
     <ul className="catan-patch-notes">
       {changes.map(({ Icon, title, text }) => <li key={title}>
         <Icon aria-hidden="true" />

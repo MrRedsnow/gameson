@@ -339,6 +339,9 @@
 .catan-dialog [data-slot=dialog-description] { color:#bdcbd0; font-size:1rem; }
 /* Keep the bottom navigation below the portaled patch notes and their backdrop. */
 .catan-play.is-map-vote { isolation:isolate; }
+.game-dialog.catan-patch-dialog { display:flex; flex-direction:column; gap:0; }
+.catan-patch-dialog .game-dialog-body { overflow-y:auto; overscroll-behavior:contain; }
+.catan-patch-dialog .game-accept-action:disabled { opacity:1; color:var(--muted-foreground); background:transparent; border-color:var(--border); }
 .catan-patch-notes { display:grid; gap:14px; margin:0; padding:0; list-style:none; line-height:1.4; }
 .catan-patch-notes li { display:grid; grid-template-columns:20px 1fr; gap:12px; }
 .catan-patch-notes svg { width:20px; height:20px; margin-top:1px; color:var(--primary); }
