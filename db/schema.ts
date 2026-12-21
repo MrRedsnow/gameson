@@ -109,6 +109,13 @@ export const accounts = sqliteTable("accounts", {
   avatar: text("avatar"),
 }, (t) => [uniqueIndex("idx_accounts_identity").on(t.identityHash)]);
 
+export const initialPhotos = sqliteTable("initial_photos", {
+  accountId: text("account_id").primaryKey().references(() => accounts.id),
+  provider: text("provider").notNull(),
+  url: text("url").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+}, (t) => [index("idx_initial_photos_expiry").on(t.expiresAt)]);
+
 export const accountSessions = sqliteTable("account_sessions", {
   tokenHash: text("token_hash").primaryKey(),
   accountId: text("account_id").notNull().references(() => accounts.id),

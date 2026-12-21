@@ -24,6 +24,7 @@ db.exec(await readFile(resolve(root, "drizzle/0013_catan_island_size.sql"), "utf
 db.exec(await readFile(resolve(root, "drizzle/0014_catan_map_theme.sql"), "utf8"));
 db.exec(await readFile(resolve(root, "drizzle/0015_catan_time_of_day.sql"), "utf8"));
 db.exec(await readFile(resolve(root, "drizzle/0016_catan_accounts.sql"), "utf8"));
+db.exec(await readFile(resolve(root, "drizzle/0017_initial_photos.sql"), "utf8"));
 db.exec("CREATE TABLE rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
 // Use actual SQLite and the real HTTP handlers. Only the Workers binding is
 // replaced, so CAS, constraints, projection and request validation are exercised.
@@ -57,6 +58,7 @@ await build({ stdin: { resolveDir: root, contents: `
     export { GET, POST } from "./app/api/catan/route";
     export { GET as leaderboard } from "./app/api/catan/leaderboard/route";
     export { GET as profile, POST as update } from "./app/api/account/route";
+    export { GET as photo } from "./app/api/account/photo/route";
     export { signIn } from "./lib/account-server";
   ` }, outfile: out, bundle: true, platform: "node", format: "cjs", logLevel: "silent",
   plugins: [{ name: "d1-test", setup(build) {
@@ -65,7 +67,7 @@ await build({ stdin: { resolveDir: root, contents: `
     build.onLoad({ filter: /.*/, namespace: "test" }, ({ path }) => ({ contents: path === "db" ? "export const getD1=()=>globalThis.catanTestDB; export const ensureSchema=async()=>{};" : "export const env={get CATAN_LIVE(){return globalThis.catanTestLiveBinding}}; export const waitUntil=(promise)=>globalThis.catanTestWaitUntil(promise);", loader: "js" }));
   } }],
 });
-const { GET, POST, profile, update, signIn, leaderboard } = createRequire(import.meta.url)(out);
+const { GET, POST, profile, update, signIn, leaderboard, photo } = createRequire(import.meta.url)(out);
 after(async () => { await Promise.allSettled(publicationRetries); db.close(); delete globalThis.catanTestDB; delete globalThis.catanTestLiveBinding; delete globalThis.catanTestWaitUntil; await rm(out, { force: true }); });
 let requestId = 0;
 // Every request comes from its own address unless a test models one shared network.
@@ -912,8 +914,8 @@ test("Catan lists waiting lobbies locally and running rounds across networks, ev
 
 const origin = "https://gameson.test";
 const requestWith = (cookie, path = "/api/account") => new Request(origin + path, { headers: { cookie } });
-async function login(subject, provider = "steam") {
-  const full = await signIn(requestWith(""), provider, subject);
+async function login(subject, provider = "steam", getPhoto) {
+  const full = await signIn(requestWith(""), provider, subject, getPhoto);
   assert.match(full, /^__Host-gameson-session=.+; Path=\/; HttpOnly; SameSite=Lax; .+; Secure$/);
   const cookie = full.split(";")[0];
   const { profile: account } = await (await profile(requestWith(cookie))).json();
@@ -1018,6 +1020,75 @@ leaderboardTest("Guest wins stay private until confirmed, survive skipping, and 
   assert.deepEqual(board.entries.map(e => [e.rank, e.wins]), [[1, 2]]);
   assert.ok(board.entries.some(e => e.id === b.account.id));
   assert.ok(!board.entries.some(e => e.id === a.account.id));
+});
+
+// Minimal JPEG frame header at the thumbnail size for the existing avatar validator.
+const thumbnail = "data:image/jpeg;base64," + Buffer.from("ffd8ffc0000b0800a000a001011100ffd9", "hex").toString("base64");
+const googlePic = "https://lh3.googleusercontent.com/a-/test_photo=s96-c";
+const requestPhoto = (cookie, id) => photo(new Request(origin + "/api/account/photo", {
+  headers: { cookie, "X-Gameson-Account": id },
+}));
+
+leaderboardTest("Only a new account imports its provider picture, without exposing the source URL", async () => {
+  let calls = 0;
+  const firstLogin = () => login("with-photo", "google", async () => { calls++; return googlePic; });
+  const { cookie, account } = await firstLogin();
+  const pending = await (await profile(requestWith(cookie))).json();
+  assert.equal(pending.initialPhoto, true);
+  assert.equal(JSON.stringify(pending).includes(googlePic), false);
+  assert.equal((await requestPhoto("", account.id)).status, 403);
+  assert.equal((await requestPhoto(cookie, "different-account")).status, 403);
+  const savedFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => {
+      assert.equal(url, googlePic);
+      assert.equal(init.redirect, "manual");
+      assert.equal(new Headers(init.headers).has("cookie"), false);
+      return new Response(new Uint8Array([255, 216, 255, 217]), { headers: { "content-type": "image/jpeg" } });
+    };
+    const result = await requestPhoto(cookie, account.id);
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get("content-type"), "image/jpeg");
+    assert.match(result.headers.get("cache-control"), /no-store/);
+  } finally { globalThis.fetch = savedFetch; }
+  await edit(account, cookie, "profile", { name: "Rosa" });
+  const imported = await (await edit(account, cookie, "initial-photo", { avatar: thumbnail })).json();
+  assert.deepEqual(imported.profile, { ...account, name: "Rosa", avatar: thumbnail });
+  assert.equal((await requestPhoto(cookie, account.id)).status, 404);
+  await edit(account, cookie, "profile", { name: "Rosa", avatar: null });
+  assert.equal((await firstLogin()).account.avatar, null);
+  assert.equal(calls, 1);
+});
+
+leaderboardTest("Manual removal, expiry and provider failure all leave the profile usable", async () => {
+  for (const reason of ["remove", "expire", "missing", "offline"]) {
+    const { cookie, account } = await login(reason, "steam", async () => {
+      if (reason === "offline") throw new Error("provider unavailable");
+      if (reason === "missing") return null;
+      return "https://avatars.steamstatic.com/" + "a".repeat(40) + "_full.jpg";
+    });
+    if (reason === "remove") await edit(account, cookie, "profile", { name: "Robin", avatar: null });
+    if (reason === "expire") db.prepare("UPDATE initial_photos SET expires_at = 0 WHERE account_id = ?").run(account.id);
+    const late = await edit(account, cookie, "initial-photo", { avatar: thumbnail });
+    assert.equal((await late.json()).profile.avatar, null);
+    const saved = await edit(account, cookie, "profile", { name: "Robin", avatar: thumbnail });
+    assert.equal((await saved.json()).profile.avatar, thumbnail);
+  }
+});
+
+leaderboardTest("The avatar endpoint accepts no redirects, oversized files or active content", async () => {
+  const { cookie, account } = await login("photo-limits", "google", async () => googlePic);
+  const original = globalThis.fetch;
+  try {
+    for (const response of [
+      Response.redirect("https://other.test/"),
+      new Response("<svg/>", { headers: { "content-type": "image/svg+xml" } }),
+      new Response(new Uint8Array(2 * 1024 * 1024 + 1), { headers: { "content-type": "image/png" } }),
+    ]) {
+      globalThis.fetch = async () => response;
+      assert.equal((await requestPhoto(cookie, account.id)).status, 404);
+    }
+  } finally { globalThis.fetch = original; }
 });
 
 leaderboardTest("Profile updates require a valid session, the current profile and a thumbnail", async () => {

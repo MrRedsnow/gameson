@@ -86,7 +86,7 @@ const waitingLobby = {
 };
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
-async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listing = { lobbies: [], rounds: [] }, profile = null } = {}) {
+async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listing = { lobbies: [], rounds: [] }, profile = null, entries = [] } = {}) {
   let nextId = 0; let clock = 0;
   const frames = new Map(); const intervals = new Map(); const stored = new Map([[SESSION_KEY, JSON.stringify(session)]]);
   const timeouts = new Map();
@@ -143,6 +143,9 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listi
       gets.push(url);
       if (url === "/api/account") {
         return Promise.resolve({ ok: true, json: async () => ({ profile, guestWins: 0, providers: ["steam"] }) });
+      }
+      if (url === "/api/catan/leaderboard?offset=0") {
+        return Promise.resolve({ ok: true, json: async () => ({ entries, hasMore: false, myId: profile?.id ?? null }) });
       }
       if (storedPrompt && url === `/api/catan?lobby=${session.lobbyId}`) {
         assert.equal(options.headers.Authorization, `Bearer ${session.token}`);
@@ -244,6 +247,35 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listi
     },
   };
 }
+
+test("Guests can read the leaderboard and go directly to Gameson sign-in", async (t) => {
+  const env = await harness(t, { entries: [{ id: "winner", name: "Lina", avatar: null, rank: 1, wins: 3 }] });
+  await env.leave(); await env.resolvePost();
+  await env.click(button => button.textContent === "Globale Rangliste");
+  assert.match(env.container.textContent, /Melde dich an, um an der Rangliste teilzunehmen/);
+  assert.match(env.container.textContent, /Gastsiege aus diesem Browser/);
+  assert.match(env.container.textContent, /Lina.*3/);
+  await env.click(button => button.textContent === "Jetzt anmelden");
+  assert.equal(env.find(node => node.getAttribute("aria-label") === "Rangliste schließen"), null);
+  assert.match(env.container.textContent, /Mit Steam anmelden/);
+  assert.match(env.container.textContent, /Ohne Konto fortfahren/);
+});
+
+test("The empty leaderboard invites guests to sign in", async (t) => {
+  const env = await harness(t);
+  await env.leave(); await env.resolvePost();
+  await env.click(button => button.textContent === "Globale Rangliste");
+  assert.match(env.container.textContent, /Jetzt anmelden/);
+  assert.match(env.container.textContent, /die ersten Catan-Siege/);
+});
+
+test("A signed-in player without wins sees no leaderboard sign-in prompt", async (t) => {
+  const env = await harness(t, { profile: { id: "new", name: "Pia", avatar: null } });
+  await env.leave(); await env.resolvePost();
+  await env.click(button => button.textContent === "Globale Rangliste");
+  assert.match(env.container.textContent, /die ersten Catan-Siege/);
+  assert.doesNotMatch(env.container.textContent, /Melde dich an|Jetzt anmelden/);
+});
 
 test("Catan offers sign-in in the lobby and mode selection without forcing a welcome prompt", async (t) => {
   const env = await harness(t);

@@ -1,5 +1,6 @@
 import { ensureSchema, getD1 } from "../db";
 import { requestOrigin } from "./request-origin";
+import { providerPhoto } from "./provider-photo";
 import type { Profile } from "./account";
 
 const DAY = 86400;
@@ -37,7 +38,7 @@ async function digest(value: string) {
 }
 
 // Only the server-side provider callback supplies the verified subject.
-export async function signIn(request: Request, provider: string, subject: string) {
+export async function signIn(request: Request, provider: string, subject: string, getPhoto?: () => Promise<string | null>) {
   await ensureSchema();
   const identity = await digest(JSON.stringify([provider, subject]));
   const db = getD1();
@@ -45,14 +46,24 @@ export async function signIn(request: Request, provider: string, subject: string
   const id = crypto.randomUUID();
   const previous = readToken(request, SESSION);
   const lifetime = 90 * DAY;
-  await db.batch([
+  const [, created] = await db.batch([
     db.prepare("DELETE FROM account_sessions WHERE expires_at <= ? OR token_hash = ?")
       .bind(Date.now(), previous ? await digest(previous) : null),
-    db.prepare("INSERT INTO accounts (id, identity_hash, name) VALUES (?, ?, ?) ON CONFLICT(identity_hash) DO NOTHING")
+    db.prepare("INSERT INTO accounts (id, identity_hash, name) VALUES (?, ?, ?) ON CONFLICT(identity_hash) DO NOTHING RETURNING id")
       .bind(id, identity, `Spieler ${id.slice(0, 6)}`),
     db.prepare("INSERT INTO account_sessions (token_hash, account_id, expires_at) SELECT ?, id, ? FROM accounts WHERE identity_hash = ?")
       .bind(await digest(token), Date.now() + lifetime * 1000, identity),
+    db.prepare("DELETE FROM initial_photos WHERE expires_at <= ?").bind(Date.now()),
   ]);
+  // Only the transaction that creates the account gets to propose a picture.
+  // A later login must respect a player's decision to remove their photo.
+  if (created.results.length && getPhoto) {
+    try {
+      const url = providerPhoto(provider, await getPhoto());
+      if (url) await db.prepare("INSERT INTO initial_photos (account_id, provider, url, expires_at) VALUES (?, ?, ?, ?)")
+        .bind(id, provider, url, Date.now() + 600000).run();
+    } catch { /* Missing or unavailable avatars never block a valid sign-in. */ }
+  }
   return cookie(request, SESSION, token, lifetime);
 }
 
@@ -91,14 +102,21 @@ export async function catanSeatOwner(request: Request) {
 export async function accountDetails(request: Request, accountId: string | null) {
   if (!accountId) return { profile: null, guestWins: 0 };
   const db = getD1();
-  const profile = await db.prepare("SELECT id, name, avatar FROM accounts WHERE id = ?").bind(accountId).first<Profile>();
+  const rowWithPhoto = await db.prepare(`
+    SELECT id, name, avatar, EXISTS(
+      SELECT 1 FROM initial_photos WHERE account_id = accounts.id AND expires_at > ?
+    ) AS pending FROM accounts WHERE id = ?
+  `).bind(Date.now(), accountId).first<Profile & { pending: number }>();
+  if (!rowWithPhoto) return { profile: null, guestWins: 0 };
+  const { pending, ...profile } = rowWithPhoto;
+  const details = pending && !profile.avatar ? { profile, initialPhoto: true } : { profile };
   const guestHash = await currentGuestHash(request);
-  if (!guestHash) return { profile, guestWins: 0 };
+  if (!guestHash) return { ...details, guestWins: 0 };
   const row = await db.prepare(`
     SELECT COUNT(*) AS wins FROM catan_wins WHERE guest_hash = ?
     HAVING COUNT(*) > COALESCE((SELECT wins FROM catan_guest_skips WHERE guest_hash = ? AND account_id = ?), 0)
   `).bind(guestHash, guestHash, accountId).first<{ wins: number }>();
-  return { profile, guestWins: row?.wins ?? 0 };
+  return { ...details, guestWins: row?.wins ?? 0 };
 }
 
 export async function resolveGuestWins(request: Request, accountId: string, claim: boolean) {

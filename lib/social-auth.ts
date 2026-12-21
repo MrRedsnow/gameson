@@ -2,11 +2,13 @@ import { env } from "cloudflare:workers";
 import { base64url, createRemoteJWKSet, jwtVerify } from "jose";
 import { ensureSchema, getD1 } from "../db";
 import { requestOrigin } from "./request-origin";
+import { providerPhoto } from "./provider-photo";
 import type { Provider } from "./account";
 import { signIn } from "./account-server";
 
 type LoginSettings = {
   GAMESON_ORIGIN?: string;
+  STEAM_WEB_API_KEY?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   APPLE_CLIENT_ID?: string;
@@ -167,6 +169,52 @@ async function postForm(url: string, body: URLSearchParams) {
   return response;
 }
 
+// Steam recommends GetPlayerSummaries. Its older public XML feed also works
+// without a Web API key. Both are optional and only queried for a new profile.
+async function steamPhoto(id: string) {
+  try {
+    const key = (env as LoginSettings).STEAM_WEB_API_KEY?.trim();
+    const endpoint = key
+      ? `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?steamids=${id}`
+      : `https://steamcommunity.com/profiles/${id}/?xml=1`;
+    const response = await fetch(endpoint, {
+      headers: key ? { "x-webapi-key": key } : undefined,
+      redirect: "manual", signal: AbortSignal.timeout(2500),
+    });
+    const maxBytes = 128 * 1024;
+    if (response.status !== 200 || !response.body || Number(response.headers.get("content-length")) > maxBytes) {
+      await response.body?.cancel();
+      return null;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    let bytes = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    if (key) {
+      const player = JSON.parse(text)?.response?.players?.[0];
+      return player?.steamid === id ? providerPhoto("steam", player.avatarfull) : null;
+    }
+    // Ignore markup inside display names and other user-controlled CDATA.
+    // Read only two simple fields, without resolving XML entities or loading a DTD.
+    const xml = text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, value: string) => value.replace(/</g, "&lt;"));
+    if (!xml.includes(`<steamID64>${id}</steamID64>`)) return null;
+    return providerPhoto("steam", /<avatarFull>([^<]+)<\/avatarFull>/.exec(xml)?.[1].trim());
+  } catch {
+    return null;
+  }
+}
+
 async function verifySteam(params: URLSearchParams, returnUrl: string) {
   const fields = new URLSearchParams();
   for (const [name, value] of params) {
@@ -188,7 +236,8 @@ async function verifySteam(params: URLSearchParams, returnUrl: string) {
   // The signed return_to includes the one-time state. Only Valve can confirm this assertion.
   fields.set("openid.mode", "check_authentication");
   const response = await postForm(STEAM_ENDPOINT, fields);
-  return (await response.text()).split(/\r?\n/).includes("is_valid:true") ? id : null;
+  if (!(await response.text()).split(/\r?\n/).includes("is_valid:true")) return null;
+  return { subject: id, getPhoto: () => steamPhoto(id) };
 }
 
 async function verifyOidc(provider: "google" | "apple", code: string, origin: string, secret: string) {
@@ -206,7 +255,9 @@ async function verifyOidc(provider: "google" | "apple", code: string, origin: st
   });
   if (payload.nonce !== await digest(`nonce|${secret}`)) return null;
   if ((payload.azp !== undefined || Array.isArray(payload.aud)) && payload.azp !== client.client_id) return null;
-  return typeof payload.sub === "string" && /^[!-~]{1,255}$/.test(payload.sub) ? payload.sub : null;
+  if (typeof payload.sub !== "string" || !/^[!-~]{1,255}$/.test(payload.sub)) return null;
+  const picture = provider === "google" ? providerPhoto("google", payload.picture) : null;
+  return { subject: payload.sub, getPhoto: picture ? async () => picture : undefined };
 }
 
 export async function finishSocialLogin(request: Request) {
@@ -237,10 +288,13 @@ export async function finishSocialLogin(request: Request) {
       || new Set(names).size !== names.length || [...params.values()].some((value) => /[\r\n]/.test(value))) {
       return redirect(error, clear);
     }
-    const subject = provider === "steam"
+    const identity = provider === "steam"
       ? await verifySteam(params, `${origin}${CALLBACK}?state=${state}`)
       : await verifyOidc(provider, params.get("code") ?? "", origin, secret);
-    if (subject) return redirect(loginResult(target, "success"), clear, await signIn(request, provider, subject));
+    if (identity) {
+      const session = await signIn(request, provider, identity.subject, identity.getPhoto);
+      return redirect(loginResult(target, "success"), clear, session);
+    }
   } catch {
     // Provider errors can contain authorization codes. Keep them out of URLs and logs.
   }

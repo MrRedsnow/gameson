@@ -84,6 +84,18 @@
 .gameson-account-dialog button:disabled { opacity: .6; }
 
 .gameson-account-actions { display: grid; gap: 10px; margin-top: 22px; }
+.gameson-account-actions p { font-size: .84375rem; line-height: 1.45; }
+.gameson-account-legal {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  margin-top: 10px;
+  color: var(--account-muted);
+  font-size: .8125rem;
+}
+.gameson-account-legal a { padding: 10px 0; text-decoration: underline; text-underline-offset: 3px; }
+.gameson-account-legal a:hover { color: var(--account-accent); }
 .gameson-account-actions :is(a, button), .gameson-account-photo button {
   display: flex;
   align-items: center;
@@ -119,6 +131,7 @@
 }
 
 .gameson-account-photo { margin: 18px 0; gap: 18px; }
+.gameson-account-dialog .gameson-photo-loading[role] { margin: -8px 0 18px; }
 .gameson-account-photo .gameson-avatar { width: 80px; }
 .gameson-account-photo button { min-height: 44px; font-size: .9375rem; color: var(--account-accent); }
 .gameson-account-photo button + button { font-size: .875rem; color: var(--account-muted); }

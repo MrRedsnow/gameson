@@ -488,7 +488,7 @@ function CatanEntry() {
   // A running game owns the whole screen: the page header steps aside, and the way out moves into "Übersicht".
   const playing = Boolean(active) && !needsHandoff;
   const showAccount = !active && mode !== "local";
-  const { profileName, profileButton, loginButton, logoutButton, accountDialog } = useGamesonAccount({
+  const { profileName, profileButton, loginButton, logoutButton, accountDialog, openLogin } = useGamesonAccount({
     returnTo: accountReturnPath(session, overviewCode, mode, code, returningToMenu),
     inLobby: Boolean(session), onNotice: setNotice,
   });
@@ -599,7 +599,7 @@ function CatanEntry() {
             <Button type="submit" className="catan-primary" disabled={busy}>{busy ? "Verbindung wird hergestellt …" : "Lobby erstellen"}</Button>
           </form>}
       </section>}
-      {mode === "home" ? <div className="catan-entry-links"><CatanRules /><CatanLeaderboard /></div> : <CatanRules />}
+      {mode === "home" ? <div className="catan-entry-links"><CatanRules /><CatanLeaderboard onLogin={openLogin} /></div> : <CatanRules />}
     </>}
     {playing && active?.phase === "map_vote" && (localGame || state?.game?.me) && <CatanPatchNotes />}
     <CatanDiceOverlay game={active} animationBaseline={animationBaseline} defaultMapTheme={gameMapTheme} />

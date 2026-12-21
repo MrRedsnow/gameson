@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, RotateCcw, Trophy } from "lucide-react";
+import { ChevronLeft, ChevronRight, LogIn, RotateCcw, Trophy } from "lucide-react";
 import { GameDialog } from "@/components/game-entry";
 import { Button } from "@/components/ui/button";
 import { fetchLeaderboard, LEADERBOARD_PAGE_SIZE, type LeaderboardPage } from "@/lib/account";
@@ -34,7 +34,7 @@ function Standings({ entries, myId }: LeaderboardPage) {
 // null closes the dialog. An open page is either loading, unavailable or ready.
 type Ranking = { offset: number; page?: LeaderboardPage | null };
 
-export function CatanLeaderboard() {
+export function CatanLeaderboard({ onLogin }: { onLogin?: () => void }) {
   const [ranking, setRanking] = useState<Ranking | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const results = useRef<HTMLDivElement>(null);
@@ -74,6 +74,14 @@ export function CatanLeaderboard() {
       {/* The scrollable table has no focusable cells. Let keyboard users reach it to scroll. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
       <div className="catan-rank-results" role="region" aria-label="Ergebnisse" tabIndex={page?.entries.length ? 0 : -1} ref={results}>
+        {page?.myId === null && onLogin && <div className="catan-rank-login">
+          <p><strong>Melde dich an, um an der Rangliste teilzunehmen.</strong>
+            Danach kannst du deine Gastsiege aus diesem Browser übernehmen.</p>
+          <Button type="button" className="game-accept-action" aria-haspopup="dialog"
+            onClick={() => { setRanking(null); onLogin(); }}>
+            <LogIn aria-hidden="true" />Jetzt anmelden
+          </Button>
+        </div>}
         {page === undefined ? <p role="status">Die Rangliste wird geladen …</p>
           : page === null ? <>
             <p role="alert">Die Rangliste ist gerade nicht erreichbar.</p>

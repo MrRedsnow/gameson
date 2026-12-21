@@ -22,6 +22,8 @@ export async function ensureSchema() {
       `CREATE INDEX IF NOT EXISTS idx_account_sessions_expiry ON account_sessions (expires_at)`,
       `CREATE TABLE IF NOT EXISTS accounts ( id text PRIMARY KEY NOT NULL, identity_hash text NOT NULL, name text NOT NULL, avatar text )`,
       `CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_identity ON accounts (identity_hash)`,
+      `CREATE TABLE IF NOT EXISTS initial_photos ( account_id text PRIMARY KEY NOT NULL, provider text NOT NULL, url text NOT NULL, expires_at integer NOT NULL, FOREIGN KEY (account_id) REFERENCES accounts(id) )`,
+      `CREATE INDEX IF NOT EXISTS idx_initial_photos_expiry ON initial_photos (expires_at)`,
       `CREATE TABLE IF NOT EXISTS catan_guest_skips ( guest_hash text NOT NULL, account_id text NOT NULL, wins integer NOT NULL, PRIMARY KEY(guest_hash, account_id), FOREIGN KEY (account_id) REFERENCES accounts(id) )`,
       `CREATE TABLE IF NOT EXISTS catan_wins ( game_id text PRIMARY KEY NOT NULL, account_id text, guest_hash text, won_at integer NOT NULL, FOREIGN KEY (account_id) REFERENCES accounts(id) )`,
       `CREATE INDEX IF NOT EXISTS idx_catan_wins_account ON catan_wins (account_id)`,

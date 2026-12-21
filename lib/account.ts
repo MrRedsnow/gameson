@@ -1,7 +1,9 @@
 export type Profile = { id: string; name: string; avatar: string | null };
 export type Provider = "steam" | "google" | "apple";
-export type AccountState = { profile: Profile | null; guestWins: number; providers: Provider[] };
-export type AccountAction = { action: "profile"; name: string; avatar: string | null } | { action: "claim" | "skip" | "logout" };
+export type AccountState = { profile: Profile | null; guestWins: number; providers: Provider[]; initialPhoto?: boolean };
+export type AccountAction = { action: "profile"; name: string; avatar?: string | null }
+  | { action: "initial-photo"; avatar: string }
+  | { action: "claim" | "skip" | "logout" };
 export type LeaderboardEntry = Profile & { rank: number; wins: number };
 export type LeaderboardPage = { entries: LeaderboardEntry[]; hasMore: boolean; myId: string | null };
 export const LEADERBOARD_PAGE_SIZE = 20;

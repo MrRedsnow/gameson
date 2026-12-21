@@ -24,7 +24,24 @@ test("rendert die Gameson-Spielauswahl", async () => {
   assert.match(html, /href="\/hive"/);
   assert.match(html, /href="\/catan"/);
   assert.match(html, /App installieren/);
+  assert.match(html, /href="\/datenschutz"/);
+  assert.match(html, /href="\/nutzungsbedingungen"/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape|SkeletonPreview/);
+});
+
+test("Datenschutz und Nutzungsbedingungen sind ohne Anmeldung öffentlich erreichbar", async () => {
+  for (const path of ["/datenschutz", "/nutzungsbedingungen"]) {
+    const response = await render(path);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /Zur Spielauswahl/);
+    assert.match(html, /mailto:/);
+    if (path === "/datenschutz") {
+      assert.match(html, /Google/);
+      assert.match(html, /Steam/);
+      assert.match(html, /Rangliste/);
+    }
+  }
 });
 
 test("rendert Imposter und Werwolf als eigene Spiele", async () => {

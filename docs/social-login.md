@@ -20,8 +20,8 @@ available to another account. Gameson asks the same account again only after
 another guest win. Clearing site data or changing browser can prevent recovery.
 
 The Worker creates the tables at startup through `ensureSchema`. The equivalent
-[D1 migration](../drizzle/0016_catan_accounts.sql) is safe to apply to an
-existing installation. The public profile uses a generated ID and an optional
+[account](../drizzle/0016_catan_accounts.sql) and [initial photo](../drizzle/0017_initial_photos.sql)
+migrations are safe to apply to an existing installation. The public profile uses a generated ID and an optional
 160 × 160 JPEG thumbnail. The database stores a hash of the provider identity
 separately from the public profile fields. Account sessions expire after 90 days.
 
@@ -49,6 +49,20 @@ Use the public HTTPS address of the site. For example, a site at
   Renew the JWT before it expires. Keep the signing key outside Gameson.
   Apple requires a public domain. The callback uses a GET request with a code
   and requests no name or email.
+
+## Initial profile photo
+
+When creating an account, Gameson looks for a Google picture in the verified
+ID token or a public Steam avatar. Steam uses [GetPlayerSummaries](https://partner.steamgames.com/doc/webapi/ISteamUser)
+if the Worker has a `STEAM_WEB_API_KEY` secret. Otherwise it tries Valve's
+[legacy community XML](https://partner.steamgames.com/documentation/community_data).
+An unavailable picture never prevents sign-in.
+
+The server accepts an image URL only from the provider's avatar hosts and
+holds it for import for up to ten minutes. The signed-in browser fetches
+the image through Gameson and crops it to the same JPEG size as a manual
+upload. A manual change or removal cancels any pending import. Subsequent
+logins leave the photo alone, even when it has been removed.
 
 ## Configure the Worker
 

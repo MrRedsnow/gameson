@@ -182,6 +182,10 @@ export default function GamesonHome() {
             <span aria-hidden="true">↓</span> App installieren
           </button>
         )}
+        <nav className="gameson-legal-links" aria-label="Rechtliches">
+          <a href="/datenschutz">Datenschutz</a>
+          <a href="/nutzungsbedingungen">Nutzungsbedingungen</a>
+        </nav>
       </footer>
 
       {accountDialog}

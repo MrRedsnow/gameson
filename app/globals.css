@@ -1802,6 +1802,9 @@ body, .gameson-home, .imposter-theme, .werewolf-theme {
 .gameson-home :is(.library-card,.gameson-install-button):focus-visible { outline:3px solid #f4d0a1; outline-offset:3px; }
 .gameson-home .gameson-install-button { min-height:48px; border-radius:var(--ui-control-radius); font-size:.875rem; }
 .gameson-home .gameson-footer-copy { font-size:.75rem; }
+.gameson-legal-links { display:flex; flex:1 0 100%; justify-content:center; flex-wrap:wrap; gap:0 20px; font-size:.875rem; color:#c3c6b9; }
+.gameson-legal-links a { display:inline-flex; min-height:44px; align-items:center; text-underline-offset:4px; }
+.gameson-legal-links a:is(:hover,:focus-visible) { color:#f4d0a1; text-decoration:underline; }
 @media(max-width:720px) {
   .gameson-home { padding:20px var(--ui-page-gutter) max(24px,env(safe-area-inset-bottom)); }
   .gameson-home .gameson-intro { padding:24px 0 20px; }

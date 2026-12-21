@@ -59,6 +59,20 @@
 .catan-rank-results { overflow: auto; overscroll-behavior: contain; }
 .catan-rank-results:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .catan-rank-results > p { padding: 24px 0; color: var(--muted-foreground); }
+.catan-rank-login {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 12px;
+  padding: 14px;
+  border: 1px solid #efd18a55;
+  border-radius: 12px;
+  background: #efd18a0d;
+}
+.catan-rank-login p { flex: 1 1 18rem; color: var(--muted-foreground); font-size: .875rem; line-height: 1.45; }
+.catan-rank-login strong { display: block; margin-bottom: 4px; color: var(--foreground); font-size: .9375rem; text-wrap: balance; hyphens: none; }
+.catan-rank-login button { flex: 1 0 auto; gap: 8px; }
 .catan-rank-pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .catan-rank-pages span { font-size: .875rem; color: var(--muted-foreground); }
 .catan-rank-pages button:hover { color: var(--primary); }

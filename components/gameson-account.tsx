@@ -61,14 +61,45 @@ export function useGamesonAccount(catan?: CatanEntry) {
   }, [isHome]);
 
   const profile = account?.profile;
+  const importFor = account?.initialPhoto && !profile?.avatar ? profile?.id : undefined;
+  useEffect(() => {
+    if (!importFor) return;
+    let active = true;
+    async function importPhoto(id: string) {
+      const response = await fetch("/api/account/photo", {
+        headers: { "X-Gameson-Account": id },
+        cache: "no-store", mode: "same-origin", redirect: "error", signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) return null;
+      const avatar = await readPhoto(await response.blob());
+      if (!active) return null;
+      const next = await updateAccount(id, { action: "initial-photo", avatar });
+      return next.profile?.avatar ?? null;
+    }
+
+    // A provider can have no photo. Keep the profile and guest wins usable throughout.
+    void importPhoto(importFor).catch(() => null).then(avatar => {
+      if (!active) return;
+      setAccount(current => {
+        if (!current?.initialPhoto || current.profile?.id !== importFor || current.profile.avatar) return current;
+        return { ...current, initialPhoto: false, profile: { ...current.profile, avatar } };
+      });
+    });
+    return () => { active = false; };
+  }, [importFor]);
+
   const open = () => setSource("button");
   const close = () => {
     rememberChoice();
     setSource(null);
     if (source === "button") requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
   };
-  function applyAccount(next: AccountState) {
-    setAccount(next);
+  function applyAccount(next: AccountState, changedPhoto = false) {
+    setAccount(current => {
+      // A claim, skip or name update can finish before or after the background import.
+      if (changedPhoto || !current?.profile || next.profile?.id !== current.profile.id || next.profile.avatar) return next;
+      return { ...next, initialPhoto: current.initialPhoto, profile: { ...next.profile, avatar: current.profile.avatar } };
+    });
     if (profile && !next.profile && catan?.inLobby) {
       catan.onNotice("Abgemeldet. Dein Platz und die Wertung bleiben in dieser Lobby gleich.");
     }
@@ -85,6 +116,7 @@ export function useGamesonAccount(catan?: CatanEntry) {
   }
   return {
     profileName: profile?.name,
+    openLogin: !profile && account !== undefined ? open : undefined,
     profileButton: profile && (
       <button ref={trigger} type="button" className="gameson-profile-button" onClick={open} disabled={loggingOut} aria-haspopup="dialog" aria-label={`Profil von ${profile.name} bearbeiten`} title="Kontoeinstellungen">
         <Avatar photo={profile.avatar} />
@@ -113,7 +145,7 @@ function Avatar({ photo }: { photo: string | null }) {
 }
 
 // Crop at the centre and send only a small, re-encoded preview without photo metadata.
-async function readPhoto(file: File) {
+async function readPhoto(file: Blob) {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Wähle ein Foto im Format JPG, PNG oder WebP.");
   if (file.size > 12 * 1024 * 1024) throw new Error("Das Foto darf höchstens 12 MB groß sein.");
   const image = new Image();
@@ -139,7 +171,7 @@ async function readPhoto(file: File) {
 
 function AccountDialog({ account, onChange, source, onClose, catan }: {
   account: AccountState | null;
-  onChange: (value: AccountState) => void;
+  onChange: (value: AccountState, changedPhoto?: boolean) => void;
   source: DialogSource;
   onClose: () => void;
   catan?: CatanEntry;
@@ -148,7 +180,11 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
   // Tapping the avatar in Catan always opens settings. Offer guest wins on sign-in.
   const wins = profile && (!catan || source === "login") ? account.guestWins : 0;
   const [name, setName] = useState(profile?.name ?? "");
-  const [avatar, setAvatar] = useState(profile?.avatar ?? null);
+  // undefined follows the saved photo, null explicitly removes it.
+  const [draftPhoto, setDraftPhoto] = useState<string | null>();
+  const avatar = draftPhoto === undefined ? profile?.avatar ?? null : draftPhoto;
+  const importing = account?.initialPhoto && !profile?.avatar && draftPhoto === undefined;
+  const photoProviders = account?.providers.filter(provider => provider !== "apple").map(provider => providerNames[provider]).join(" oder ");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(source === "error" ? "Die Anmeldung hat nicht geklappt. Versuche es erneut oder spiele als Gast." : "");
   const [message, setMessage] = useState("");
@@ -165,8 +201,8 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
   function submit(action: "profile" | "claim" | "skip" | "logout") {
     if (!profile) return;
     void run(async () => {
-      const next = await updateAccount(profile.id, action === "profile" ? { action, name: name.trim(), avatar } : { action });
-      onChange(next);
+      const next = await updateAccount(profile.id, action === "profile" ? { action, name: name.trim(), avatar: draftPhoto } : { action });
+      onChange(next, action === "profile" && draftPhoto !== undefined);
       if (action === "claim") setMessage(wins === 1 ? "Ein Catan-Sieg übernommen." : `${wins} Catan-Siege übernommen.`);
       if (action === "profile" || action === "logout") onClose();
     });
@@ -176,7 +212,6 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
     void run(async () => {
       const next = await fetchAccount();
       setName(next.profile?.name ?? "");
-      setAvatar(next.profile?.avatar ?? null);
       onChange(next);
     });
   }
@@ -212,13 +247,14 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
               onChange={event => {
                 const file = event.target.files?.[0];
                 event.target.value = "";
-                if (file) void run(async () => setAvatar(await readPhoto(file)));
+                if (file) void run(async () => setDraftPhoto(await readPhoto(file)));
               }} />
             <div>
               <button type="button" disabled={busy} onClick={() => inputRef.current?.click()}><Camera size={18} aria-hidden="true" /> {avatar ? "Foto ändern" : "Foto hochladen"}</button>
-              {avatar && <button type="button" disabled={busy} onClick={() => setAvatar(null)}>Foto entfernen</button>}
+              {(avatar || importing) && <button type="button" disabled={busy} onClick={() => setDraftPhoto(null)}>Foto entfernen</button>}
             </div>
           </div>
+          {importing && <p className="gameson-photo-loading" role="status">Profilfoto wird übernommen …</p>}
           <label htmlFor="gameson-profile-name">Profilname</label>
           <input id="gameson-profile-name" autoComplete="nickname" value={name} onChange={event => setName(event.target.value)} maxLength={24} required disabled={busy} aria-describedby="gameson-profile-hint" />
           <p id="gameson-profile-hint">Für jede Catan-Partie kannst du einen anderen Namen wählen.</p>
@@ -235,16 +271,23 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
             : "Mit einem Profil erscheinen deine Online-Siege in der globalen Catan-Rangliste. Du kannst dich auch später anmelden."}
         </DialogDescription>
         <div className="gameson-account-actions">
-          {account?.providers.length ? account.providers.map(provider => (
-            <a key={provider} href={`/api/auth?${new URLSearchParams(catan ? { provider, returnTo: catan.returnTo } : { provider })}`} onClick={rememberChoice}>
-              Mit {providerNames[provider]} anmelden <ArrowUpRight size={18} aria-hidden="true" />
-            </a>
-          )) : <>
+          {account?.providers.length ? <>
+            {account.providers.map(provider => (
+              <a key={provider} href={`/api/auth?${new URLSearchParams(catan ? { provider, returnTo: catan.returnTo } : { provider })}`} onClick={rememberChoice}>
+                Mit {providerNames[provider]} anmelden <ArrowUpRight size={18} aria-hidden="true" />
+              </a>
+            ))}
+            {photoProviders && <p>Beim ersten Anmelden übernehmen wir dein Foto von {photoProviders}, falls verfügbar. Es erscheint in der öffentlichen Catan-Rangliste. Du kannst es jederzeit ändern oder entfernen.</p>}
+          </> : <>
             <p>Die Anmeldung ist gerade nicht verfügbar.</p>
             <button type="button" disabled={busy} onClick={retry}>Erneut versuchen</button>
           </>}
           <span className="gameson-account-divider">oder</span>
           <button type="button" className="gameson-account-primary" onClick={onClose}>Ohne Konto fortfahren</button>
+        </div>
+        <div className="gameson-account-legal">
+          <a href="/datenschutz" target="_blank" rel="noreferrer">Datenschutz</a>
+          <a href="/nutzungsbedingungen" target="_blank" rel="noreferrer">Nutzungsbedingungen</a>
         </div>
       </>}
       {error && <p role="alert">{error}</p>}

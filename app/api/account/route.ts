@@ -65,8 +65,26 @@ export async function POST(request: Request) {
       if (!name || name.length > 24 || /[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/u.test(name)) {
         return fail("Gib einen Profilnamen mit 1 bis 24 Zeichen ein.");
       }
-      if (!isAvatar(body.avatar)) return fail("Wähle ein gültiges Profilfoto.");
-      await getD1().prepare("UPDATE accounts SET name = ?, avatar = ? WHERE id = ?").bind(name, body.avatar, id).run();
+      const db = getD1();
+      if (body.avatar === undefined) {
+        await db.prepare("UPDATE accounts SET name = ? WHERE id = ?").bind(name, id).run();
+      } else {
+        if (!isAvatar(body.avatar)) return fail("Wähle ein gültiges Profilfoto.");
+        await db.batch([
+          db.prepare("UPDATE accounts SET name = ?, avatar = ? WHERE id = ?").bind(name, body.avatar, id),
+          db.prepare("DELETE FROM initial_photos WHERE account_id = ?").bind(id),
+        ]);
+      }
+    } else if (body.action === "initial-photo") {
+      if (!body.avatar || !isAvatar(body.avatar)) return fail("Wähle ein gültiges Profilfoto.");
+      const db = getD1();
+      // Saving or removing a photo by hand cancels the import, even in another tab.
+      await db.batch([
+        db.prepare(`UPDATE accounts SET avatar = ? WHERE id = ? AND avatar IS NULL
+          AND EXISTS (SELECT 1 FROM initial_photos WHERE account_id = accounts.id AND expires_at > ?)`)
+          .bind(body.avatar, id, Date.now()),
+        db.prepare("DELETE FROM initial_photos WHERE account_id = ?").bind(id),
+      ]);
     } else if (body.action === "claim" || body.action === "skip") {
       await resolveGuestWins(request, id, body.action === "claim");
     } else return fail("Unbekannte Aktion.");

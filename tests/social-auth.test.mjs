@@ -13,6 +13,8 @@ sql.exec(await readFile(new URL("drizzle/0016_catan_accounts.sql", root), "utf8"
 sql.exec("CREATE TABLE rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
 const env = {};
 const logins = [];
+const initialPhotos = [];
+let newAccount;
 const calls = [];
 const originalFetch = globalThis.fetch;
 const session = "account=example; Path=/; HttpOnly; Secure; SameSite=Lax";
@@ -26,8 +28,12 @@ const db = {
 
 // Exercise the real routes, migration, SQL and token validation. Replace only Worker
 // bindings, external HTTP responses and the final handoff to account management.
-globalThis.testSocial = { db, env, signIn: async (_request, provider, subject) => {
+globalThis.testSocial = { db, env, signIn: async (_request, provider, subject, getPhoto) => {
   logins.push({ provider, subject });
+  if (newAccount) {
+    initialPhotos.push(await getPhoto?.() ?? null);
+    newAccount = false;
+  }
   return session;
 } };
 const { outputFiles } = await build({
@@ -52,13 +58,15 @@ const origin = "https://gameson.test";
 const callback = `${origin}/api/auth/callback`;
 const steam = "https://steamcommunity.com/openid/login";
 const steamId = "76561198012345678";
+const steamAvatar = `https://avatars.fastly.steamstatic.com/${"ab".repeat(20)}_full.jpg`;
 const fakeCredentials = { GOOGLE_CLIENT_ID: "google-id", GOOGLE_CLIENT_SECRET: "google-secret", APPLE_CLIENT_ID: "apple-id", APPLE_CLIENT_SECRET: "apple-secret" };
 const { publicKey, privateKey } = await generateKeyPair("RS256");
 const jwk = { ...await exportJWK(publicKey), kid: "test", alg: "RS256" };
 let providerReply;
 beforeEach(() => {
   sql.exec("DELETE FROM social_login_states; DELETE FROM rate_limits");
-  calls.length = logins.length = 0;
+  calls.length = logins.length = initialPhotos.length = 0;
+  newAccount = false;
   for (const key of Object.keys(env)) delete env[key];
   providerReply = () => { throw new Error("Unexpected request"); };
   globalThis.fetch = async (url, init) => {
@@ -219,6 +227,7 @@ test("Steam-ID erst nach Bestätigung von Valve, je Browser und Versuch höchste
 });
 
 test("Steam lehnt manipulierte, veraltete, abgebrochene und unbestätigte Antworten ab", async () => {
+  newAccount = true;
   for (const [field, value] of [
     ["mode", "cancel"], ["return_to", callback], ["signed", "op_endpoint,return_to"],
     ["identity", "https://steamcommunity.com/openid/id/76561198000000000"],
@@ -243,6 +252,62 @@ test("Steam lehnt manipulierte, veraltete, abgebrochene und unbestätigte Antwor
   rejected(await send(steamReturn(denied), denied.cookie));
   assert.equal(calls.length, 1);
   assert.equal(logins.length, 0);
+  assert.equal(initialPhotos.length, 0);
+});
+
+async function steamSignIn() {
+  const login = await start("steam");
+  accepted(await send(steamReturn(login), login.cookie));
+}
+
+test("Steam lädt beim ersten Login ohne Schlüssel nur das passende öffentliche Profilfoto", async () => {
+  newAccount = true;
+  const xml = `<profile><steamID64>${steamId}</steamID64>
+    <steamID><![CDATA[<avatarFull>https://other.test/avatar.jpg</avatarFull>]]></steamID>
+    <avatarFull><![CDATA[${steamAvatar}]]></avatarFull></profile>`;
+  providerReply = (url) => url === steam ? new Response("is_valid:true") : new Response(xml);
+  await steamSignIn();
+  await steamSignIn();
+  assert.deepEqual(initialPhotos, [steamAvatar]);
+  assert.deepEqual(calls.map(({ url }) => url), [steam, `https://steamcommunity.com/profiles/${steamId}/?xml=1`, steam]);
+  assert.equal(calls[1].redirect, "manual");
+  assert.equal(calls[1].headers, undefined);
+  assert.ok(calls[1].signal instanceof AbortSignal);
+});
+
+test("Steam Web API erhält den optionalen Schlüssel nur im Header und nur beim ersten Login", async () => {
+  newAccount = true;
+  env.STEAM_WEB_API_KEY = "fixture-secret";
+  providerReply = (url) => url === steam ? new Response("is_valid:true")
+    : Response.json({ response: { players: [{ steamid: steamId, avatarfull: steamAvatar }] } });
+  await steamSignIn();
+  await steamSignIn();
+  assert.deepEqual(initialPhotos, [steamAvatar]);
+  assert.deepEqual(calls.map(({ url }) => url), [steam, `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?steamids=${steamId}`, steam]);
+  assert.equal(calls[1].headers["x-webapi-key"], env.STEAM_WEB_API_KEY);
+  assert.equal(calls[1].redirect, "manual");
+});
+
+test("Fehlende, zu große, fremde oder nicht erreichbare Steam-Fotos blockieren die Anmeldung nicht", async () => {
+  for (const [key, reply] of [
+    ["", () => new Response("<profile/>")],
+    ["", () => new Response(`<steamID64>76561198000000000</steamID64><avatarFull>${steamAvatar}</avatarFull>`)],
+    ["", () => new Response(`<steamID64>${steamId}</steamID64><avatarFull>https://other.test/a.jpg</avatarFull>`)],
+    ["", () => new Response("x".repeat(131073) + `<steamID64>${steamId}</steamID64><avatarFull>${steamAvatar}</avatarFull>`)],
+    ["", () => Response.redirect("https://other.test/")],
+    ["", () => { throw new DOMException("timeout", "TimeoutError"); }],
+    ["key", () => Response.json({ response: { players: [{ steamid: "other", avatarfull: steamAvatar }] } })],
+    ["key", () => Response.json({ response: { players: [{ steamid: steamId, avatarfull: "https://other.test/a.jpg" }] } })],
+    ["key", () => new Response("invalid JSON")],
+    ["key", () => new Response("", { status: 403 })],
+  ]) {
+    newAccount = true;
+    env.STEAM_WEB_API_KEY = key;
+    providerReply = (url) => url === steam ? new Response("is_valid:true") : reply();
+    await steamSignIn();
+    assert.equal(initialPhotos.at(-1), null);
+    assert.equal(calls.length, initialPhotos.length * 2);
+  }
 });
 
 async function oidc(provider, overrides = {}, key = privateKey) {
@@ -298,4 +363,20 @@ test("Falsche Nonce, Zielgruppe, Signatur oder Identität erlauben keine Anmeldu
   const wrongKey = await generateKeyPair("RS256");
   rejected((await oidc("apple", {}, wrongKey.privateKey)).response);
   assert.equal(logins.length, 0);
+});
+
+test("Nur das geprüfte Google-Token kann ein Google-Profilfoto liefern", async () => {
+  const picture = "https://lh3.googleusercontent.com/a-/fixture=s96-c";
+  newAccount = true;
+  rejected((await oidc("google", { picture, nonce: "invalid" })).response);
+  assert.equal(initialPhotos.length, 0);
+  accepted((await oidc("google", { picture })).response);
+  for (const value of [undefined, "https://other.test/a/test", "http://lh3.googleusercontent.com/a/test", steamAvatar]) {
+    newAccount = true;
+    accepted((await oidc("google", { picture: value })).response);
+  }
+  newAccount = true;
+  accepted((await oidc("apple", { picture })).response);
+  assert.deepEqual(initialPhotos, [picture, null, null, null, null, null]);
+  assert.ok(calls.every(({ url }) => !url.includes("googleusercontent.com")));
 });

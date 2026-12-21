@@ -120,6 +120,13 @@
       "when": 1797852646183,
       "tag": "0016_catan_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797855736783,
+      "tag": "0017_initial_photos",
+      "breakpoints": true
     }
   ]
 }
