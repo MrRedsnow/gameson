@@ -1,30 +1,5 @@
 import { useId, type ReactNode } from "react";
 
-export function NavigationCrest() {
-  const rim = useId();
-  const glow = useId();
-  return <svg className="catan-nav-crest" viewBox="0 0 260 22" aria-hidden="true">
-    <defs>
-      <linearGradient id={rim}>
-        <stop stopColor="#ffdc91" stopOpacity="0" />
-        <stop offset=".4" stopColor="#ffe2a0" />
-        <stop offset=".5" stopColor="#fff7d4" />
-        <stop offset=".6" stopColor="#ffe2a0" />
-        <stop offset="1" stopColor="#ffdc91" stopOpacity="0" />
-      </linearGradient>
-      <radialGradient id={glow}>
-        <stop stopColor="#66ffef" stopOpacity=".65" />
-        <stop offset="1" stopColor="#24cec9" stopOpacity="0" />
-      </radialGradient>
-    </defs>
-    <path d="M106 9.5Q121 9.5 130 1Q139 9.5 154 9.5V10H106Z" fill="#204258" />
-    <ellipse cx="130" cy="9" rx="22" ry="9" fill={`url(#${glow})`} />
-    <path d="M0 9.5H106Q121 9.5 130 1Q139 9.5 154 9.5H260" stroke={`url(#${rim})`} strokeWidth="1.6" fill="none" />
-    <path d="M124 11L130 5L136 11L130 9Z" fill="#befff6" />
-    <path d="M124 11L130 9L136 11L130 13Z" fill="#50dcda" />
-  </svg>;
-}
-
 function NavigationSymbol({ children }: { children: ReactNode }) {
   const metal = useId();
   return <svg viewBox="0 0 24 24" aria-hidden="true" fill={`url(#${metal})`}>

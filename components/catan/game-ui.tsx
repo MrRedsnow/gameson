@@ -19,7 +19,7 @@ import { CatanEventNotice } from "./event-notice";
 import { CheatNotice } from "./cheat-notice";
 import { CatanScoreboard, CatanStatusPlayerStats } from "./scoreboard";
 import { ScoreCup, ScoreLaurel, VictoryTrim } from "./score-art";
-import { NavigationCrest, NavigationHammer, NavigationMap, NavigationPlayers } from "./navigation-art";
+import { NavigationHammer, NavigationMap, NavigationPlayers } from "./navigation-art";
 import { CardsPanel } from "./cards-panel";
 import { SettingsPanel } from "./settings-panel";
 import { OverviewPanel, type OverviewPage } from "./overview-panel";
@@ -536,7 +536,6 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     </div>
     </div>
     <nav ref={menuNavRef} className="catan-nav" aria-label={expanded ? "Vollbild-Spielmenü" : "Spielmenü"}>
-      <NavigationCrest />
       <div className="catan-nav-list">
         <span className="catan-nav-highlight" aria-hidden="true" style={{ "--catan-nav-index": tabs.findIndex(({ id }) => id === tab) } as React.CSSProperties} />
         {tabs.map(({ id, label, fullLabel, Icon }) => {
