@@ -24,6 +24,38 @@
 .catan-brand small { display:block; font-size:.6875rem; font-weight:400; letter-spacing:.05em; line-height:1; color:#b5c4c6; }
 .catan-connection { font-size:.75rem; border:1px solid #526973; border-radius:99px; padding:5px 10px; color:#c2d0d2; }
 .catan-connection.is-offline { color:#ffd29a; border-color:#a77a42; }
+.catan-header:has(.catan-account) { flex-wrap:nowrap; }
+.catan-header:has(.catan-account) .game-back-link { flex:none; }
+.catan-account { display:flex; flex:none; align-items:center; gap:8px; margin-left:auto; }
+.catan-account .gameson-install-button {
+  min-height:44px; padding:0 13px; gap:7px; border-radius:12px; box-shadow:none;
+  background:#efd18a12; border:1px solid #ac9059; color:var(--primary);
+  font-size:.875rem; font-weight:650; letter-spacing:normal;
+}
+.catan-account .gameson-profile-button {
+  max-width:120px; min-height:44px; padding:4px 10px 4px 4px; gap:7px;
+  border-color:#78919b; font-size:.875rem;
+}
+.catan-account .gameson-avatar { width:34px; background:var(--accent); color:var(--primary); }
+.catan-account .gameson-profile-button>svg { display:none; }
+.catan-account .gameson-profile-button+.gameson-install-button {
+  border-color:#78919b; background:transparent; color:var(--foreground);
+}
+.catan-account button:hover { background:#ffffff16; border-color:var(--primary); }
+@media(max-width:735px) {
+  .catan-account .gameson-profile-button { width:44px; padding:4px; }
+  .catan-account .gameson-profile-button bdi { display:none; }
+}
+@media(max-width:680px) {
+  .catan-header:has(.catan-account) { display:grid; grid-template-columns:1fr auto; }
+  .catan-account { grid-area:1/2; }
+  .catan-header:has(.catan-account) .catan-brand { margin:0; }
+  .catan-header:has(.catan-account) .catan-connection { width:auto; justify-self:end; }
+}
+@media(max-width:355px) {
+  .catan-account .gameson-install-button { padding:0 10px; }
+  .catan-account .gameson-install-button svg { display:none; }
+}
 .catan-kicker { display:block; font-size:.75rem; text-transform:uppercase; letter-spacing:.12em; font-weight:700; color:#dbbd7f; margin-bottom:10px; }
 .catan-intro { padding:8px 0 28px; }
 .catan-intro h1 { font-family:Georgia,"Times New Roman",serif; font-size:clamp(2.5rem,8vw,4.7rem); font-weight:500; line-height:1.04; letter-spacing:-.055em; margin:18px 0; }

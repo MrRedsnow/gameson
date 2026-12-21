@@ -72,8 +72,10 @@ after(() => {
   delete globalThis.testSocial;
 });
 
-async function start(provider, base = origin, headers = {}) {
-  const response = await begin(new Request(`${base}/api/auth?provider=${provider}`, { headers }));
+async function start(provider, { base = origin, headers = {}, returnTo } = {}) {
+  const query = new URLSearchParams({ provider });
+  if (returnTo !== undefined) query.set("returnTo", returnTo);
+  const response = await begin(new Request(`${base}/api/auth?${query}`, { headers }));
   assert.equal(response.status, 303);
   assert.equal(response.headers.get("cache-control"), "no-store");
   const url = new URL(response.headers.get("location"));
@@ -82,14 +84,14 @@ async function start(provider, base = origin, headers = {}) {
   return { url, params: url.searchParams, cookie: cookie.split(";")[0], fullCookie: cookie };
 }
 const send = (url, cookie) => finish(new Request(url, { headers: { cookie } }));
-function rejected(response) {
+function rejected(response, location = "/?login=error") {
   assert.equal(response.status, 303);
-  assert.equal(response.headers.get("location"), "/?login=error");
+  assert.equal(response.headers.get("location"), location);
   assert.ok(!response.headers.getSetCookie().includes(session));
 }
-function accepted(response) {
+function accepted(response, location = "/?login=success") {
   assert.equal(response.status, 303);
-  assert.equal(response.headers.get("location"), "/?login=success");
+  assert.equal(response.headers.get("location"), location);
   assert.equal(response.headers.get("referrer-policy"), "no-referrer");
   assert.ok(response.headers.getSetCookie().includes(session));
   assert.match(response.headers.getSetCookie().join(" "), /Max-Age=0/);
@@ -119,14 +121,78 @@ test("Nur verfügbare Anbieter und sichere Rücksprungziele, auch hinter nginx",
   assert.deepEqual(availableProviders(new Request("http://gameson.test")), []);
   assert.deepEqual(availableProviders(new Request("http://localhost:3000")), ["steam", "google"]);
   assert.deepEqual(availableProviders(new Request("https://127.0.0.1")), ["steam", "google"]);
-  const local = await start("steam", "http://localhost:3000");
+  const local = await start("steam", { base: "http://localhost:3000" });
   assert.match(local.params.get("openid.return_to"), /^http:\/\/localhost:3000\/api\/auth\/callback\?/);
   assert.doesNotMatch(local.fullCookie, /Secure/);
   env.GAMESON_ORIGIN = origin;
   assert.deepEqual(availableProviders(new Request("https://other.test")), []);
-  const nginx = await start("steam", "http://127.0.0.1:3000", { host: "gameson.test", "x-forwarded-proto": "https" });
+  const nginx = await start("steam", { base: "http://127.0.0.1:3000", headers: { host: "gameson.test", "x-forwarded-proto": "https" } });
   assert.equal(nginx.params.get("openid.realm"), origin + "/");
   assert.match(nginx.fullCookie, /^__Host-gameson_login=.*Secure/);
+});
+
+test("Catan kehrt zur Auswahl, Erstellung, Einladung oder belegten Lobby zurück, ohne den Code an Steam zu senden", async () => {
+  providerReply = () => new Response("is_valid:true\n");
+  for (const returnTo of [
+    "/catan", "/catan?menu=1", "/catan?create=1", "/catan?join=1",
+    "/catan?lobby=ABC123", "/catan?lobby=ABC123&join=1", "/catan?lobby=ABC123&overview=1",
+  ]) {
+    const login = await start("steam", { returnTo });
+    assert.doesNotMatch(login.url.href, /catan|ABC123|returnTo/);
+    const url = steamReturn(login);
+    url.searchParams.set("returnTo", "https://other.test/");
+    const expected = new URL(returnTo, origin);
+    expected.searchParams.set("login", "success");
+    accepted(await send(url, login.cookie), expected.pathname + expected.search);
+    assert.doesNotMatch(calls.at(-1).body.toString(), /catan|ABC123|returnTo/);
+  }
+});
+
+test("Unzulässige oder mehrdeutige Rücksprungziele führen zur Spieleübersicht", async () => {
+  providerReply = () => new Response("is_valid:true\n");
+  for (const returnTo of [
+    "/", "//other.test", "https://other.test/catan", `${origin}/catan`, "/api/auth", "/catan/",
+    "/catan#login", "/catan?lobby=abc123", "/catan?lobby=ABC12", "/catan?lobby=ABC1234",
+    "/catan?lobby=ABC123&join=1&overview=1", "/catan?join=1&lobby=ABC123", "/catan?menu=2",
+    "/catan?login=success", "/catan\r\nSet-Cookie: x=1", "%2Fcatan%3Fmenu%3D1",
+  ]) {
+    const login = await start("steam", { returnTo });
+    accepted(await send(steamReturn(login), login.cookie));
+  }
+  rejected(await begin(new Request(`${origin}/api/auth?provider=unknown&returnTo=/catan&returnTo=/catan%3Fmenu%3D1`)));
+});
+
+test("Der Rücksprung gehört zum Anmeldeversuch und kann nicht per Cookie ersetzt werden", async () => {
+  const target = "/catan?lobby=ABC123";
+  const login = await start("steam", { returnTo: target });
+  const url = steamReturn(login);
+  for (const replacement of ["", "/catan?lobby=ABC124", "//other.test"]) {
+    rejected(await send(url, login.cookie.replace(target, replacement)));
+  }
+  assert.equal(calls.length, 0);
+  providerReply = () => new Response("is_valid:true\n");
+  accepted(await send(url, login.cookie), target + "&login=success");
+  rejected(await send(url, login.cookie));
+});
+
+test("Abbruch und Fehler führen mit login=error zum bestätigten Catan-Ziel zurück", async () => {
+  rejected(await begin(new Request(`${origin}/api/auth?provider=unknown&returnTo=%2Fcatan`)), "/catan?login=error");
+  const login = await start("steam", { returnTo: "/catan?lobby=ABC123" });
+  const url = steamReturn(login);
+  url.searchParams.set("openid.mode", "cancel");
+  rejected(await send(url, login.cookie), "/catan?lobby=ABC123&login=error");
+  Object.assign(env, fakeCredentials);
+  for (const provider of ["google", "apple"]) {
+    const attempt = await start(provider, { returnTo: "/catan?lobby=ABC123&join=1" });
+    assert.doesNotMatch(attempt.url.href, /catan|ABC123|returnTo/);
+    const callbackUrl = `${callback}?state=${attempt.params.get("state")}&error=access_denied`;
+    rejected(await send(callbackUrl, attempt.cookie), "/catan?lobby=ABC123&join=1&login=error");
+  }
+  assert.equal(calls.length, 0);
+  const offline = await start("steam", { returnTo: "/catan?create=1" });
+  providerReply = () => { throw new Error("offline"); };
+  rejected(await send(steamReturn(offline), offline.cookie), "/catan?create=1&login=error");
+  assert.equal(logins.length, 0);
 });
 
 test("Steam-ID erst nach Bestätigung von Valve, je Browser und Versuch höchstens einmal", async () => {

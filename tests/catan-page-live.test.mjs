@@ -86,7 +86,7 @@ const waitingLobby = {
 };
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
-async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listing = { lobbies: [], rounds: [] } } = {}) {
+async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listing = { lobbies: [], rounds: [] }, profile = null } = {}) {
   let nextId = 0; let clock = 0;
   const frames = new Map(); const intervals = new Map(); const stored = new Map([[SESSION_KEY, JSON.stringify(session)]]);
   const timeouts = new Map();
@@ -98,7 +98,10 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listi
   document.createTextNode = (text) => { const node = new HostNode(document, 3, "#text"); node.nodeValue = text; return node; };
   document.documentElement = document.createElement("html"); document.body = document.createElement("body"); document.activeElement = document.body;
   document.appendChild(document.documentElement); document.documentElement.appendChild(document.body);
-  const location = { origin: "https://gameson.test", pathname: "/catan", search: storedPrompt ? "" : `?lobby=${session.lobbyId}` };
+  const location = {
+    origin: "https://gameson.test", pathname: "/catan", search: storedPrompt ? "" : `?lobby=${session.lobbyId}`,
+    get href() { return this.origin + this.pathname + this.search; },
+  };
   const updateLocation = (url) => { location.search = new URL(url, location.origin).search; };
   const window = Object.assign(new EventTarget(), {
     document, HTMLElement: HostNode, HTMLIFrameElement: class {},
@@ -138,6 +141,9 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listi
     fetch(url, options = {}) {
       if (options.method === "POST") return new Promise((resolve, reject) => { posts.push({ url, options, body: JSON.parse(options.body), resolve, reject }); });
       gets.push(url);
+      if (url === "/api/account") {
+        return Promise.resolve({ ok: true, json: async () => ({ profile, guestWins: 0, providers: ["steam"] }) });
+      }
       if (storedPrompt && url === `/api/catan?lobby=${session.lobbyId}`) {
         assert.equal(options.headers.Authorization, `Bearer ${session.token}`);
         return Promise.resolve({ ok: true, status: 200, json: async () => waitingLobby });
@@ -238,6 +244,45 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listi
     },
   };
 }
+
+test("Catan offers sign-in in the lobby and mode selection without forcing a welcome prompt", async (t) => {
+  const env = await harness(t);
+  for (const target of [`/catan?lobby=${session.lobbyId}`, "/catan"]) {
+    const header = env.find(node => node.tagName === "HEADER");
+    assert.match(header.textContent, /Anmelden/);
+    assert.doesNotMatch(env.container.textContent, /Wie möchtest du spielen|Mit Steam anmelden/);
+    await env.click(button => header.contains(button) && button.textContent.trim() === "Anmelden");
+    const link = env.find(node => node.tagName === "A" && node.textContent.includes("Mit Steam anmelden"));
+    const auth = new URL(link.getAttribute("href"), "https://gameson.test");
+    assert.equal(auth.searchParams.get("returnTo"), target);
+    assert.equal(auth.searchParams.get("provider"), "steam");
+    await env.click(button => button.getAttribute("aria-label") === "Schließen");
+    if (env.stored.has(SESSION_KEY)) { await env.leave(); await env.resolvePost(); env.assertHome(); }
+  }
+});
+
+test("Catan opens account settings from the avatar and logs out without leaving the seat", async (t) => {
+  const profile = { id: "my-id", name: "Pia", avatar: null };
+  const env = await harness(t, { profile });
+  const header = env.find(node => node.tagName === "HEADER");
+  await env.click(button => header.contains(button) && button.getAttribute("aria-label") === "Profil von Pia bearbeiten");
+  assert.equal(env.find(node => node.getAttribute("id") === "gameson-profile-name").value, profile.name);
+  assert.match(env.container.textContent, /Foto hochladen/);
+  await env.click(button => button.getAttribute("aria-label") === "Schließen");
+  await env.click(button => header.contains(button) && button.textContent.trim() === "Abmelden");
+  const [logout] = env.posts;
+  assert.equal(logout.url, "/api/account");
+  assert.deepEqual(logout.body, { action: "logout", accountId: profile.id });
+  await act(async () => {
+    logout.resolve({ ok: true, json: async () => ({ profile: null, guestWins: 0, providers: ["steam"] }) });
+    await flush();
+  });
+  assert.match(header.textContent, /Anmelden/);
+  assert.match(env.container.textContent, /Ben \(du\)/);
+  assert.equal(env.stored.get(SESSION_KEY), JSON.stringify(session));
+  assert.equal(env.liveConnections[0].disposals, 0);
+  assert.equal(env.gets.filter(url => url === "/api/account").length, 1);
+});
 
 test("stored round waits four seconds and is only discarded after the extra click", async (t) => {
   const env = await harness(t, { storedPrompt: true });

@@ -15,6 +15,7 @@ type LoginSettings = {
 
 const CALLBACK = "/api/auth/callback";
 const LOGIN_SECONDS = 600;
+const CATAN_RETURN = /^\/catan(?:\?(?:(?:menu|create|join)=1|lobby=[A-Z0-9]{6}(?:&(?:join|overview)=1)?))?$/;
 const STEAM_ENDPOINT = "https://steamcommunity.com/openid/login";
 const OPENID = "http://specs.openid.net/auth/2.0";
 const OIDC = {
@@ -69,13 +70,17 @@ function redirect(location: string, ...cookies: string[]) {
   return new Response(null, { status: 303, headers });
 }
 
+function loginResult(target: string, status: "success" | "error") {
+  return `${target || "/"}${target.includes("?") ? "&" : "?"}login=${status}`;
+}
+
 function cookieName(origin: string) {
   return origin.startsWith("https:") ? "__Host-gameson_login" : "gameson_login";
 }
 
-function loginCookie(origin: string, secret: string) {
+function loginCookie(origin: string, value: string) {
   const secure = origin.startsWith("https:") ? "; Secure" : "";
-  return `${cookieName(origin)}=${secret}; Max-Age=${secret ? LOGIN_SECONDS : 0}; Path=/; HttpOnly; SameSite=Lax${secure}`;
+  return `${cookieName(origin)}=${value}; Max-Age=${value ? LOGIN_SECONDS : 0}; Path=/; HttpOnly; SameSite=Lax${secure}`;
 }
 
 const randomValue = () => base64url.encode(crypto.getRandomValues(new Uint8Array(32)));
@@ -83,7 +88,7 @@ async function digest(value: string) {
   return base64url.encode(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))));
 }
 const codeVerifier = (secret: string) => digest(`pkce|${secret}`);
-const stateKey = (origin: string, state: string, secret: string) => digest(`${origin}|${state}|${secret}`);
+const stateKey = (origin: string, state: string, cookie: string) => digest(`${origin}|${state}|${cookie}`);
 
 async function canStartLogin(request: Request) {
   const ip = request.headers.get("x-real-ip") ?? request.headers.get("cf-connecting-ip") ?? "local";
@@ -123,27 +128,33 @@ async function authorizationUrl(provider: Provider, origin: string, state: strin
 }
 
 export async function beginSocialLogin(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const targets = params.getAll("returnTo");
+  const target = targets.length === 1 && CATAN_RETURN.test(targets[0]) ? targets[0] : "";
+  const error = loginResult(target, "error");
   try {
     const origin = publicOrigin(request);
-    const provider = new URL(request.url).searchParams.get("provider") as Provider;
+    const provider = params.get("provider") as Provider;
     if (!origin || !availableProviders(request).includes(provider) || request.headers.get("sec-fetch-site") === "cross-site") {
-      return redirect("/?login=error");
+      return redirect(error);
     }
     await ensureSchema();
-    if (!await canStartLogin(request)) return redirect("/?login=error");
+    if (!await canStartLogin(request)) return redirect(error);
     const state = randomValue();
     const secret = randomValue();
     const url = await authorizationUrl(provider, origin, state, secret);
-    const key = await stateKey(origin, state, secret);
+    // Keep the optional lobby path out of provider URLs and bind it to this login.
+    const cookie = secret + target;
+    const key = await stateKey(origin, state, cookie);
     const db = getD1();
     const now = Date.now();
     await db.batch([
       db.prepare("DELETE FROM social_login_states WHERE expires_at <= ?").bind(now),
       db.prepare("INSERT INTO social_login_states (state_hash, provider, expires_at) VALUES (?, ?, ?)").bind(key, provider, now + LOGIN_SECONDS * 1000),
     ]);
-    return redirect(url.href, loginCookie(origin, secret));
+    return redirect(url.href, loginCookie(origin, cookie));
   } catch {
-    return redirect("/?login=error");
+    return redirect(error);
   }
 }
 
@@ -204,28 +215,34 @@ export async function finishSocialLogin(request: Request) {
   const params = new URL(request.url).searchParams;
   const state = params.get("state") ?? "";
   const prefix = cookieName(origin) + "=";
-  const secret = request.headers.get("cookie")?.split(/;\s*/).find((entry) => entry.startsWith(prefix))?.slice(prefix.length) ?? "";
-  if (![secret, state].every((part) => /^[\w-]{43}$/.test(part))) return redirect("/?login=error");
+  const cookie = request.headers.get("cookie")?.split(/;\s*/).find((entry) => entry.startsWith(prefix))?.slice(prefix.length) ?? "";
+  const secret = cookie.slice(0, 43);
+  const target = cookie.slice(43);
+  if (![secret, state].every((part) => /^[\w-]{43}$/.test(part)) || (target && !CATAN_RETURN.test(target))) {
+    return redirect("/?login=error");
+  }
   const clear = loginCookie(origin, "");
+  let error = "/?login=error";
   try {
     await ensureSchema();
-    const key = await stateKey(origin, state, secret);
+    const key = await stateKey(origin, state, cookie);
     // DELETE ... RETURNING consumes state atomically even for concurrent callbacks.
     const attempt = await getD1().prepare("DELETE FROM social_login_states WHERE state_hash = ? AND expires_at > ? RETURNING provider")
       .bind(key, Date.now()).first<{ provider: Provider }>();
     if (!attempt) return redirect("/?login=error");
+    error = loginResult(target, "error");
     const { provider } = attempt;
     const names = [...params.keys()];
     if (!availableProviders(request).includes(provider) || params.has("error")
       || new Set(names).size !== names.length || [...params.values()].some((value) => /[\r\n]/.test(value))) {
-      return redirect("/?login=error", clear);
+      return redirect(error, clear);
     }
     const subject = provider === "steam"
       ? await verifySteam(params, `${origin}${CALLBACK}?state=${state}`)
       : await verifyOidc(provider, params.get("code") ?? "", origin, secret);
-    if (subject) return redirect("/?login=success", clear, await signIn(request, provider, subject));
+    if (subject) return redirect(loginResult(target, "success"), clear, await signIn(request, provider, subject));
   } catch {
     // Provider errors can contain authorization codes. Keep them out of URLs and logs.
   }
-  return redirect("/?login=error", clear);
+  return redirect(error, clear);
 }
