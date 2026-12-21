@@ -3,7 +3,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { Miniflare } from "miniflare";
+import { createLocalWorker } from "./local-worker.mjs";
 import { BAINTPALL_MAPS, BAINTPALL_MARKERS, BAINTPALL_MAX_PLAYERS, BAINTPALL_PLAYER_RADIUS, BAINTPALL_WALL_PAINT_LIMIT, getBaintpallPlayerColor } from "../lib/baintpall.ts";
 
 const roomsUrl = "https://gameson.test/api/baintpall/rooms";
@@ -18,10 +18,7 @@ const { outputFiles: [{ text: script }] } = await build({
 });
 
 function createServer(t) {
-  const worker = new Miniflare({
-    script, modules: true, compatibilityDate: "2026-05-15",
-    durableObjects: { BAINTPALL_ROOM: { className: "BaintpallRoom", useSQLite: true } },
-  });
+  const worker = createLocalWorker({ script, binding: "BAINTPALL_ROOM", exportName: "BaintpallRoom" });
   const sockets = [];
   t.after(async () => {
     sockets.forEach((socket) => { if (socket.readyState === 1) socket.close(); });

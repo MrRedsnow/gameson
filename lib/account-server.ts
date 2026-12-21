@@ -4,6 +4,9 @@ import { providerPhoto } from "./provider-photo";
 import type { Profile } from "./account";
 
 const DAY = 86400;
+const SESSION_SECONDS = 90 * DAY;
+const GUEST_DAYS = 365;
+export const guestWinCutoff = () => Date.now() - GUEST_DAYS * DAY * 1000;
 const SESSION = "gameson-session";
 const GUEST = "gameson-guest";
 
@@ -45,14 +48,13 @@ export async function signIn(request: Request, provider: string, subject: string
   const token = randomToken();
   const id = crypto.randomUUID();
   const previous = readToken(request, SESSION);
-  const lifetime = 90 * DAY;
   const [, created] = await db.batch([
     db.prepare("DELETE FROM account_sessions WHERE expires_at <= ? OR token_hash = ?")
       .bind(Date.now(), previous ? await digest(previous) : null),
     db.prepare("INSERT INTO accounts (id, identity_hash, name) VALUES (?, ?, ?) ON CONFLICT(identity_hash) DO NOTHING RETURNING id")
       .bind(id, identity, `Spieler ${id.slice(0, 6)}`),
     db.prepare("INSERT INTO account_sessions (token_hash, account_id, expires_at) SELECT ?, id, ? FROM accounts WHERE identity_hash = ?")
-      .bind(await digest(token), Date.now() + lifetime * 1000, identity),
+      .bind(await digest(token), Date.now() + SESSION_SECONDS * 1000, identity),
     db.prepare("DELETE FROM initial_photos WHERE expires_at <= ?").bind(Date.now()),
   ]);
   // Only the transaction that creates the account gets to propose a picture.
@@ -64,21 +66,32 @@ export async function signIn(request: Request, provider: string, subject: string
         .bind(id, provider, url, Date.now() + 600000).run();
     } catch { /* Missing or unavailable avatars never block a valid sign-in. */ }
   }
-  return cookie(request, SESSION, token, lifetime);
+  return cookie(request, SESSION, token, SESSION_SECONDS);
 }
 
 export async function signOut(request: Request) {
   const token = readToken(request, SESSION);
   if (token) await getD1().prepare("DELETE FROM account_sessions WHERE token_hash = ?").bind(await digest(token)).run();
+  return clearSessionCookie(request);
+}
+
+export function clearSessionCookie(request: Request) {
   return cookie(request, SESSION, "", 0);
 }
 
-export async function currentAccountId(request: Request) {
+export async function accountSession(request: Request) {
   const token = readToken(request, SESSION);
   if (!token) return null;
-  const session = await getD1().prepare("SELECT account_id FROM account_sessions WHERE token_hash = ? AND expires_at > ?")
-    .bind(await digest(token), Date.now()).first<{ account_id: string }>();
-  return session?.account_id ?? null;
+  const session = await getD1().prepare("SELECT account_id, expires_at FROM account_sessions WHERE token_hash = ? AND expires_at > ?")
+    .bind(await digest(token), Date.now()).first<{ account_id: string; expires_at: number }>();
+  if (!session) return null;
+  // Sessions have a fixed lifetime and are never extended on use.
+  const age = Date.now() - (session.expires_at - SESSION_SECONDS * 1000);
+  return { id: session.account_id, recentLogin: age >= 0 && age < 10 * 60000 };
+}
+
+export async function currentAccountId(request: Request) {
+  return (await accountSession(request))?.id ?? null;
 }
 
 export async function currentGuestHash(request: Request) {
@@ -95,7 +108,7 @@ export async function catanSeatOwner(request: Request) {
   const token = existing ?? randomToken();
   return {
     owner: { guestHash: await digest("guest:" + token) },
-    setCookie: existing ? null : cookie(request, GUEST, token, 365 * DAY),
+    setCookie: existing ? null : cookie(request, GUEST, token, GUEST_DAYS * DAY),
   };
 }
 
@@ -103,19 +116,25 @@ export async function accountDetails(request: Request, accountId: string | null)
   if (!accountId) return { profile: null, guestWins: 0 };
   const db = getD1();
   const rowWithPhoto = await db.prepare(`
-    SELECT id, name, avatar, EXISTS(
+    SELECT id, name, avatar, published_at, avatar_published_at,
+      (SELECT COUNT(*) FROM catan_wins WHERE account_id = accounts.id) AS wins, EXISTS(
       SELECT 1 FROM initial_photos WHERE account_id = accounts.id AND expires_at > ?
-    ) AS pending FROM accounts WHERE id = ?
-  `).bind(Date.now(), accountId).first<Profile & { pending: number }>();
+    ) AS pending FROM accounts LEFT JOIN account_public_profiles ON account_id = accounts.id WHERE id = ?
+  `).bind(Date.now(), accountId).first<Profile & {
+    pending: number; wins: number; published_at: number | null; avatar_published_at: number | null;
+  }>();
   if (!rowWithPhoto) return { profile: null, guestWins: 0 };
-  const { pending, ...profile } = rowWithPhoto;
-  const details = pending && !profile.avatar ? { profile, initialPhoto: true } : { profile };
+  const { pending, wins, published_at, avatar_published_at, ...profile } = rowWithPhoto;
+  const details = {
+    profile, wins, initialPhoto: Boolean(pending && !profile.avatar),
+    visibility: { leaderboard: published_at !== null, avatar: avatar_published_at !== null },
+  };
   const guestHash = await currentGuestHash(request);
   if (!guestHash) return { ...details, guestWins: 0 };
   const row = await db.prepare(`
-    SELECT COUNT(*) AS wins FROM catan_wins WHERE guest_hash = ?
+    SELECT SUM(won_at > ?) AS wins FROM catan_wins WHERE guest_hash = ?
     HAVING COUNT(*) > COALESCE((SELECT wins FROM catan_guest_skips WHERE guest_hash = ? AND account_id = ?), 0)
-  `).bind(guestHash, guestHash, accountId).first<{ wins: number }>();
+  `).bind(guestWinCutoff(), guestHash, guestHash, accountId).first<{ wins: number }>();
   return { ...details, guestWins: row?.wins ?? 0 };
 }
 
@@ -126,15 +145,16 @@ export async function resolveGuestWins(request: Request, accountId: string, clai
   if (claim) {
     // Removing the guest reference makes a second claim (even from another account) a no-op.
     await db.batch([
-      db.prepare("UPDATE catan_wins SET account_id = ?, guest_hash = NULL WHERE guest_hash = ? AND account_id IS NULL")
-        .bind(accountId, guestHash),
+      db.prepare("UPDATE catan_wins SET account_id = ?, guest_hash = NULL WHERE guest_hash = ? AND account_id IS NULL AND won_at > ?")
+        .bind(accountId, guestHash, guestWinCutoff()),
       db.prepare("DELETE FROM catan_guest_skips WHERE guest_hash = ?").bind(guestHash),
     ]);
   } else {
-    // Skipping keeps the wins available to someone else on a shared browser.
+    // The skip is a position in the full list. Maintenance subtracts the
+    // expired prefix from this count when it deletes the underlying wins.
     await db.prepare(`INSERT INTO catan_guest_skips (guest_hash, account_id, wins)
-      SELECT ?, ?, COUNT(*) FROM catan_wins WHERE guest_hash = ? HAVING COUNT(*) > 0
-      ON CONFLICT(guest_hash, account_id) DO UPDATE SET wins = excluded.wins`).bind(guestHash, accountId, guestHash).run();
+      SELECT ?, ?, COUNT(*) FROM catan_wins WHERE guest_hash = ? HAVING SUM(won_at > ?) > 0
+      ON CONFLICT(guest_hash, account_id) DO UPDATE SET wins = excluded.wins`).bind(guestHash, accountId, guestHash, guestWinCutoff()).run();
   }
 }
 

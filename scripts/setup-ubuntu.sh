@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+umask 022
 
 readonly SERVICE_NAME="gameson"
 readonly DEFAULT_APP_USER="gameson"
@@ -63,49 +64,61 @@ readonly FORCE_REBUILD="${GAMESON_FORCE_REBUILD:-0}"
 readonly CERT_RENEW_DAYS="${GAMESON_CERT_RENEW_DAYS:-$DEFAULT_CERT_RENEW_DAYS}"
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly APP_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-readonly BUILD_USER="$(stat -c '%U' "$APP_DIR")"
-readonly BUILD_GROUP="$(id -gn "$BUILD_USER")"
-readonly BUILD_HOME="$(getent passwd "$BUILD_USER" | cut -d: -f6)"
+readonly CHECKOUT_USER="$(stat -c '%U' "$APP_DIR")"
+readonly CHECKOUT_HOME="$(getent passwd "$CHECKOUT_USER" | cut -d: -f6)"
 readonly NGINX_SITE="/etc/nginx/sites-available/$SERVICE_NAME"
 readonly SYSTEMD_UNIT="/etc/systemd/system/$SERVICE_NAME.service"
-readonly WRANGLER_TMP_DIR="$APP_DIR/dist/server/.wrangler/tmp"
-readonly MINIFLARE_CACHE_DIR="$APP_DIR/node_modules/.mf"
-readonly SERVICE_TMP_DIR="$DATA_DIR/tmp"
-readonly DEPENDENCY_STAMP="$APP_DIR/node_modules/.gameson-dependency-hash"
-readonly BUILD_STAMP="$APP_DIR/dist/.gameson-build-revision"
+readonly COMPILER=gameson-build
+readonly BUILD_DIR=/var/cache/gameson-build
+readonly RUNTIME=/opt/gameson-runtime
+readonly CURRENT=$RUNTIME/current
+readonly BUILD_STAMP=$CURRENT/.gameson-build-revision
+readonly RUNTIME_OVERRIDE="$SYSTEMD_UNIT.d/zz-gameson-runtime.conf"
 
-APP_GROUP=""
-GIT_BRANCH=""
-CERT_RENEW_SECONDS=""
 LOCAL_TREE_DIRTY=0
 SERVICE_WAS_ACTIVE=0
-SERVICE_RESTARTED=0
-SCRIPT_SUCCEEDED=0
+HEALTHY=0
+LEGACY=0
+ROLLBACK=""
 
-cleanup() {
-  local exit_code=$?
-  if (( SCRIPT_SUCCEEDED == 0 && SERVICE_WAS_ACTIVE == 1 && SERVICE_RESTARTED == 0 )); then
-    echo "Setup failed; attempting to restore the previously running service." >&2
-    systemctl start "$SERVICE_NAME.service" >/dev/null 2>&1 || true
-  fi
-  exit "$exit_code"
-}
-trap cleanup EXIT
-
-run_as_build_user() {
-  runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" "$@"
+activate_release() {
+  ln -sfn "$1" "$RUNTIME/next"
+  mv -Tf "$RUNTIME/next" "$CURRENT"
 }
 
 migrate_local_database() (
-  # runuser preserves the caller's working directory, which may be /root.
-  # workerd must be able to open it even when every CLI path is absolute.
-  cd -- "$APP_DIR"
-  # Older games bootstrap their tables at runtime. The additive Catan migration
-  # uses IF NOT EXISTS so repeated Ubuntu updates preserve existing lobbies.
-  runuser -u "$APP_USER" -- env HOME="$DATA_DIR" TMPDIR="$SERVICE_TMP_DIR" WRANGLER_SEND_METRICS=false WRANGLER_WRITE_LOGS=false \
-    "$APP_DIR/node_modules/.bin/wrangler" d1 execute DB --local --persist-to "$DATA_DIR" \
-    --config "$APP_DIR/dist/server/wrangler.json" --file "$APP_DIR/drizzle/0007_catan.sql"
+  cd /
+  runuser -u "$APP_USER" -- /usr/bin/python3 -I /usr/local/lib/gameson/migrate-storage.py \
+    "$DATA_DIR" "$RELEASE/server/database-name" "$@"
 )
+
+cleanup() {
+  local exit_code=$?
+  if (( exit_code != 0 && HEALTHY == 0 && SERVICE_WAS_ACTIVE == 1 )); then
+    echo "Setup failed. Restoring the previous service." >&2
+    if [[ -n $ROLLBACK ]]; then
+      systemctl stop gameson.service || true
+      if [[ -f $ROLLBACK/original ]]; then install -m 0644 "$ROLLBACK/original" "$SYSTEMD_UNIT"; fi
+      if [[ -f $ROLLBACK/override ]]; then rm -f "$RUNTIME_OVERRIDE"; fi
+      if [[ -f $ROLLBACK/original-override ]]; then install -m 0644 "$ROLLBACK/original-override" "$RUNTIME_OVERRIDE"; fi
+      if [[ -n $PREVIOUS ]]; then activate_release "$PREVIOUS"; else rm -f "$CURRENT"; fi
+      systemctl daemon-reload
+      if [[ -f $ROLLBACK/nginx ]]; then
+        install -m 0644 "$ROLLBACK/nginx" "$NGINX_SITE"
+        nginx -t && systemctl reload nginx
+      fi
+    fi
+    if (( LEGACY == 1 && MIGRATED == 1 )); then migrate_local_database --rollback; fi
+    systemctl start gameson.service
+  fi
+  exit "$exit_code"
+}
+MIGRATED=0
+trap cleanup EXIT
+
+run_as_checkout_owner() {
+  runuser -u "$CHECKOUT_USER" -- env HOME="$CHECKOUT_HOME" "$@"
+}
 
 [[ -f /etc/os-release ]] || fail "this setup requires Ubuntu."
 # shellcheck disable=SC1091
@@ -115,9 +128,14 @@ source /etc/os-release
 [[ $ADMIN_EMAIL == *@*.* ]] || fail "invalid email address: $ADMIN_EMAIL"
 [[ $APP_PORT =~ ^[0-9]+$ ]] && (( APP_PORT >= 1024 && APP_PORT <= 65535 )) || fail "GAMESON_PORT must be between 1024 and 65535."
 [[ $APP_USER =~ ^[a-z_][a-z0-9_-]*$ ]] || fail "invalid GAMESON_APP_USER."
-[[ $DATA_DIR == /* ]] || fail "GAMESON_DATA_DIR must be an absolute path."
+[[ $APP_USER != "$COMPILER" ]] || fail "the server and build users must be different."
+[[ $DATA_DIR =~ ^/[a-zA-Z0-9_./-]+$ && $DATA_DIR == "$(realpath -m -- "$DATA_DIR")" ]] || fail "use a dedicated, absolute data path without spaces or symlinks."
+[[ $DATA_DIR != "$APP_DIR" && $DATA_DIR != "$BUILD_DIR" && $DATA_DIR != "$RUNTIME" ]] || fail "use a dedicated Gameson data directory."
+if [[ -d $DATA_DIR && ! -d $DATA_DIR/v3 && -n $(find "$DATA_DIR" -mindepth 1 -maxdepth 1 ! -name tmp -print -quit) ]]; then
+  fail "refusing to change an unrecognized nonempty data directory."
+fi
 [[ $APP_DIR != *$'\n'* && $APP_DIR != *' '* ]] || fail "the repository path must not contain spaces or newlines."
-[[ -n $BUILD_HOME ]] || fail "could not determine the repository owner's home directory."
+[[ -n $CHECKOUT_HOME ]] || fail "could not determine the repository owner's home directory."
 [[ -f "$APP_DIR/package.json" && -f "$APP_DIR/package-lock.json" ]] || fail "run this script from the Gameson repository."
 [[ $UPDATE_REPO == 0 || $UPDATE_REPO == 1 ]] || fail "GAMESON_UPDATE_REPO must be 0 or 1."
 [[ $FORCE_REBUILD == 0 || $FORCE_REBUILD == 1 ]] || fail "GAMESON_FORCE_REBUILD must be 0 or 1."
@@ -129,9 +147,9 @@ export DEBIAN_FRONTEND=noninteractive
 
 echo "[1/8] Updating the Gameson repository"
 command -v git >/dev/null 2>&1 || fail "Git is required because this script runs from a Git checkout."
-run_as_build_user git -C "$APP_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 || fail "the Gameson directory is not a Git checkout."
+run_as_checkout_owner git -C "$APP_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 || fail "the Gameson directory is not a Git checkout."
 
-tracked_changes="$(run_as_build_user git -C "$APP_DIR" status --porcelain --untracked-files=no)"
+tracked_changes="$(run_as_checkout_owner git -C "$APP_DIR" status --porcelain --untracked-files=no)"
 if [[ -n $tracked_changes ]]; then
   if [[ $UPDATE_REPO == 1 ]]; then
     fail "the repository contains tracked local changes. Commit or stash them, or rerun with GAMESON_UPDATE_REPO=0."
@@ -142,16 +160,16 @@ fi
 if [[ -n $CONFIGURED_GIT_BRANCH ]]; then
   GIT_BRANCH="$CONFIGURED_GIT_BRANCH"
 else
-  GIT_BRANCH="$(run_as_build_user git -C "$APP_DIR" symbolic-ref --quiet --short HEAD)" || fail "detached HEAD: set GAMESON_GIT_BRANCH explicitly."
+  GIT_BRANCH="$(run_as_checkout_owner git -C "$APP_DIR" symbolic-ref --quiet --short HEAD)" || fail "detached HEAD: set GAMESON_GIT_BRANCH explicitly."
 fi
-run_as_build_user git check-ref-format --branch "$GIT_BRANCH" >/dev/null 2>&1 || fail "invalid Git branch: $GIT_BRANCH"
+run_as_checkout_owner git check-ref-format --branch "$GIT_BRANCH" >/dev/null 2>&1 || fail "invalid Git branch: $GIT_BRANCH"
 
 if [[ $UPDATE_REPO == 1 ]]; then
-  before_revision="$(run_as_build_user git -C "$APP_DIR" rev-parse HEAD)"
+  before_revision="$(run_as_checkout_owner git -C "$APP_DIR" rev-parse HEAD)"
   before_script_hash="$(sha256sum "${BASH_SOURCE[0]}" | cut -d' ' -f1)"
-  run_as_build_user git -C "$APP_DIR" fetch --prune "$GIT_REMOTE" "$GIT_BRANCH"
-  run_as_build_user git -C "$APP_DIR" merge --ff-only FETCH_HEAD
-  after_revision="$(run_as_build_user git -C "$APP_DIR" rev-parse HEAD)"
+  run_as_checkout_owner git -C "$APP_DIR" fetch --prune "$GIT_REMOTE" "$GIT_BRANCH"
+  run_as_checkout_owner git -C "$APP_DIR" merge --ff-only FETCH_HEAD
+  after_revision="$(run_as_checkout_owner git -C "$APP_DIR" rev-parse HEAD)"
   after_script_hash="$(sha256sum "$APP_DIR/scripts/setup-ubuntu.sh" | cut -d' ' -f1)"
 
   if [[ $before_revision != "$after_revision" ]]; then
@@ -169,144 +187,157 @@ else
   echo "Repository update skipped (GAMESON_UPDATE_REPO=0)."
 fi
 
-echo "[2/8] Installing system packages"
-apt-get update
-apt-get install -y --no-install-recommends ca-certificates curl git gnupg nginx openssl certbot python3-certbot-nginx
+# Serialize deployment and retention, including a manual run of the timer job.
+exec 9>/run/gameson-maintenance.lock
+flock -w 1800 9 || fail "another update or backup is still running."
 
+echo "[2/8] Installing system packages"
+apt-get update -o APT::Update::Error-Mode=any
+apt-get install -y --no-install-recommends ca-certificates curl git gnupg nginx openssl certbot python3-certbot-nginx age python3 python3-apt util-linux
+
+echo "[3/8] Updating the Node.js runtime"
 if ! command -v node >/dev/null 2>&1 || (( $(node -p 'Number(process.versions.node.split(".")[0])') < 22 )); then
-  echo "[3/8] Installing Node.js 22"
   install -d -m 0755 /etc/apt/keyrings
   curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
     | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
   chmod 0644 /etc/apt/keyrings/nodesource.gpg
-  cat > /etc/apt/sources.list.d/nodesource.list <<'EOF'
-deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main
-EOF
-  apt-get update
-  apt-get install -y --no-install-recommends nodejs
-else
-  echo "[3/8] Node.js $(node --version) is already installed"
+  echo 'deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main' > /etc/apt/sources.list.d/nodesource.list
+  apt-get update -o APT::Update::Error-Mode=any
 fi
+# Also install patch releases when a suitable major version is already present.
+apt-get install -y --no-install-recommends nodejs
+dpkg --compare-versions "$(node -p process.versions.node)" ge 22.24.0 || fail "Node.js 22.24.0 or newer is required. Check the NodeSource repository."
+echo "Building with Node.js $(node --version)"
 
-(( $(node -p 'Number(process.versions.node.split(".")[0])') >= 22 )) || fail "Node.js 22 or newer is required."
-
-echo "[4/8] Preparing the service account and persistent storage"
-if ! id "$APP_USER" >/dev/null 2>&1; then
-  useradd --system --user-group --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$APP_USER"
-fi
+echo "[4/8] Preparing isolated service and build accounts"
+for account in "$APP_USER" "$COMPILER"; do
+  if ! id "$account" >/dev/null 2>&1; then
+    home=$DATA_DIR
+    [[ $account != "$COMPILER" ]] || home=$BUILD_DIR
+    useradd --system --user-group --home-dir "$home" --shell /usr/sbin/nologin "$account"
+  fi
+  [[ $(id -u "$account") != 0 ]] || fail "service accounts must be unprivileged."
+done
 APP_GROUP="$(id -gn "$APP_USER")"
-install -d -o "$APP_USER" -g "$APP_GROUP" -m 0750 "$DATA_DIR" "$SERVICE_TMP_DIR"
-install -d -o "$BUILD_USER" -g "$APP_GROUP" -m 0770 "$APP_DIR/.wrangler"
+install -d -o "$APP_USER" -g "$APP_GROUP" -m 0700 "$DATA_DIR"
+install -d -o "$COMPILER" -g "$(id -gn "$COMPILER")" -m 0700 "$BUILD_DIR"
+install -d -o root -g root -m 0755 "$RUNTIME" /etc/gameson /usr/local/lib/gameson
+install -m 0644 "$APP_DIR/drizzle/0007_catan.sql" /usr/local/lib/gameson/0007_catan.sql
+install -m 0644 "$SCRIPT_DIR/migrate-storage.py" /usr/local/lib/gameson/migrate-storage.py
 
-echo "[5/8] Installing dependencies and building Gameson when required"
+echo "[5/8] Preparing and testing the production release"
 dependency_hash="$({ node --version; sha256sum "$APP_DIR/package.json" "$APP_DIR/package-lock.json"; } | sha256sum | cut -d' ' -f1)"
-source_revision="$(run_as_build_user git -C "$APP_DIR" rev-parse HEAD)"
-expected_build_revision="$source_revision:$dependency_hash"
-dependencies_changed=0
-build_required=0
-
-if [[ ! -x "$APP_DIR/node_modules/.bin/wrangler" || ! -f $DEPENDENCY_STAMP || $(<"$DEPENDENCY_STAMP") != "$dependency_hash" ]]; then
-  dependencies_changed=1
-  build_required=1
-fi
-if [[ ! -f "$APP_DIR/dist/server/index.js" || ! -f "$APP_DIR/dist/server/wrangler.json" || ! -f $BUILD_STAMP || $(<"$BUILD_STAMP") != "$expected_build_revision" ]]; then
-  build_required=1
-fi
-if (( FORCE_REBUILD == 1 || LOCAL_TREE_DIRTY == 1 )); then
-  build_required=1
-fi
-
-if systemctl is-active --quiet "$SERVICE_NAME.service"; then
-  SERVICE_WAS_ACTIVE=1
-fi
-
-if (( build_required == 1 )); then
-  if (( SERVICE_WAS_ACTIVE == 1 )); then
-    systemctl stop "$SERVICE_NAME.service"
-  fi
-  if (( dependencies_changed == 1 )); then
-    run_as_build_user npm --prefix "$APP_DIR" ci
-    install -o "$BUILD_USER" -g "$BUILD_GROUP" -m 0644 /dev/null "$DEPENDENCY_STAMP"
-    printf '%s\n' "$dependency_hash" > "$DEPENDENCY_STAMP"
-  else
-    echo "Dependencies match package-lock.json; npm ci is not required."
-  fi
-  run_as_build_user npm --prefix "$APP_DIR" run build
-  [[ -f "$APP_DIR/dist/server/index.js" && -f "$APP_DIR/dist/server/wrangler.json" ]] || fail "the production build is incomplete."
-  install -o "$BUILD_USER" -g "$BUILD_GROUP" -m 0644 /dev/null "$BUILD_STAMP"
-  printf '%s\n' "$expected_build_revision" > "$BUILD_STAMP"
+source_revision="$(run_as_checkout_owner git -C "$APP_DIR" rev-parse HEAD)"
+expected_build_revision="$source_revision:$dependency_hash:$DOMAIN"
+[[ $LOCAL_TREE_DIRTY == 0 ]] || expected_build_revision="dirty:$expected_build_revision"
+PREVIOUS="$(readlink "$CURRENT" || true)"
+RELEASE="$CURRENT"
+if [[ $FORCE_REBUILD == 1 || $LOCAL_TREE_DIRTY == 1 || ! -x $CURRENT/workerd || ! -f $CURRENT/server/gameson.json || ! -f $CURRENT/server/database-name || ! -f $BUILD_STAMP || $(<"$BUILD_STAMP") != "$expected_build_revision" ]]; then
+  # The old service keeps running throughout installation, build and preflight.
+  install -m 0755 "$SCRIPT_DIR/build-release.sh" /usr/local/lib/gameson/build-release
+  (
+    cd -- "$APP_DIR"
+    run_as_checkout_owner git ls-files -z | tar -cf - --no-recursion --null -T - \
+      | (cd / && runuser -u "$COMPILER" -- env -i HOME="$BUILD_DIR" PATH=/usr/bin:/bin WRANGLER_SEND_METRICS=false \
+          /usr/local/lib/gameson/build-release "$dependency_hash" "https://$DOMAIN")
+  )
+  RELEASE="$(mktemp -d "$RUNTIME/release.XXXXXXXX")"
+  cp -R --no-preserve=ownership "$BUILD_DIR/release/." "$RELEASE/"
+  chmod 0755 "$RELEASE"
+  (cd / && runuser -u "$APP_USER" -- test -x "$RELEASE/workerd" && runuser -u "$APP_USER" -- test -r "$RELEASE/server/database-name") || fail "incomplete or unreadable release."
+  printf '%s\n' "$expected_build_revision" > "$RELEASE/.gameson-build-revision"
 else
-  echo "The production build already matches ${source_revision:0:12}; rebuilding is not required."
+  echo "The production build matches ${source_revision:0:12}; rebuilding is not required."
 fi
 
-install -d -o "$BUILD_USER" -g "$APP_GROUP" -m 0770 "$WRANGLER_TMP_DIR" "$MINIFLARE_CACHE_DIR"
-chgrp "$APP_GROUP" "$APP_DIR"
-chmod g+rx "$APP_DIR"
-chgrp -R "$APP_GROUP" "$APP_DIR/node_modules" "$APP_DIR/dist" "$APP_DIR/.wrangler"
-chmod -R g+rX "$APP_DIR/node_modules" "$APP_DIR/dist" "$APP_DIR/.wrangler"
-chmod -R g+rwX "$APP_DIR/.wrangler" "$APP_DIR/dist/server/.wrangler" "$MINIFLARE_CACHE_DIR"
-
-migrate_local_database
-
-echo "[6/8] Installing and starting the 24/7 systemd service"
+echo "[6/8] Backing up game data and configuring workerd"
+# Reuse credentials from the documented Wrangler service override if present.
+login_file=/etc/gameson/login.env
+if [[ -f $SYSTEMD_UNIT ]]; then
+  saved_login="$(sed -n 's|^LoadCredential=login.env:||p' "$SYSTEMD_UNIT")"
+  if [[ $saved_login =~ ^/[a-zA-Z0-9_./-]+$ ]]; then login_file="$saved_login"; fi
+fi
+old_command="$(systemctl show -p ExecStart --value gameson.service 2>/dev/null || true)"
+if [[ $old_command =~ --env-file[[:space:]]+(/[a-zA-Z0-9_./-]+) && ${BASH_REMATCH[1]} != /run/credentials/* ]]; then
+  login_file="${BASH_REMATCH[1]}"
+fi
+if [[ $login_file == /etc/gameson/login.env && ! -e $login_file ]]; then
+  install -o root -g root -m 0600 /dev/null "$login_file"
+fi
+[[ -f $login_file && ! -L $login_file ]] || fail "check the Gameson login environment file."
 unit_tmp="$(mktemp)"
-cat > "$unit_tmp" <<EOF
+cat > "$unit_tmp" <<UNIT
 [Unit]
-Description=Gameson party game server
+Description=Gameson production game server
 After=network-online.target
 Wants=network-online.target
+RequiresMountsFor=$DATA_DIR
 
 [Service]
 Type=simple
 User=$APP_USER
 Group=$APP_GROUP
-WorkingDirectory=$APP_DIR
-Environment=NODE_ENV=production
-Environment=HOME=$DATA_DIR
-Environment=TMPDIR=$SERVICE_TMP_DIR
-Environment=WRANGLER_SEND_METRICS=false
-Environment=WRANGLER_WRITE_LOGS=false
-ExecStart=$APP_DIR/node_modules/.bin/wrangler dev --config $APP_DIR/dist/server/wrangler.json --local --persist-to $DATA_DIR --ip 127.0.0.1 --port $APP_PORT --inspector-ip 127.0.0.1 --inspector-port 9230 --log-level warn --show-interactive-dev-session=false
+WorkingDirectory=$CURRENT
+LoadCredential=login.env:$login_file
+ExecStart=$CURRENT/workerd serve server/gameson.json --experimental --data-dir $DATA_DIR/v3/do --socket-addr http=127.0.0.1:$APP_PORT --env-file %d/login.env
 Restart=always
 RestartSec=5
 TimeoutStopSec=30
-KillSignal=SIGINT
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectHome=read-only
-ProtectSystem=full
-ReadWritePaths=$DATA_DIR $APP_DIR/.wrangler $APP_DIR/dist/server/.wrangler $MINIFLARE_CACHE_DIR
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+ReadWritePaths=$DATA_DIR
 UMask=0077
 
 [Install]
 WantedBy=multi-user.target
-EOF
+UNIT
 
-unit_changed=0
-if [[ ! -f $SYSTEMD_UNIT ]] || ! cmp -s "$unit_tmp" "$SYSTEMD_UNIT"; then
+if systemctl is-active --quiet gameson.service; then SERVICE_WAS_ACTIVE=1; fi
+# Stop for the one-time path change. All later backups can run online.
+if [[ $old_command == *"wrangler dev"* || -d "$DATA_DIR/v3/d1/miniflare-D1DatabaseObject" && ! -d "$DATA_DIR/v3/do/d1/D1Database" ]]; then
+  LEGACY=1
+  if (( SERVICE_WAS_ACTIVE )); then systemctl stop gameson.service; fi
+fi
+bash "$SCRIPT_DIR/install-maintenance.sh" "$APP_USER" "$DATA_DIR"
+migrate_local_database
+MIGRATED=1
+if [[ $RELEASE != "$CURRENT" || $login_file -nt $SYSTEMD_UNIT ]] || ! cmp -s "$unit_tmp" "$SYSTEMD_UNIT" || ! systemctl is-active --quiet gameson.service; then
+  ROLLBACK="$(mktemp -d "$RUNTIME/rollback.XXXXXXXX")"
+  if [[ -f $SYSTEMD_UNIT ]]; then cp "$SYSTEMD_UNIT" "$ROLLBACK/original"; fi
+  if [[ -f $NGINX_SITE ]]; then cp "$NGINX_SITE" "$ROLLBACK/nginx"; fi
   install -m 0644 "$unit_tmp" "$SYSTEMD_UNIT"
-  unit_changed=1
+  if [[ $RELEASE != "$CURRENT" ]]; then activate_release "$RELEASE"; fi
+  # A previous login override may explicitly start wrangler dev. Keep its file
+  # and unrelated settings, replacing only the obsolete command.
+  if [[ $old_command == *"wrangler dev"* && -d $SYSTEMD_UNIT.d ]]; then
+    { echo '[Service]'; echo 'ExecStart='; grep '^ExecStart=' "$SYSTEMD_UNIT"; } > "$RUNTIME_OVERRIDE"
+    touch "$ROLLBACK/override"
+  elif [[ -f "$RUNTIME_OVERRIDE" ]]; then
+    cp "$RUNTIME_OVERRIDE" "$ROLLBACK/original-override"
+    { echo '[Service]'; echo 'ExecStart='; grep '^ExecStart=' "$SYSTEMD_UNIT"; } > "$RUNTIME_OVERRIDE"
+  fi
+  systemctl daemon-reload
+  systemctl enable gameson.service
+  systemctl restart gameson.service
 fi
 rm -f "$unit_tmp"
-
-if (( unit_changed == 1 )); then
-  systemctl daemon-reload
-fi
-systemctl enable "$SERVICE_NAME.service" >/dev/null
-if (( build_required == 1 || unit_changed == 1 )) || ! systemctl is-active --quiet "$SERVICE_NAME.service"; then
-  systemctl restart "$SERVICE_NAME.service"
-fi
-SERVICE_RESTARTED=1
-
 for attempt in {1..30}; do
-  if curl -fs --max-time 3 "http://127.0.0.1:$APP_PORT/" >/dev/null 2>&1; then
+  if curl -fs --max-time 3 "http://127.0.0.1:$APP_PORT/api/account" >/dev/null 2>&1 \
+    && curl -fs --max-time 5 "http://127.0.0.1:$APP_PORT/api/catan?nearby=1" >/dev/null 2>&1; then
     break
   fi
-  if (( attempt == 30 )); then
-    systemctl status "$SERVICE_NAME.service" --no-pager || true
-    journalctl -u "$SERVICE_NAME.service" -n 80 --no-pager || true
-    fail "Gameson did not become ready on port $APP_PORT."
-  fi
+  (( attempt < 30 )) || fail "account or lobby check failed. Review journalctl -u gameson."
   sleep 1
 done
 
@@ -315,7 +346,7 @@ find_certificate_dir() {
   [[ -d /etc/letsencrypt/live ]] || return 1
   while IFS= read -r -d '' candidate; do
     [[ -f "$candidate/fullchain.pem" && -f "$candidate/privkey.pem" ]] || continue
-    if openssl x509 -in "$candidate/fullchain.pem" -noout -checkhost "$DOMAIN" >/dev/null 2>&1; then
+    if openssl x509 -in "$candidate/fullchain.pem" -noout -checkhost "$DOMAIN" 2>/dev/null | grep -q 'does match certificate'; then
       printf '%s\n' "$candidate"
       return 0
     fi
@@ -325,88 +356,34 @@ find_certificate_dir() {
 
 certificate_dir="$(find_certificate_dir || true)"
 
-echo "[7/8] Configuring Nginx"
-nginx_tmp="$(mktemp)"
-if [[ -n $certificate_dir ]]; then
-  [[ -f /etc/letsencrypt/options-ssl-nginx.conf && -f /etc/letsencrypt/ssl-dhparams.pem ]] || fail "the existing certificate is missing Certbot's Nginx TLS support files."
-  cat > "$nginx_tmp" <<EOF
-server {
-    listen 80;
-    listen [::]:80;
-    server_name $DOMAIN;
-    return 301 https://\$host\$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
-    server_name $DOMAIN;
-
-    ssl_certificate $certificate_dir/fullchain.pem;
-    ssl_certificate_key $certificate_dir/privkey.pem;
-    include /etc/letsencrypt/options-ssl-nginx.conf;
-    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
-
-    client_max_body_size 2m;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header Referrer-Policy "same-origin" always;
-
-    location / {
-        proxy_pass http://127.0.0.1:$APP_PORT;
-        proxy_http_version 1.1;
-        proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_buffering off;
-        proxy_read_timeout 120s;
-    }
-}
-EOF
-else
-  cat > "$nginx_tmp" <<EOF
-server {
-    listen 80;
-    listen [::]:80;
-    server_name $DOMAIN;
-
-    client_max_body_size 2m;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header Referrer-Policy "same-origin" always;
-
-    location / {
-        proxy_pass http://127.0.0.1:$APP_PORT;
-        proxy_http_version 1.1;
-        proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_buffering off;
-        proxy_read_timeout 120s;
-    }
-}
-EOF
-fi
-
-nginx_changed=0
-if [[ ! -f $NGINX_SITE ]] || ! cmp -s "$nginx_tmp" "$NGINX_SITE"; then
-  install -m 0644 "$nginx_tmp" "$NGINX_SITE"
-  nginx_changed=1
-fi
-rm -f "$nginx_tmp"
-
-ln -sfn "$NGINX_SITE" "/etc/nginx/sites-enabled/$SERVICE_NAME"
-rm -f /etc/nginx/sites-enabled/default
-nginx -t
-systemctl enable --now nginx
-if (( nginx_changed == 1 )); then
+configure_nginx() {
+  local candidate previous version
+  candidate="$(mktemp)"
+  previous="$(mktemp)"
+  version="$(nginx -v 2>&1 | sed -n 's|^nginx version: nginx/\([0-9.]*\).*|\1|p')"
+  [[ -n $version ]] || fail "could not detect nginx version."
+  bash "$SCRIPT_DIR/render-nginx.sh" "$DOMAIN" "$APP_PORT" "$certificate_dir" "$version" > "$candidate"
+  if [[ -f $NGINX_SITE ]]; then cp "$NGINX_SITE" "$previous"; fi
+  install -m 0644 "$candidate" "$NGINX_SITE"
+  ln -sfn "$NGINX_SITE" "/etc/nginx/sites-enabled/$SERVICE_NAME"
+  if ! nginx -t; then
+    if [[ -s $previous ]]; then
+      install -m 0644 "$previous" "$NGINX_SITE"
+    else
+      rm -f "/etc/nginx/sites-enabled/$SERVICE_NAME"
+    fi
+    fail "invalid Nginx configuration. The previous configuration was retained."
+  fi
+  rm -f "$candidate" "$previous"
+  systemctl enable --now nginx
   systemctl reload nginx
-fi
+}
 
+echo "[7/8] Configuring Nginx"
+install -d -m 0755 /var/www/gameson-acme /etc/letsencrypt/renewal-hooks/deploy
+printf '%s\n' '#!/bin/sh' 'nginx -t && systemctl reload nginx' > /etc/letsencrypt/renewal-hooks/deploy/gameson-nginx
+chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/gameson-nginx
+configure_nginx
 if command -v ufw >/dev/null 2>&1 && ufw status | grep -q '^Status: active'; then
   ufw allow 'Nginx Full'
 fi
@@ -414,31 +391,62 @@ fi
 echo "[8/8] Checking Let's Encrypt SSL"
 if [[ -z $certificate_dir ]]; then
   echo "No certificate for $DOMAIN exists yet; requesting the initial certificate."
-  certbot --nginx --non-interactive --agree-tos --redirect \
+  certbot certonly --webroot -w /var/www/gameson-acme --non-interactive --agree-tos \
     --email "$ADMIN_EMAIL" --domain "$DOMAIN" --cert-name "$DOMAIN"
+  certificate_dir="$(find_certificate_dir)" || fail "certificate not found after issuance."
+  configure_nginx
 elif openssl x509 -in "$certificate_dir/fullchain.pem" -noout -checkend "$CERT_RENEW_SECONDS"; then
   certificate_expiry="$(openssl x509 -in "$certificate_dir/fullchain.pem" -noout -enddate | cut -d= -f2-)"
   echo "Certificate is valid beyond the renewal window (expires $certificate_expiry); Certbot is not required."
 else
   certificate_name="$(basename "$certificate_dir")"
   echo "Certificate expires within $CERT_RENEW_DAYS days; renewing $certificate_name."
-  certbot renew --non-interactive --cert-name "$certificate_name" --deploy-hook "systemctl reload nginx"
+  certbot renew --non-interactive --cert-name "$certificate_name"
 fi
-systemctl enable --now certbot.timer >/dev/null 2>&1 || true
+systemctl enable --now certbot.timer
+for path in / /api/account; do
+  # Wait for the new Nginx generation, require a trusted certificate and a
+  # direct HTTP 200 on this server (a redirect alone does not count).
+  for attempt in {1..5}; do
+    if [[ $(curl -sS -o /dev/null -w '%{http_code}' --max-time 8 --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN$path") == 200 ]]; then
+      break
+    fi
+    (( attempt < 5 )) || fail "local HTTPS health check failed for $path."
+    sleep 1
+  done
+done
+HEALTHY=1
+if [[ $login_file == /etc/gameson/login.env ]]; then
+  # The legacy service needed direct read access until the switch succeeded.
+  chown root:root "$login_file"
+  chmod 0600 "$login_file"
+fi
+if [[ -n $ROLLBACK ]]; then rm -rf -- "$ROLLBACK"; fi
+bash "$SCRIPT_DIR/install-security-check.sh"
+curl -fsS --max-time 15 "https://$DOMAIN/" >/dev/null || fail "public HTTPS health check failed. Check DNS and firewall settings."
 
-curl -fsS --max-time 15 "https://$DOMAIN/" >/dev/null || fail "HTTPS health check failed. Check DNS and firewall settings."
-
-SCRIPT_SUCCEEDED=1
-current_revision="$(run_as_build_user git -C "$APP_DIR" rev-parse --short=12 HEAD)"
+# Retain the preceding known-good release until the next successful update.
+active="$(readlink "$CURRENT")"
+if [[ $active != "$PREVIOUS" ]]; then
+  for candidate in "$RUNTIME"/release.????????; do
+    if [[ -d $candidate && $candidate != "$active" && $candidate != "$PREVIOUS" ]]; then
+      rm -rf -- "$candidate"
+    fi
+  done
+fi
+current_revision="$(run_as_checkout_owner git -C "$APP_DIR" rev-parse --short=12 HEAD)"
 cat <<EOF
 
 Gameson $current_revision is running at https://$DOMAIN
 
-Service status:  systemctl status $SERVICE_NAME
-Live logs:       journalctl -u $SERVICE_NAME -f
-Database data:  $DATA_DIR
+Service status:     systemctl status $SERVICE_NAME
+Live logs:          journalctl -u $SERVICE_NAME -f
+Database data:      $DATA_DIR
+Encrypted backups:  /var/backups/gameson (14 days)
+Recovery key:       /etc/gameson-backup/identity.age (keep a separate offline copy)
+Daily jobs:         systemctl list-timers gameson-maintenance.timer gameson-security.timer
+Security report:    journalctl -u gameson-security.service -n 50 --no-pager
 
 To install future updates, run the same command again:
-  cd $APP_DIR
-  sudo ./scripts/setup-ubuntu.sh $DOMAIN $ADMIN_EMAIL
+  cd $APP_DIR && sudo ./scripts/setup-ubuntu.sh $DOMAIN $ADMIN_EMAIL
 EOF

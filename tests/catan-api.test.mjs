@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { after } from "node:test";
 import { build } from "esbuild";
-import { COSTS, legalCities, legalRoads, legalSettlements } from "../lib/catan.ts";
+import { COSTS, createCatanGame, legalCities, legalRoads, legalSettlements } from "../lib/catan.ts";
 import { submitCatanMapVote } from "../lib/catan-map-vote-client.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -25,6 +25,11 @@ db.exec(await readFile(resolve(root, "drizzle/0014_catan_map_theme.sql"), "utf8"
 db.exec(await readFile(resolve(root, "drizzle/0015_catan_time_of_day.sql"), "utf8"));
 db.exec(await readFile(resolve(root, "drizzle/0016_catan_accounts.sql"), "utf8"));
 db.exec(await readFile(resolve(root, "drizzle/0017_initial_photos.sql"), "utf8"));
+const oldSeats = [legacyHost, { id: "another-seat", name: "Chris", tokenHash: "unavailable" }];
+const oldGame = createCatanGame(oldSeats);
+db.prepare("INSERT INTO catan_lobbies (id, name, normalized_name, host_player_id, members, game, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+  .run("OLD123", "Alte Partie", "alte partie", legacyHost.id, JSON.stringify(oldSeats), JSON.stringify(oldGame), Date.now(), Date.now());
+db.exec(await readFile(resolve(root, "drizzle/0018_privacy.sql"), "utf8"));
 db.exec("CREATE TABLE rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
 // Use actual SQLite and the real HTTP handlers. Only the Workers binding is
 // replaced, so CAS, constraints, projection and request validation are exercised.
@@ -63,7 +68,7 @@ await build({ stdin: { resolveDir: root, contents: `
     export { CatanLobbyLive } from "./worker/catan-lobby-live";
     export { GET as leaderboard } from "./app/api/catan/leaderboard/route";
     export { GET as profile, POST as update } from "./app/api/account/route";
-    export { GET as photo } from "./app/api/account/photo/route";
+    export { POST as photo } from "./app/api/account/photo/route";
     export { signIn } from "./lib/account-server";
   ` }, outfile: out, bundle: true, platform: "node", format: "cjs", logLevel: "silent",
   plugins: [{ name: "d1-test", setup(build) {
@@ -252,7 +257,7 @@ test("only the host sets the 3D time of day, independently of theme and gameplay
   for (const invalid of [null, true, "dawn", 12]) {
     assert.equal((await command(host.session, "settings", { timeOfDay: invalid })).status, 400);
   }
-  const morning = confirmed(await command(host.session, "settings", { timeOfDay: "morning" })).state;
+  const morning = confirmed(await command(host.session, "settings", { timeOfDay: "morning", spectatorsAllowed: true })).state;
   assert.equal(morning.lobby.revision, guest.state.lobby.revision + 1);
   assert.equal(morning.lobby.timeOfDay, "morning");
   assert.equal(publications.at(-1).lobby.time_of_day, "morning");
@@ -494,6 +499,7 @@ test("legacy waiting lobbies inherit the four-seat limit, automatic island size 
   assert.equal(reopened.lobby.islandTier, "3-4");
   assert.equal(reopened.lobby.mapTheme, "winter");
   assert.equal(reopened.lobby.timeOfDay, "auto");
+  assert.equal(reopened.lobby.spectatorsAllowed, false);
   assert.equal(confirmed(await command(legacySession, "settings", { playerMode: "auto" })).state.lobby.capacity, 8);
 });
 
@@ -698,6 +704,31 @@ test("Catan-API hält Hände und Tokens geheim und verliert keine gleichzeitigen
   assert.equal((await command(current.session, "move", { move: { type: "build", building: "road", position: "0" } })).status, 400);
 });
 
+test("existing games keep their seats but stop sharing names and moves until the host opts in", async () => {
+  const host = { ...legacySession, lobbyId: "OLD123" };
+  const before = confirmed(await get(host));
+  assert.equal(before.game.id, oldGame.id);
+  assert.equal(before.lobby.discoverable, true);
+  assert.equal(before.lobby.spectatorsAllowed, false);
+  connectedPlayer(host);
+  const query = { lobby: host.lobbyId, spectate: oldGame.id };
+  const overview = async () => confirmed(await watchRequest({ lobby: host.lobbyId, overview: "1" }));
+  const listed = async () => confirmed(await nearby("198.51.100.27")).rounds.some(round => round.id === oldGame.id);
+  assert.equal((await watchRequest(query)).status, 404);
+  assert.deepEqual((await overview()).members, []);
+  assert.deepEqual((await overview()).rounds, []);
+  assert.equal(await listed(), false);
+  const enabled = confirmed(await command(host, "settings", { spectatorsAllowed: true })).state;
+  assert.deepEqual(enabled.game, before.game);
+  assert.equal(await listed(), true);
+  assert.equal(confirmed(await watchRequest(query)).game.me, null);
+  assert.equal((await overview()).members.length, 2);
+  confirmed(await command(host, "settings", { spectatorsAllowed: false }));
+  assert.equal(await listed(), false);
+  assert.deepEqual((await overview()).members, []);
+  assert.equal((await watchRequest(query)).status, 404);
+});
+
 test("the lobby code opens a read-only overview and the selected round follows its lifecycle", async () => {
   const host = await create("Zuschauerübersicht");
   const code = host.session.lobbyId;
@@ -710,7 +741,7 @@ test("the lobby code opens a read-only overview and the selected round follows i
   assert.equal(waiting.lobby.id, code);
   assert.equal(waiting.lobby.name, "Zuschauerübersicht");
   assert.equal(waiting.joinable, true);
-  assert.deepEqual(waiting.members, [{ id: host.state.me.id, name: "Anna" }]);
+  assert.deepEqual(waiting.members, []);
   assert.deepEqual(waiting.rounds, []);
   assert.equal((await overview("Zuschauerübersicht")).status, 400);
   assert.equal((await overview(code === "ZZZZZZ" ? "YYYYYY" : "ZZZZZZ")).status, 404);
@@ -719,7 +750,11 @@ test("the lobby code opens a read-only overview and the selected round follows i
 
   const ben = confirmed(await join(code, "Ben"));
   const clara = confirmed(await join(code, "Clara"));
-  confirmed(await command(host.session, "settings", { discoverable: false, mapTheme: "classic" }));
+  assert.equal(host.state.lobby.spectatorsAllowed, false);
+  assert.equal((await command(ben.session, "settings", { spectatorsAllowed: true })).status, 403);
+  assert.equal((await command(host.session, "settings", { spectatorsAllowed: "true" })).status, 400);
+  confirmed(await command(host.session, "settings", { discoverable: false, mapTheme: "classic", spectatorsAllowed: true }));
+  assert.deepEqual(confirmed(await overview()).members, []);
   const started = confirmed(await command(host.session, "start")).state;
   const gameId = started.game.id;
   assert.deepEqual(confirmed(await overview()).rounds, []);
@@ -727,7 +762,7 @@ test("the lobby code opens a read-only overview and the selected round follows i
   assert.equal(confirmed(await spectate(gameId)).game.id, gameId, "A direct link still opens the saved game.");
   connectedPlayer(host.session);
   const playing = confirmed(await overview());
-  assert.equal(playing.lobby.mapTheme, "classic");
+  assert.equal(confirmed(await spectate(gameId)).lobby.mapTheme, "classic");
   assert.equal(playing.joinable, false);
   assert.deepEqual(playing.members.map(({ name }) => name), ["Anna", "Ben", "Clara"]);
   assert.deepEqual(playing.rounds, [{ id: gameId, phase: "map_vote", turn: 0, playerCount: 3 }]);
@@ -767,13 +802,17 @@ test("the lobby code opens a read-only overview and the selected round follows i
   assert.equal(confirmed(await overview()).joinable, true);
   const restarted = confirmed(await command(host.session, "start")).state;
   assert.notEqual(restarted.game.id, gameId);
-  assert.deepEqual(confirmed(await overview()).rounds.map(({ id }) => id), [restarted.game.id]);
-  assert.equal((await listedRound()).id, restarted.game.id);
+  assert.equal(restarted.lobby.spectatorsAllowed, false);
+  assert.deepEqual(confirmed(await overview()).rounds, []);
+  assert.deepEqual(confirmed(await overview()).members, []);
+  assert.equal(await listedRound(), undefined);
+  assert.equal((await spectate(restarted.game.id)).status, 404);
   assert.equal((await spectate(gameId)).status, 404);
 });
 
 test("only current playing seats keep intermediate phases visible and failures stay local to the room", async () => {
   const host = await create("Aktive Plätze");
+  confirmed(await command(host.session, "settings", { spectatorsAllowed: true }));
   const { lobbyId } = host.session;
   const guest = confirmed(await join(lobbyId, "Ben"));
   confirmed(await command(host.session, "start"));
@@ -797,6 +836,7 @@ test("only current playing seats keep intermediate phases visible and failures s
   connectedPlayer(guest.session);
   assert.equal((await visible()).id, game.id);
   const other = await create("Verbindungsfehler");
+  confirmed(await command(other.session, "settings", { spectatorsAllowed: true }));
   confirmed(await join(other.session.lobbyId, "Ben"));
   confirmed(await command(other.session, "start"));
   liveRooms.set(other.session.lobbyId, { fetch() { throw new Error("Offline"); } });
@@ -807,6 +847,7 @@ test("only current playing seats keep intermediate phases visible and failures s
 
 test("a spectator snapshot exposes no private hands, deck order, notices or player credentials", async () => {
   const host = await create("Öffentliche Spielansicht");
+  confirmed(await command(host.session, "settings", { spectatorsAllowed: true }));
   const code = host.session.lobbyId;
   confirmed(await join(code, "Ben"));
   confirmed(await join(code, "Clara"));
@@ -855,9 +896,11 @@ test("a spectator snapshot exposes no private hands, deck order, notices or play
 
 test("Lobby verlassen übergibt die Leitung und entfernte Tokens verlieren ihren Zugriff", async () => {
   const a = await create("Wechselspiel"); const b = (await join(a.session.lobbyId, "Ben")).body;
+  confirmed(await command(a.session, "settings", { spectatorsAllowed: true }));
   assert.equal((await command(a.session, "leave")).body.left, true);
   assert.equal((await get(a.session)).status, 401);
   assert.equal((await get(b.session)).body.lobby.hostPlayerId, b.state.me.id);
+  assert.equal(confirmed(await get(b.session)).lobby.spectatorsAllowed, false);
   assert.equal((await command(b.session, "leave")).status, 200);
   assert.equal((await get(b.session)).status, 404);
   assert.equal(publications.at(-1).lobbyId, a.session.lobbyId);
@@ -945,7 +988,7 @@ test("Catan lists waiting lobbies locally and running rounds across networks, ev
   assert.equal((await get(b.session, wlan)).status, 200);
   assert.equal((await nearby(elsewhere)).body.lobbies[0].player_count, 2);
   assert.deepEqual((await nearby(wlan)).body.lobbies, []);
-  assert.equal((await command(a.session, "settings", { playerMode: "3-4" }, elsewhere)).status, 200);
+  assert.equal((await command(a.session, "settings", { playerMode: "3-4", spectatorsAllowed: true }, elsewhere)).status, 200);
   for (const name of ["Clara", "David"]) assert.equal((await join(a.session.lobbyId, name, wlan)).status, 200);
   assert.deepEqual((await nearby(elsewhere)).body.lobbies, []);
   const full = confirmed(await command(a.session, "start", {}, elsewhere)).state;
@@ -956,6 +999,7 @@ test("Catan lists waiting lobbies locally and running rounds across networks, ev
   const socket = connectedPlayer(b.session);
   assert.deepEqual(confirmed(await nearby(wlan)).rounds.find((round) => round.lobbyId === code), fullRound);
   const c = await create("Startbereit", 10, wlan);
+  confirmed(await command(c.session, "settings", { spectatorsAllowed: true }, wlan));
   for (const name of ["Ben", "Clara"]) assert.equal((await join(c.session.lobbyId, name, wlan)).status, 200);
   assert.deepEqual((await nearby(wlan)).body.lobbies.map((lobby) => lobby.player_count), [3]);
   assert.equal(confirmed(await nearby(elsewhere)).rounds.some((round) => round.lobbyId === c.session.lobbyId), false);
@@ -1032,6 +1076,30 @@ function leaderboardTest(title, run) {
   });
 }
 
+leaderboardTest("a concurrent account deletion cannot leave a linked seat on create or join", async () => {
+  const host = await create("Bestehende Lobby");
+  const prepare = globalThis.catanTestDB.prepare;
+  for (const action of ["create", "join"]) {
+    const { cookie, account } = await login("deleting-" + action);
+    // Interleave account deletion after reading the session, before the seat write.
+    let deleted = false;
+    globalThis.catanTestDB.prepare = (sql) => {
+      if (!deleted && /^(INSERT INTO|UPDATE) catan_lobbies/.test(sql)) {
+        db.prepare("DELETE FROM account_sessions WHERE account_id = ?").run(account.id);
+        db.prepare("DELETE FROM accounts WHERE id = ?").run(account.id);
+        deleted = true;
+      }
+      return prepare(sql);
+    };
+    try {
+      const request = { action, name: "Neue Lobby", code: host.session.lobbyId, playerName: "Chris" };
+      assert.equal((await post(request, undefined, undefined, cookie)).status, 409);
+      assert.equal(deleted, true);
+      assert.equal(db.prepare("SELECT 1 FROM catan_lobbies WHERE instr(members, ?) > 0").get(account.id), undefined);
+    } finally { globalThis.catanTestDB.prepare = prepare; }
+  }
+});
+
 leaderboardTest("Catan credits each private online win to the account behind the round name exactly once", async () => {
   const { cookie, account } = await login("player-one");
   const host = await create("Private Runde", 8);
@@ -1047,7 +1115,8 @@ leaderboardTest("Catan credits each private online win to the account behind the
   await winOnline(host, winner);
   confirmed(await command(winner.session, "rename", { playerName: "Neuer Name" }));
   await winOnline(host, winner);
-  const saved = await edit(account, cookie, "profile", { name: "  Alex   Test ", avatar: null });
+  assert.deepEqual((await ranking()).entries, []);
+  const saved = await edit(account, cookie, "profile", { name: "  Alex   Test ", avatar: null, visibility: { leaderboard: true, avatar: false } });
   assert.equal((await saved.json()).profile.name, "Alex Test");
   db.prepare("DELETE FROM catan_lobbies WHERE id = ?").run(host.session.lobbyId);
   const board = await ranking(cookie);
@@ -1080,6 +1149,8 @@ leaderboardTest("Guest wins stay private until confirmed, survive skipping, and 
   assert.equal((await (await edit(b.account, withGuest(b), "claim")).json()).guestWins, 0);
   await edit(a.account, withGuest(a), "claim");
   await edit(b.account, withGuest(b), "claim");
+  assert.deepEqual((await ranking()).entries, [], "Claiming guest wins does not grant publication consent");
+  await edit(b.account, b.cookie, "profile", { name: b.account.name, visibility: { leaderboard: true, avatar: false } });
   const board = await ranking();
   assert.equal(board.entries.length, 1);
   assert.deepEqual(board.entries.map(e => [e.rank, e.wins]), [[1, 2]]);
@@ -1091,7 +1162,7 @@ leaderboardTest("Guest wins stay private until confirmed, survive skipping, and 
 const thumbnail = "data:image/jpeg;base64," + Buffer.from("ffd8ffc0000b0800a000a001011100ffd9", "hex").toString("base64");
 const googlePic = "https://lh3.googleusercontent.com/a-/test_photo=s96-c";
 const requestPhoto = (cookie, id) => photo(new Request(origin + "/api/account/photo", {
-  headers: { cookie, "X-Gameson-Account": id },
+  method: "POST", headers: { cookie, "X-Gameson-Account": id, "Content-Type": "application/json", origin }, body: "{}",
 }));
 
 leaderboardTest("Only a new account imports its provider picture, without exposing the source URL", async () => {
@@ -1117,7 +1188,8 @@ leaderboardTest("Only a new account imports its provider picture, without exposi
     assert.match(result.headers.get("cache-control"), /no-store/);
   } finally { globalThis.fetch = savedFetch; }
   await edit(account, cookie, "profile", { name: "Rosa" });
-  const imported = await (await edit(account, cookie, "initial-photo", { avatar: thumbnail })).json();
+  assert.equal((await edit(account, cookie, "initial-photo", { avatar: thumbnail })).status, 400, "Legacy automatic import is disabled");
+  const imported = await (await edit(account, cookie, "profile", { name: "Rosa", avatar: thumbnail })).json();
   assert.deepEqual(imported.profile, { ...account, name: "Rosa", avatar: thumbnail });
   assert.equal((await requestPhoto(cookie, account.id)).status, 404);
   await edit(account, cookie, "profile", { name: "Rosa", avatar: null });
@@ -1134,8 +1206,8 @@ leaderboardTest("Manual removal, expiry and provider failure all leave the profi
     });
     if (reason === "remove") await edit(account, cookie, "profile", { name: "Robin", avatar: null });
     if (reason === "expire") db.prepare("UPDATE initial_photos SET expires_at = 0 WHERE account_id = ?").run(account.id);
-    const late = await edit(account, cookie, "initial-photo", { avatar: thumbnail });
-    assert.equal((await late.json()).profile.avatar, null);
+    assert.equal((await requestPhoto(cookie, account.id)).status, 404);
+    assert.equal((await (await profile(requestWith(cookie))).json()).profile.avatar, null);
     const saved = await edit(account, cookie, "profile", { name: "Robin", avatar: thumbnail });
     assert.equal((await saved.json()).profile.avatar, thumbnail);
   }
@@ -1177,6 +1249,7 @@ leaderboardTest("Leaderboard ranks tied accounts across page boundaries and neve
   for (let i = 0; i < 23; i++) {
     const id = "tie-" + i;
     db.prepare("INSERT INTO accounts (id, name, identity_hash) VALUES (?, ?, ?)").run(id, "Identischer Name", "private-" + i);
+    db.prepare("INSERT INTO account_public_profiles (account_id, published_at) VALUES (?, ?)").run(id, Date.now());
     db.prepare("INSERT INTO catan_wins (game_id, account_id, won_at) VALUES (?, ?, ?)").run(id, id, Date.now());
   }
   db.prepare("INSERT INTO catan_wins (game_id, account_id, won_at) VALUES (?, ?, ?)").run("bonus-1", "tie-0", Date.now());
@@ -1192,4 +1265,115 @@ leaderboardTest("Leaderboard ranks tied accounts across page boundaries and neve
   assert.equal(next.entries[0].rank, 3);
   assert.doesNotMatch(JSON.stringify(next), /private-|identity_hash|guest_hash/);
   assert.equal((await leaderboard(requestWith("", "/api/catan/leaderboard?offset=-1"))).status, 400);
+});
+
+leaderboardTest("Unlisted profiles never affect ranks and each new avatar needs separate approval", async () => {
+  const hidden = await login("hidden");
+  const { cookie, account } = await login("consent");
+  for (const [id, player] of [hidden, hidden, hidden, { account }].entries()) {
+    db.prepare("INSERT INTO catan_wins (game_id, account_id, won_at) VALUES (?, ?, ?)").run("game-" + id, player.account.id, Date.now());
+  }
+  const save = (visibility, avatar) => edit(account, cookie, "profile", { name: account.name, visibility, avatar });
+  const result = await (await save(undefined, thumbnail)).json();
+  assert.equal(result.wins, 1);
+  assert.deepEqual(result.visibility, { leaderboard: false, avatar: false });
+  assert.deepEqual((await ranking()).entries, []);
+  for (const invalid of [{ leaderboard: false, avatar: true }, { leaderboard: "true", avatar: false }, {}, null]) {
+    assert.equal((await save(invalid, thumbnail)).status, 400);
+  }
+  await save({ leaderboard: true, avatar: false });
+  assert.deepEqual((await ranking()).entries, [{ ...account, rank: 1, wins: 1 }], "Private wins do not change another player's rank");
+  await save({ avatar: true }, thumbnail);
+  assert.equal((await ranking()).entries[0].avatar, thumbnail);
+  await save(undefined, thumbnail);
+  assert.equal((await ranking()).entries[0].avatar, null, "Replacing the photo automatically resets photo consent");
+  await save({ leaderboard: false, avatar: false });
+  await save({ avatar: true }, thumbnail);
+  assert.deepEqual((await ranking()).entries, []);
+  assert.equal((await (await profile(requestWith(cookie))).json()).wins, 1);
+});
+
+leaderboardTest("Account export isolates the current profile, seats and browser's unexpired guest wins", async () => {
+  const { cookie, account } = await login("export", "google", async () => googlePic);
+  const other = await login("other");
+  const guest = await post({ action: "create", name: "Gast", playerName: "Andere Person", targetPoints: 8 });
+  const guestCookie = guest.headers.get("set-cookie").split(";")[0];
+  const guestHash = createHash("sha256").update("guest:" + guestCookie.split("=")[1]).digest("hex");
+  const loginCookie = cookie + "; " + guestCookie;
+  const lobby = confirmed(guest).session.lobbyId;
+  confirmed(await post({ action: "join", code: lobby, playerName: "Mein Alias" }, undefined, undefined, cookie));
+  const now = Date.now();
+  const insert = db.prepare("INSERT INTO catan_wins (game_id, account_id, guest_hash, won_at) VALUES (?, ?, ?, ?)");
+  insert.run("account-win", account.id, null, now);
+  insert.run("other-win", other.account.id, null, now);
+  insert.run("pending", null, guestHash, now);
+  insert.run("expired", null, guestHash, now - 366 * 86400000);
+  insert.run("other-guest", null, "other-guest-hash", now);
+  const details = await (await profile(requestWith(loginCookie))).json();
+  assert.equal(details.guestWins, 1);
+  await edit(account, loginCookie, "skip");
+  await edit(account, loginCookie, "profile", { name: "Export", visibility: { leaderboard: true, avatar: false } });
+  assert.equal((await edit(account, "", "export")).status, 401);
+  assert.equal((await edit(other.account, loginCookie, "export")).status, 409);
+  assert.equal((await edit(account, loginCookie, "export", {}, "https://other.test")).status, 403);
+  const response = await edit(account, loginCookie, "export");
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("cache-control"), /no-store/);
+  assert.match(response.headers.get("content-disposition"), /attachment/);
+  const json = await response.text();
+  for (const secret of [other.account.id, guestHash, googlePic, lobby, "Andere Person", "other-win", "expired", "other-guest", "hash", "token"]) {
+    assert.equal(json.includes(secret), false, secret);
+  }
+  const data = JSON.parse(json);
+  assert.equal(data.profile.id, account.id);
+  assert.equal(data.profile.name, "Export");
+  assert.ok(data.profile.leaderboardPublishedAt);
+  assert.equal(data.profile.avatarPublishedAt, null);
+  assert.equal(data.photoImport.provider, "google");
+  assert.equal(data.sessions.length, 1);
+  assert.deepEqual(data.catanWins, [{ gameId: "account-win", wonAt: now }]);
+  assert.deepEqual(data.pendingGuestWinsOnThisBrowser, [{ gameId: "pending", wonAt: now }]);
+  assert.deepEqual(data.skippedGuestWins, [{ wins: 1, thisBrowser: 1 }]);
+  assert.deepEqual(data.catanSeats.map(s => s.roundName), ["Mein Alias"]);
+  await edit(account, loginCookie, "claim");
+  assert.equal(db.prepare("SELECT account_id FROM catan_wins WHERE game_id = 'expired'").get().account_id, null);
+  assert.equal(db.prepare("SELECT account_id FROM catan_wins WHERE game_id = 'pending'").get().account_id, account.id);
+});
+
+leaderboardTest("Deleting an account needs a recent login, erases its records and leaves live play intact", async () => {
+  const { account, cookie } = await login("delete", "google", async () => googlePic);
+  const other = await login("other");
+  await edit(account, cookie, "profile", { name: "Löschen", visibility: { leaderboard: true, avatar: false } });
+  const lobby = confirmed(await post({ action: "create", name: "Abend", playerName: "Alias", targetPoints: 8 }, undefined, undefined, cookie));
+  const { lobbyId } = lobby.session;
+  const opponent = confirmed(await post({ action: "join", code: lobbyId, playerName: "Gegner" }, undefined, undefined, other.cookie));
+  await winOnline(lobby, lobby);
+  const game = confirmed(await command(lobby.session, "start")).state;
+  db.prepare("INSERT INTO catan_guest_skips (guest_hash, account_id, wins) VALUES (?, ?, ?)").run("guest", account.id, 1);
+  const confirm = { confirmation: "LÖSCHEN" };
+  assert.equal((await edit(account, cookie, "delete")).status, 400);
+  assert.equal((await edit(account, other.cookie, "delete", confirm)).status, 409);
+  assert.equal((await edit(account, cookie, "delete", confirm, "https://other.test")).status, 403);
+  db.prepare("UPDATE account_sessions SET expires_at = expires_at - 660000 WHERE account_id = ?").run(account.id);
+  assert.equal((await edit(account, cookie, "delete", confirm)).status, 403);
+  assert.equal((await (await profile(requestWith(cookie))).json()).recentLogin, false);
+  assert.equal((await ranking()).entries[0].id, account.id);
+  const fresh = await login("delete", "google");
+  const deleted = await edit(account, fresh.cookie, "delete", confirm);
+  assert.equal(deleted.status, 200);
+  assert.match(deleted.headers.get("set-cookie"), /Max-Age=0/);
+  for (const old of [cookie, fresh.cookie]) assert.equal((await (await profile(requestWith(old))).json()).profile, null);
+  for (const table of ["account_sessions", "initial_photos", "account_public_profiles", "catan_guest_skips", "catan_wins"]) {
+    assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE account_id = ?`).get(account.id).n, 0, table);
+  }
+  assert.equal(db.prepare("SELECT * FROM accounts WHERE id = ?").get(account.id), undefined);
+  const stored = db.prepare("SELECT * FROM catan_lobbies WHERE id = ?").get(lobbyId);
+  assert.equal(stored.revision, game.lobby.revision + 1);
+  assert.equal(JSON.stringify(stored).includes(account.id), false);
+  assert.equal(JSON.parse(stored.members)[1].owner.accountId, other.account.id);
+  assert.equal(JSON.parse(stored.game).id, game.game.id);
+  assert.equal((await get(lobby.session)).status, 200);
+  assert.equal((await get(opponent.session)).status, 200);
+  assert.equal((await (await profile(requestWith(other.cookie))).json()).profile.id, other.account.id);
+  assert.notEqual((await login("delete", "google")).account.id, account.id);
 });

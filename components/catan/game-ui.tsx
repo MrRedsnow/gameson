@@ -172,8 +172,9 @@ function BuildChoices({ game, busy, selected, onBuild, onTrade }: {
   </>;
 }
 
-export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local, offline = false, onHide, onRematch, lobbyHref, afterNotificationSequence, onActivityRead, animationBaseline = 0, defaultMapTheme = DEFAULT_CATAN_MAP_THEME, defaultTimeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs }: {
+export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local, offline = false, onHide, onRematch, lobbyHref, spectatorSetting, afterNotificationSequence, onActivityRead, animationBaseline = 0, defaultMapTheme = DEFAULT_CATAN_MAP_THEME, defaultTimeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs }: {
   game: CatanView; send?: Send; busy: boolean; local: boolean; offline?: boolean; onHide?: () => void; onRematch?: () => void; lobbyHref?: string;
+  spectatorSetting?: ReactNode;
   afterNotificationSequence?: number; onActivityRead?: (sequence: number) => void;
   animationBaseline?: number; defaultMapTheme?: CatanMapTheme; defaultTimeOfDay?: CatanTimeOfDay; serverOffsetMs?: number;
 }) {
@@ -530,7 +531,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     </div>}</>}
     <div className="catan-tab-panel is-game-menu" {...panelProps("uebersicht")}><OverviewPanel onClose={() => closeMenu(true)} game={game} page={overviewPage} setPage={setOverviewPage} activity={activity.all} unreadActivity={activity.unread} unread={activity.unread.length} onRead={activity.read} local={local} onHide={onHide ? hideHand : undefined} onRematch={onRematch} lobbyHref={lobbyHref} busy={busy} /></div>
     <div className="catan-tab-panel is-game-menu" {...panelProps("einstellungen")}>
-      <SettingsPanel interactions={me ? interactions : undefined} open={activeMenu === "einstellungen"} onClose={() => closeMenu(true)} onReset={resetSettings} controls={viewControls} ambient={ambient} water={water}
+      <SettingsPanel spectatorSetting={spectatorSetting} interactions={me ? interactions : undefined} open={activeMenu === "einstellungen"} onClose={() => closeMenu(true)} onReset={resetSettings} controls={viewControls} ambient={ambient} water={water}
         mapTheme={mapTheme} defaultMapTheme={defaultMapTheme} timeOfDay={timeOfDay} defaultTimeOfDay={defaultTimeOfDay} />
     </div>
     </div>

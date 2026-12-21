@@ -1,22 +1,24 @@
 import { ensureSchema, getD1 } from "../../../db";
-import { acceptsJson, accountDetails, currentAccountId, resolveGuestWins, signOut } from "../../../lib/account-server";
+import { DELETE_CONFIRMATION } from "../../../lib/account";
+import { acceptsJson, accountDetails, accountSession, clearSessionCookie, resolveGuestWins, signOut } from "../../../lib/account-server";
+import { deleteAccount, exportAccount } from "../../../lib/account-privacy";
 import { availableProviders } from "../../../lib/social-auth";
 
 export const runtime = "edge";
 const noCache = { "Cache-Control": "private, no-store" };
 const fail = (error: string, status = 400) => Response.json({ error }, { status, headers: noCache });
 
-async function accountResponse(request: Request, id: string | null, clearCookie?: string) {
-  const details = await accountDetails(request, id);
+async function accountResponse(request: Request, session: Awaited<ReturnType<typeof accountSession>>, clearCookie?: string) {
+  const details = await accountDetails(request, session?.id ?? null);
   const headers = new Headers(noCache);
   if (clearCookie) headers.set("Set-Cookie", clearCookie);
-  return Response.json({ ...details, providers: availableProviders(request) }, { headers });
+  return Response.json({ ...details, recentLogin: session?.recentLogin, providers: availableProviders(request) }, { headers });
 }
 
 export async function GET(request: Request) {
   try {
     await ensureSchema();
-    return await accountResponse(request, await currentAccountId(request));
+    return await accountResponse(request, await accountSession(request));
   } catch {
     return fail("Das Profil ist gerade nicht erreichbar.", 503);
   }
@@ -55,40 +57,65 @@ export async function POST(request: Request) {
   } catch { return fail("Ungültige Anfrage."); }
   try {
     await ensureSchema();
-    const id = await currentAccountId(request);
-    if (!id) return fail("Bitte melde dich erneut an.", 401);
+    const session = await accountSession(request);
+    if (!session) return fail("Bitte melde dich erneut an.", 401);
+    const { id } = session;
     // The browser session may have switched in a different tab since the dialog opened.
     if (body.accountId !== id) return fail("Das Konto hat gewechselt. Bitte lade die Seite neu.", 409);
     if (body.action === "logout") return await accountResponse(request, null, await signOut(request));
+    if (body.action === "export") {
+      const data = await exportAccount(request, id);
+      if (!data) return fail("Bitte melde dich erneut an.", 401);
+      return Response.json(data, { headers: { ...noCache, "Content-Disposition": 'attachment; filename="gameson-konto.json"' } });
+    }
+    if (body.action === "delete") {
+      if (!session.recentLogin) return fail("Bitte melde dich vor dem Löschen erneut an.", 403);
+      if (body.confirmation !== DELETE_CONFIRMATION) return fail("Bestätige die Löschung mit LÖSCHEN.");
+      await deleteAccount(id);
+      return await accountResponse(request, null, clearSessionCookie(request));
+    }
     if (body.action === "profile") {
       const name = typeof body.name === "string" ? body.name.normalize("NFKC").trim().replace(/\s+/gu, " ") : "";
       if (!name || name.length > 24 || /[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/u.test(name)) {
         return fail("Gib einen Profilnamen mit 1 bis 24 Zeichen ein.");
       }
+      if (body.avatar !== undefined && !isAvatar(body.avatar)) return fail("Wähle ein gültiges Profilfoto.");
       const db = getD1();
-      if (body.avatar === undefined) {
-        await db.prepare("UPDATE accounts SET name = ? WHERE id = ?").bind(name, id).run();
-      } else {
-        if (!isAvatar(body.avatar)) return fail("Wähle ein gültiges Profilfoto.");
-        await db.batch([
-          db.prepare("UPDATE accounts SET name = ?, avatar = ? WHERE id = ?").bind(name, body.avatar, id),
-          db.prepare("DELETE FROM initial_photos WHERE account_id = ?").bind(id),
-        ]);
+      const statements = body.avatar === undefined
+        ? [db.prepare("UPDATE accounts SET name = ? WHERE id = ?").bind(name, id)]
+        : [
+            db.prepare("UPDATE accounts SET name = ?, avatar = ? WHERE id = ?").bind(name, body.avatar, id),
+            db.prepare("DELETE FROM initial_photos WHERE account_id = ?").bind(id),
+            // Approval is specific to the image, never inherited by its replacement.
+            db.prepare("UPDATE account_public_profiles SET avatar_published_at = NULL WHERE account_id = ?").bind(id),
+          ];
+      if (body.visibility !== undefined) {
+        const visibility = body.visibility;
+        if (!visibility || typeof visibility !== "object" || !("avatar" in visibility) || typeof visibility.avatar !== "boolean") {
+          return fail("Überprüfe die Freigabe für die Rangliste.");
+        }
+        const publish = "leaderboard" in visibility ? visibility.leaderboard : undefined;
+        if ((publish !== undefined && typeof publish !== "boolean") || (visibility.avatar && (publish === false || !body.avatar))) {
+          return fail("Überprüfe die Freigabe für die Rangliste.");
+        }
+        const now = Date.now();
+        const photoDate = visibility.avatar ? now : null;
+        if (publish === true) {
+          statements.push(db.prepare(`INSERT INTO account_public_profiles (account_id, published_at, avatar_published_at)
+              VALUES (?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET avatar_published_at = excluded.avatar_published_at`)
+              .bind(id, now, photoDate));
+        } else if (publish === false) {
+          statements.push(db.prepare("DELETE FROM account_public_profiles WHERE account_id = ?").bind(id));
+        } else {
+          // A photo change in another tab must never re-list an unlisted player.
+          statements.push(db.prepare("UPDATE account_public_profiles SET avatar_published_at = ? WHERE account_id = ?").bind(photoDate, id));
+        }
       }
-    } else if (body.action === "initial-photo") {
-      if (!body.avatar || !isAvatar(body.avatar)) return fail("Wähle ein gültiges Profilfoto.");
-      const db = getD1();
-      // Saving or removing a photo by hand cancels the import, even in another tab.
-      await db.batch([
-        db.prepare(`UPDATE accounts SET avatar = ? WHERE id = ? AND avatar IS NULL
-          AND EXISTS (SELECT 1 FROM initial_photos WHERE account_id = accounts.id AND expires_at > ?)`)
-          .bind(body.avatar, id, Date.now()),
-        db.prepare("DELETE FROM initial_photos WHERE account_id = ?").bind(id),
-      ]);
+      await db.batch(statements);
     } else if (body.action === "claim" || body.action === "skip") {
       await resolveGuestWins(request, id, body.action === "claim");
     } else return fail("Unbekannte Aktion.");
-    return await accountResponse(request, id);
+    return await accountResponse(request, session);
   } catch {
     return fail("Die Änderung konnte nicht gespeichert werden. Versuche es erneut.", 503);
   }

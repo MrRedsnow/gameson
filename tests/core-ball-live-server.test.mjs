@@ -1,17 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { after } from "node:test";
 import { build } from "esbuild";
-import { Miniflare } from "miniflare";
+import { createLocalWorker } from "./local-worker.mjs";
 import { coreBallShotAngle } from "../lib/core-ball.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const output = resolve(root, `.wrangler/test-artifacts/core-ball-live-server-${process.pid}.mjs`);
-await mkdir(resolve(root, ".wrangler/test-artifacts"), { recursive: true });
-await build({
-  entryPoints: [resolve(root, "worker/index.ts")], outfile: output, bundle: true, platform: "browser", format: "esm", target: "es2022", logLevel: "silent", external: ["cloudflare:workers"],
+const { outputFiles: [{ text: script }] } = await build({
+  entryPoints: [resolve(root, "worker/index.ts")], write: false, bundle: true, platform: "browser", format: "esm", target: "es2022", logLevel: "silent", external: ["cloudflare:workers"],
   // Exercise the real Worker, D1, API, publisher and hibernating DO; replace only the application renderer.
   plugins: [{ name: "core-ball-test-router", setup(bundle) {
     bundle.onResolve({ filter: /^core-ball-api$/ }, () => ({ path: resolve(root, "app/api/core-ball/route.ts"), namespace: "file" }));
@@ -22,12 +19,11 @@ await build({
       : "export const DEFAULT_DEVICE_SIZES=[]; export const DEFAULT_IMAGE_SIZES=[]; export const handleImageOptimization=()=>new Response('unused');" }));
   } }],
 });
-const mf = new Miniflare({
-  scriptPath: output, modules: true, compatibilityDate: "2026-05-15", compatibilityFlags: ["nodejs_compat"],
-  d1Databases: { DB: "core-ball-live-tests" }, durableObjects: { CORE_BALL_LIVE: { className: "CoreBallLobbyLive", useSQLite: true } },
+const mf = createLocalWorker({
+  script, binding: "CORE_BALL_LIVE", exportName: "CoreBallLobbyLive", databaseId: "core-ball-live-tests",
 });
 const clients = [];
-after(async () => { clients.forEach((client) => client.socket.close()); await mf.dispose(); await rm(output, { force: true }); });
+after(async () => { clients.forEach((client) => client.socket.close()); await mf.dispose(); });
 
 async function post(body, session) {
   const response = await mf.dispatchFetch("https://gameson.test/api/core-ball", { method: "POST", headers: { "content-type": "application/json", ...(session ? { authorization: `Bearer ${session.token}` } : {}) }, body: JSON.stringify(body) });

@@ -5,9 +5,10 @@ phones, computers or one shared device. No accounts are required. Gameson is an
 installable web app with online lobbies, private player views and local play.
 
 The optional [Gameson profile and social sign-in](docs/social-login.md) lets
-players collect **online Catan wins** on a public leaderboard. Guests can
-sign in later from the bottom of the game library. Other games and Catan's
-shared-device mode remain unranked.
+players collect **online Catan wins** privately. Public ranking and photo
+display require separate choices in the profile. Existing accounts start
+private as well. Guests can sign in later and claim wins from the same
+browser for up to 365 days. Other games and local Catan remain unranked.
 
 [Games](#games) · [Run locally](#run-locally) · [Development](#development) · [Hosting](#ubuntu-hosting-with-https) · [Artwork](assets/catan/README.md)
 
@@ -75,16 +76,16 @@ server state.
 
 ### Catan in play
 
-**Lobby beitreten** shows nearby waiting lobbies and live public games across
-all networks. From map voting through the last turn, a game appears while at
-least one player has an authenticated WebSocket with a recent heartbeat.
-The list refreshes every ten seconds. Spectators and saved seats do not keep
-a round listed. Players can still resume it, and direct spectator links still
-show the saved board or final result.
+**Lobby beitreten** shows nearby waiting lobbies. Spectating starts disabled,
+including for existing saves. The host can enable **Zuschauen erlauben** in
+the lobby or during play. Players see a notice when that setting changes.
+A new round or host change resets permission. Revoking permission stops
+spectator updates even for someone with a direct link.
 
-Select **Zuschauen** to watch without entering a name or taking a seat.
-If the host hides a live game, spectators can still use its six-character code
-or invitation link. Players need a name to join before the start.
+With spectating enabled, a visible running game appears worldwide while at
+least one player has an authenticated WebSocket with a recent heartbeat.
+A hidden game requires its code or invitation link. Spectators see round
+names and public moves without taking a seat. Hands stay private.
 
 ![Catan island with painted terrain, harbors, buildings and the resource hand](docs/images/catan-board.jpg)
 
@@ -282,17 +283,14 @@ rounds.
 
 ## Run locally
 
-Requirements: **Node.js ≥22.13.0**, npm and Git. The app uses React, TypeScript
+Requirements: **Node.js ≥22.24.0**, Python 3, npm and Git. The app uses React, TypeScript
 and vinext/Vite with a Cloudflare Worker runtime and the `DB` D1 binding. Local
 Worker data is stored under `.wrangler/state/`, which is ignored by Git.
 
-From a checkout, install dependencies, build the Worker configuration and
-initialize Catan's table once before starting development:
+To start a development server from a checkout, run
 
 ```bash
 npm ci
-npm run build
-npx wrangler d1 execute DB --local --persist-to .wrangler/state --config dist/server/wrangler.json --file drizzle/0007_catan.sql
 npm run dev
 ```
 
@@ -302,15 +300,13 @@ Open [localhost:3000](http://localhost:3000). For a different development port:
 npm run dev -- -p 3001
 ```
 
-The Catan table migration is safe to repeat. Other game tables and supported
-additive columns are created by the [runtime schema bootstrap](db/index.ts).
-Catan's discovery, player mode, island size and map theme columns are added
-there. Apply their separate `ALTER TABLE` migrations only if those columns
-are missing.
+The [runtime schema bootstrap](db/index.ts) creates game tables and adds
+missing columns. Manual SQL migrations are unnecessary for local play.
 
 To preview the built Worker locally, stop the development server and run:
 
 ```bash
+npm run build
 npx wrangler dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --port 3000
 ```
 
@@ -495,11 +491,9 @@ idempotent migration for managed deployments.
 
 ## Ubuntu hosting with HTTPS
 
-The included setup supports Ubuntu 22.04 and 24.04. Install Git first, point the
-domain's `A`/`AAAA` records to the server and allow inbound TCP ports 80 and 443.
-The repository path must not contain spaces. The script installs the required
-Node.js runtime, Nginx, systemd and Certbot; the persistent local Worker/D1
-runtime listens on `127.0.0.1:3000` behind Nginx.
+The installer targets Ubuntu 22.04, 24.04 and 26.04 with systemd. Install Git,
+point the domain at the server and allow inbound TCP ports 80 and 443.
+For a first installation use a checkout without spaces in its path.
 
 ```bash
 sudo install -d -o "$USER" -g "$(id -gn)" /opt/gameson
@@ -508,42 +502,68 @@ cd /opt/gameson
 sudo ./scripts/setup-ubuntu.sh games.example.com admin@example.com
 ```
 
-Rerun the same command to update. The installer fetches the current branch from
-`origin`, allows only fast-forward updates and refuses changes to tracked files.
-It installs dependencies and rebuilds when required. The service restarts when
-the build or service configuration changes; a required build briefly stops the
-running service. Valid Let's Encrypt certificates are reused and renewed within
-the configured renewal window.
+### One-command updates
 
-Data is kept outside the checkout in `/var/lib/gameson`, including D1 and
-Durable Object state. Rebuilds preserve that directory.
+```bash
+cd /opt/gameson && sudo ./scripts/setup-ubuntu.sh games.example.com admin@example.com
+```
+
+The installer fetches the configured branch, only fast-forwards and reruns
+itself when the script changes. It refuses to overwrite tracked edits.
+The previous command with an explicit `git pull --ff-only origin main` before
+the script continues to work. Use `--help` for alternative ports, data paths,
+Git settings and rebuild options.
+
+- Setup updates its Ubuntu packages and the installed Node.js package. A new
+  installation uses the NodeSource 22.x repository. Apply other system updates
+  and schedule any required reboots separately.
+- A dedicated `gameson-build` account builds tracked files in
+  `/var/cache/gameson-build` while the old service remains available. The
+  installer reuses dependencies when Node and the locked versions match.
+  A disposable local instance checks the built pages, assets, D1 and room
+  bindings before the switch.
+- The [production runtime](scripts/production.mjs) uses the pinned
+  [workerd binary](https://github.com/cloudflare/workerd) directly, bound to
+  `127.0.0.1:3000` behind Nginx. Its native local D1 binding still requires
+  `--experimental`. Keep the storage migration tests with every binary update.
+  The service has no development server, watcher or inspector. Only the data
+  directory and private temporary space need to be writable by the service.
+- The installer saves [verified, encrypted backups](docs/maintenance.md)
+  before migrating existing installations. The initial switch briefly stops
+  the service, checkpoints SQLite and moves the database within
+  `/var/lib/gameson/v3`. Durable Object namespaces stay in place. A missing
+  or ambiguous database on an existing installation stops the upgrade.
+- Root owns releases in `/opt/gameson-runtime`. The update checks the account
+  and lobby APIs, then tests local HTTPS with the real hostname and certificate.
+  If that switch fails, setup attempts to restore the previous running service.
+  The previous release is retained until the next successful deployment.
+- The [reverse proxy](scripts/render-nginx.sh) disables per-site access logs,
+  strips untrusted forwarding information, sets a fresh script nonce per
+  request and redirects HTTP to HTTPS. Certbot handles renewal. Existing
+  server logs are left intact. Review access and retention for old logs
+  separately. For login credentials, see [social login](docs/social-login.md).
+
+### Monitoring and recovery
+
+The daily `gameson-security.timer` runs a full npm audit against the installed
+lockfile and checks Ubuntu security updates, Node.js updates and reboot status.
+It uses the package indexes maintained by Ubuntu's `apt-daily.timer`. The audit
+shares dependency metadata with the npm registry. A finding or failed check
+marks the check unit failed and writes the report to the local journal.
+Setup also runs it during each update. The job does not send email or modify
+the release. Investigate the report and update tested dependencies in Git.
 
 ```bash
 systemctl status gameson
-journalctl -u gameson -f
-sudo systemctl restart gameson
+systemctl list-timers gameson-maintenance.timer gameson-security.timer
+sudo journalctl -u gameson-security.service -n 50 --no-pager
+sudo journalctl -u gameson-maintenance.service -n 30 --no-pager
 sudo certbot renew --dry-run
 ```
 
-When updating an installation with an older setup script, run
-`git pull --ff-only` once before invoking it. Subsequent runs update the checkout
-themselves. To deploy the current checkout without fetching, or force a rebuild:
-
-```bash
-sudo env GAMESON_UPDATE_REPO=0 ./scripts/setup-ubuntu.sh games.example.com admin@example.com
-sudo env GAMESON_FORCE_REBUILD=1 ./scripts/setup-ubuntu.sh games.example.com admin@example.com
-```
-
-See the script's `--help` output for port, data-directory, branch and certificate
-renewal options.
-
-### Database backup
-
-Stop the service before copying the entire data directory so SQLite/WAL files
-and Durable Object state form a consistent backup:
-
-```bash
-sudo systemctl stop gameson
-sudo tar -C /var/lib -czf "/root/gameson-backup-$(date +%F).tar.gz" gameson
-sudo systemctl start gameson
-```
+The daily maintenance timer backs up the databases online, verifies the
+archive, expires old records and rotates local archives after 14 days.
+**Keep a separate offline copy of `/etc/gameson-backup/identity.age` and an
+off-host copy of the encrypted archives** to recover from a lost server.
+The [maintenance guide](docs/maintenance.md) covers retention, recovery
+and restore checks.

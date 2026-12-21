@@ -89,7 +89,7 @@ export class CatanLobbyLive {
     if (!sockets.length) return false;
     // Hibernation preserves socket attachments but drops the in-memory lobby.
     const lobby = this.latest?.revision === revision ? this.latest : await readCatanLobby(id, this.env.DB);
-    if (!lobby || lobby.revision !== revision || this.revision > revision) return false;
+    if (!lobby || lobby.spectators_allowed !== 1 || lobby.revision !== revision || this.revision > revision) return false;
     if (this.revision === revision) this.latest ??= lobby;
     const game = catanLobbyGame(lobby);
     if (!game || game.id !== query.get("game") || game.phase === "finished" || game.winner) return false;

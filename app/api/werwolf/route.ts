@@ -371,7 +371,7 @@ export async function GET(request: Request) {
       canClaimHost: !player.is_host && Boolean(host) && now - (host?.last_seen ?? now) > 60000,
       serverTime: now,
     });
-  } catch (error) { console.error(error); return fail("Die Werwolf-Lobby konnte gerade nicht geladen werden.", 500); }
+  } catch { console.error("Werwolf request failed"); return fail("Die Werwolf-Lobby konnte gerade nicht geladen werden.", 500); }
 }
 
 export async function POST(request: Request) {
@@ -508,5 +508,5 @@ export async function POST(request: Request) {
       if (lobby.status !== "results") return fail("Die Partie ist noch nicht beendet.", 409); await db.batch([db.prepare("DELETE FROM werewolf_actions WHERE lobby_id = ?").bind(lobbyId), db.prepare("DELETE FROM werewolf_votes WHERE lobby_id = ?").bind(lobbyId), db.prepare("DELETE FROM werewolf_players WHERE lobby_id = ? AND removed = 1").bind(lobbyId), db.prepare("UPDATE werewolf_players SET alive = 1, role = NULL, team = NULL, revealed = 0, lover_id = NULL, role_model_id = NULL, charmed = 0, elder_shield = 0, heal_potion = 0, poison_potion = 0, last_protected_id = NULL, transformed_night = NULL, death_causes = '[]', death_match_number = NULL, death_cycle = NULL, death_source = NULL WHERE lobby_id = ? AND removed = 0").bind(lobbyId), db.prepare("UPDATE werewolf_lobbies SET status = 'waiting', phase = 'waiting', mayor_player_id = NULL, winner = NULL, night = 0, resolution_source = NULL, revision = revision + 1, updated_at = ? WHERE id = ?").bind(Date.now(), lobbyId)]); return reply({ ok: true });
     }
     return fail("Unbekannte Aktion.", 404);
-  } catch (error) { console.error(error); return fail(error instanceof Error && error.message ? error.message : "Die Aktion konnte gerade nicht ausgeführt werden.", 500); }
+  } catch { console.error("Werwolf request failed"); return fail("Die Aktion konnte gerade nicht ausgeführt werden.", 500); }
 }

@@ -18,10 +18,14 @@ export async function ensureSchema() {
   const db = getD1();
   initialization = (async () => {
     const statements = [
+      `CREATE TABLE IF NOT EXISTS catan_lobbies (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, normalized_name TEXT NOT NULL, host_player_id TEXT NOT NULL, target_points INTEGER DEFAULT 12 NOT NULL, members TEXT DEFAULT '[]' NOT NULL, game TEXT, revision INTEGER DEFAULT 1 NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_catan_lobbies_name ON catan_lobbies (normalized_name)`,
+      `CREATE INDEX IF NOT EXISTS idx_catan_lobbies_updated ON catan_lobbies (updated_at)`,
       `CREATE TABLE IF NOT EXISTS account_sessions ( token_hash text PRIMARY KEY NOT NULL, account_id text NOT NULL, expires_at integer NOT NULL, FOREIGN KEY (account_id) REFERENCES accounts(id) )`,
       `CREATE INDEX IF NOT EXISTS idx_account_sessions_expiry ON account_sessions (expires_at)`,
       `CREATE TABLE IF NOT EXISTS accounts ( id text PRIMARY KEY NOT NULL, identity_hash text NOT NULL, name text NOT NULL, avatar text )`,
       `CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_identity ON accounts (identity_hash)`,
+      `CREATE TABLE IF NOT EXISTS account_public_profiles ( account_id text PRIMARY KEY NOT NULL, published_at integer NOT NULL, avatar_published_at integer, FOREIGN KEY (account_id) REFERENCES accounts(id) )`,
       `CREATE TABLE IF NOT EXISTS initial_photos ( account_id text PRIMARY KEY NOT NULL, provider text NOT NULL, url text NOT NULL, expires_at integer NOT NULL, FOREIGN KEY (account_id) REFERENCES accounts(id) )`,
       `CREATE INDEX IF NOT EXISTS idx_initial_photos_expiry ON initial_photos (expires_at)`,
       `CREATE TABLE IF NOT EXISTS catan_guest_skips ( guest_hash text NOT NULL, account_id text NOT NULL, wins integer NOT NULL, PRIMARY KEY(guest_hash, account_id), FOREIGN KEY (account_id) REFERENCES accounts(id) )`,
@@ -97,7 +101,7 @@ export async function ensureSchema() {
     if (!(werewolfVoteColumns.results ?? []).some((column) => column.name === "weight")) {
       await db.prepare("ALTER TABLE werewolf_votes ADD COLUMN weight INTEGER DEFAULT 1 NOT NULL").run();
     }
-    // Catan's table comes from drizzle/0007_catan.sql; its later additive columns are ensured here so updates need no manual migration.
+    // Match drizzle/0007_catan.sql on first use and upgrade older installations in place.
     const catanColumns = async () => {
       const { results = [] } = await db.prepare("PRAGMA table_info(catan_lobbies)").all<{ name: string }>();
       return new Set(results.map(({ name }: { name: string }) => name));
@@ -111,6 +115,7 @@ export async function ensureSchema() {
         ["island_size", "ALTER TABLE catan_lobbies ADD COLUMN island_size TEXT DEFAULT 'auto' NOT NULL"],
         ["map_theme", "ALTER TABLE catan_lobbies ADD COLUMN map_theme TEXT DEFAULT 'winter' NOT NULL"],
         ["time_of_day", "ALTER TABLE catan_lobbies ADD COLUMN time_of_day TEXT DEFAULT 'auto' NOT NULL"],
+        ["spectators_allowed", "ALTER TABLE catan_lobbies ADD COLUMN spectators_allowed INTEGER DEFAULT 0 NOT NULL"],
       ] as const;
       const missingCatanColumns = additiveCatanColumns.filter(([name]) => !existingCatanColumns.has(name));
       if (missingCatanColumns.length) {

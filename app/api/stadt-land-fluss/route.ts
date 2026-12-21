@@ -40,7 +40,7 @@ async function rateLimit(request: Request, action: string) {
   const row = await getD1().prepare("INSERT INTO rate_limits (key, count, expires_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = count + 1 RETURNING count").bind(key, Date.now() + 660000).first<{ count: number }>();
   return (row?.count ?? 61) <= 60;
 }
-function unavailable(error: unknown) { console.error("Stadt Land Fluss request failed", error); return fail("Die Spiellobby ist gerade nicht erreichbar. Bitte versuche es erneut.", 503); }
+function unavailable() { console.error("Stadt Land Fluss request failed"); return fail("Die Spiellobby ist gerade nicht erreichbar. Bitte versuche es erneut.", 503); }
 
 export async function GET(request: Request) {
   try {
@@ -63,7 +63,7 @@ export async function GET(request: Request) {
       return reply(view(lobby, me));
     }
     return fail("Die Lobby wird gerade aktualisiert. Bitte versuche es gleich noch einmal.", 409);
-  } catch (error) { return unavailable(error); }
+  } catch { return unavailable(); }
 }
 
 export async function POST(request: Request) {
@@ -152,5 +152,5 @@ export async function POST(request: Request) {
       return action === "leave" ? reply({ left: true }) : reply({ state: view(lobby, me) });
     }
     return fail("Viele gleichzeitige Eingaben. Bitte versuche es gleich erneut.", 409);
-  } catch (error) { return unavailable(error); }
+  } catch { return unavailable(); }
 }

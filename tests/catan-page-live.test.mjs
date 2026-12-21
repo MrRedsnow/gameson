@@ -87,7 +87,7 @@ const waitingLobby = {
 const waitingOverview = { lobby: waitingLobby.lobby, members: waitingLobby.members, rounds: [], joinable: true };
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
-async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listing = { lobbies: [], rounds: [] }, overview = waitingOverview, profile = null, entries = [] } = {}) {
+async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listing = { lobbies: [], rounds: [] }, overview = waitingOverview, profile = null, entries = [], account = {} } = {}) {
   let nextId = 0; let clock = 0;
   const frames = new Map(); const intervals = new Map(); const stored = new Map([[SESSION_KEY, JSON.stringify(session)]]);
   const timeouts = new Map();
@@ -143,7 +143,7 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listi
       if (options.method === "POST") return new Promise((resolve, reject) => { posts.push({ url, options, body: JSON.parse(options.body), resolve, reject }); });
       gets.push(url);
       if (url === "/api/account") {
-        return Promise.resolve({ ok: true, json: async () => ({ profile, guestWins: 0, providers: ["steam"] }) });
+        return Promise.resolve({ ok: true, json: async () => ({ profile, guestWins: 0, providers: ["steam"], ...account }) });
       }
       if (url === "/api/catan/leaderboard?offset=0") {
         return Promise.resolve({ ok: true, json: async () => ({ entries, hasMore: false, myId: profile?.id ?? null }) });
@@ -281,7 +281,40 @@ test("A signed-in player without wins sees no leaderboard sign-in prompt", async
   await env.leave(); await env.resolvePost();
   await env.click(button => button.textContent === "Globale Rangliste");
   assert.match(env.container.textContent, /die ersten Catan-Siege/);
+  assert.match(env.container.textContent, /Im Profil kannst du die Anzeige/);
   assert.doesNotMatch(env.container.textContent, /Melde dich an|Jetzt anmelden/);
+});
+
+test("Profile and avatar publication are opt-in and account deletion needs confirmation", async (t) => {
+  const profile = { id: "my-id", name: "Rosa", avatar: "data:image/jpeg;base64,abc" };
+  const account = { visibility: { leaderboard: false, avatar: false }, recentLogin: true, wins: 3 };
+  const env = await harness(t, { profile, account });
+  await env.click(button => button.getAttribute("aria-label") === "Profil von Rosa bearbeiten");
+  assert.match(env.container.textContent, /3 Catan-Siege/);
+  const showProfile = env.find(node => node.getAttribute("aria-describedby") === "gameson-ranking-hint");
+  const showAvatar = env.find(node => node.tagName === "INPUT" && node.parentNode.tagName === "LABEL" && node.parentNode.textContent.includes("Dieses Foto"));
+  assert.equal(showProfile.checked, false);
+  assert.equal(showAvatar.checked, false);
+  assert.ok(showAvatar.attributes.has("disabled"));
+  assert.match(env.container.textContent, /Daten herunterladen/);
+  await env.click(button => button.textContent.trim() === "Konto löschen");
+  assert.match(env.container.textContent, /LÖSCHEN/);
+  assert.ok(env.find(node => node.tagName === "BUTTON" && node.textContent.trim() === "Endgültig löschen").attributes.has("disabled"));
+  await env.click(button => button.textContent === "Abbrechen");
+  assert.equal(env.posts.length, 0);
+});
+
+test("Provider photos are never downloaded until requested, and older sessions must reauthenticate for deletion", async (t) => {
+  const env = await harness(t, { profile: { id: "new", name: "Rosa", avatar: null }, account: { initialPhoto: true, recentLogin: false } });
+  await env.click(button => button.getAttribute("aria-label") === "Profil von Rosa bearbeiten");
+  assert.equal(env.gets.includes("/api/account/photo"), false);
+  assert.equal(env.posts.length, 0);
+  await env.click(button => button.textContent === "Anbieterfoto übernehmen");
+  assert.equal(env.posts[0].url, "/api/account/photo");
+  await act(async () => { env.posts[0].resolve({ ok: false }); await flush(); });
+  await env.click(button => button.textContent.trim() === "Konto löschen");
+  assert.match(env.container.textContent, /Mit Steam anmelden/);
+  assert.doesNotMatch(env.container.textContent, /Endgültig löschen/);
 });
 
 test("Catan offers sign-in in the lobby and mode selection without forcing a welcome prompt", async (t) => {

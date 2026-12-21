@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { chromium, expect, request } from "@playwright/test";
 import { legalSettlements } from "../lib/catan.ts";
-import { selectView } from "./catan-settings-helpers.mjs";
+import { openSettings, selectView } from "./catan-settings-helpers.mjs";
 
 const baseURL = process.argv[2] ?? "http://localhost:3000";
 const name = `Zuschauen ${randomUUID().slice(0, 8)}`;
@@ -51,14 +51,25 @@ try {
   await viewer.getByRole("button", { name: "Ändern", exact: true }).click();
   await expect(waiting).toBeVisible();
 
-  let state = await action(host.session, clara.state, "start");
+  assert.equal(clara.state.lobby.spectatorsAllowed, false);
+  const hostContext = await browser.newContext({ baseURL, serviceWorkers: "block" });
+  await hostContext.addInitScript((session) => localStorage.setItem("gameson-catan-session-v1", JSON.stringify(session)), host.session);
+  const waitingHost = await hostContext.newPage();
+  await waitingHost.goto(`/catan?lobby=${code}`);
+  await waitingHost.getByRole("button", { name: "Einstellungen", exact: true }).click();
+  const permission = waitingHost.getByRole("switch", { name: /Zuschauen erlauben/ });
+  await expect(permission).not.toBeChecked();
+  const response = waitingHost.waitForResponse(item => item.url().endsWith("/api/catan") && item.request().method() === "POST");
+  await permission.click();
+  await expect(permission).toBeChecked();
+  const allowed = await (await response).json();
+  await waitingHost.close();
+  let state = await action(host.session, allowed.state, "start");
   const gameUrl = `/catan/spectate?lobby=${code}&game=${state.game.id}`;
   // Wait for discovery to observe the HTTP start. None of the three seats is connected yet.
   await expect(waiting).toHaveCount(0, { timeout: 15000 });
   await expect(watch).toHaveCount(0);
 
-  const hostContext = await browser.newContext({ baseURL, serviceWorkers: "block" });
-  await hostContext.addInitScript((session) => localStorage.setItem("gameson-catan-session-v1", JSON.stringify(session)), host.session);
   async function openHostTab() {
     const tab = await hostContext.newPage();
     tab.on("pageerror", (error) => pageErrors.push(error.message));
@@ -70,7 +81,7 @@ try {
   const hostTab = await openHostTab();
   await hostTab.close();
   await expect(watch).toHaveCount(0, { timeout: 15000 });
-  await openHostTab();
+  const playingHost = await openHostTab();
   await expect(input).toHaveValue("");
   await expect(viewer.getByLabel("Dein Name")).toHaveCount(0);
   await expect(watch).toContainText("3 Personen · Kartenabstimmung");
@@ -148,6 +159,13 @@ try {
   await expect(viewer.getByLabel("Dein Name")).toHaveCount(0);
   await watch.click();
   await expect(board).toBeVisible();
+  const settings = await openSettings(playingHost);
+  const livePermission = settings.getByRole("switch", { name: /Zuschauen erlauben/ });
+  await expect(livePermission).toBeChecked();
+  await livePermission.click();
+  await expect(livePermission).not.toBeChecked();
+  await expect(board).toHaveCount(0, { timeout: 15000 });
+  await expect(viewer.getByRole("main").getByRole("alert")).toContainText("nicht mehr verfügbar");
   assert.equal(await viewer.evaluate(() => localStorage.getItem("gameson-catan-session-v1")), null);
   assert.deepEqual(writes, [], "Watching never sends a move or takes a seat.");
   assert.deepEqual(pageErrors, []);

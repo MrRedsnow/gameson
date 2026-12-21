@@ -1,4 +1,4 @@
-const CACHE = "gameson-shell-v37";
+const CACHE = "gameson-shell-v38";
 const SHELL = [
   "/datenschutz", "/nutzungsbedingungen",
   "/", "/imposter", "/werwolf", "/catan", "/stadt-land-fluss", "/hive", "/core-ball", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png",

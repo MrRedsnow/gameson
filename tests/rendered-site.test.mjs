@@ -1,13 +1,36 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test, { after } from "node:test";
+import { configuration, startTestServer } from "../scripts/production.mjs";
 
-async function render(path = "/") {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
-  const { default: worker } = await import(workerUrl.href);
-  return worker.fetch(new Request(`http://localhost${path}`, { headers: { accept: "text/html" } }), { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } }, { waitUntil() {}, passThroughOnException() {} });
+const storage = await mkdtemp(join(tmpdir(), "gameson-render-"));
+const config = resolve("dist/server/render-" + process.pid + ".json");
+let server;
+after(async () => {
+  await server?.stop();
+  await rm(config, { force: true });
+  await rm(storage, { recursive: true, force: true });
+});
+
+async function render(path = "/", headers = {}) {
+  if (!server) {
+    await configuration(resolve("dist/server"), "https://gameson.test", config);
+    server = await startTestServer(config, storage);
+  }
+  return fetch(server.url + path, { headers: { accept: "text/html", ...headers } });
 }
+
+test("inline scripts use only the nonce from the current proxy request", async () => {
+  for (const nonce of ["904f8a77dc26a78a03466668a498d790", "b6c23bd1f2cbe94392de5c865fcf4207"]) {
+    const response = await render("/catan", { "Content-Security-Policy": `script-src 'self' 'nonce-${nonce}'` });
+    assert.equal(response.status, 200);
+    const scripts = (await response.text()).match(/<script\b[^>]*>/g).filter(script => !script.includes("src="));
+    assert.ok(scripts.length > 0);
+    for (const script of scripts) assert.ok(script.includes(`nonce="${nonce}"`));
+  }
+});
 
 test("rendert die Gameson-Spielauswahl", async () => {
   const response = await render();
@@ -304,7 +327,7 @@ test("fragt beim Start aus der Spielauswahl nach einer gespeicherten Online-Rund
   assert.match(css, /\.resume-countdown-bar span \{[^}]*animation:resume-drain 4s linear forwards;/);
 });
 
-test("zeigt wartende Catan-Lobbys im selben Netzwerk und laufende Runden weltweit", async () => {
+test("zeigt wartende Catan-Lobbys im selben Netzwerk und nur freigegebene laufende Runden weltweit", async () => {
   const [catanSource, routeSource, schemaSource, dbSource, css] = await Promise.all([
     readFile(new URL("../app/catan/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/catan/route.ts", import.meta.url), "utf8"),
@@ -314,13 +337,16 @@ test("zeigt wartende Catan-Lobbys im selben Netzwerk und laufende Runden weltwei
   ]);
   assert.match(catanSource, /\/api\/catan\?nearby=1/);
   assert.match(catanSource, /In deiner Nähe/);
-  assert.match(catanSource, /Lobby und Runde anzeigen/);
-  assert.match(catanSource, /weltweit zuschauen/);
+  assert.match(catanSource, /Lobby in der Nähe anzeigen/);
+  assert.match(catanSource, /Zuschauen erlauben/);
+  assert.match(catanSource, /Zuschauen ist ausgeschaltet/);
   assert.match(catanSource, /Laufende Runden/);
   assert.doesNotMatch(catanSource, /Lobbyübersicht öffnen/);
   assert.match(catanSource, /setInterval\(load, 10000\)/);
   assert.match(routeSource, /searchParams\.get\("nearby"\) === "1"/);
   assert.match(routeSource, /discoverable = 1 AND game IS NULL AND network_hash IN \(\?, \?\)/);
+  assert.match(routeSource, /discoverable = 1 AND spectators_allowed = 1 AND game IS NOT NULL/);
+  assert.match(dbSource, /ALTER TABLE catan_lobbies ADD COLUMN spectators_allowed INTEGER DEFAULT 0 NOT NULL/);
   assert.match(schemaSource, /networkHash: text\("network_hash"\)\.notNull\(\)\.default\(""\)/);
   assert.match(dbSource, /ALTER TABLE catan_lobbies ADD COLUMN network_hash TEXT DEFAULT '' NOT NULL/);
   assert.match(css, /\.catan-theme \.nearby-list button \{/);

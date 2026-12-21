@@ -27,7 +27,9 @@ function SpectatorGame({ lobby, gameId }: { lobby: string; gameId: string }) {
         if (!document.hidden) {
           const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
           const response = await fetch(`/api/catan?${query}`, { cache: "no-store", signal });
+          if (controller.signal.aborted) return;
           if (response.status === 400 || response.status === 404) {
+            setSnapshot(null);
             setError("Diese Partie ist nicht mehr verfügbar.");
             return;
           }

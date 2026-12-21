@@ -76,7 +76,7 @@ test("der echte Service Worker aktualisiert Inselgrafiken und liefert die gesamt
   }
   await lifecycle("install"); await lifecycle("activate");
   assert.ok(skipped && claimed); assert.equal(buckets.has("gameson-shell-v36"), false);
-  assert.deepEqual([...buckets.keys()], ["gameson-shell-v37"]);
+  assert.deepEqual([...buckets.keys()], ["gameson-shell-v38"]);
   for (const path of ["/datenschutz", "/nutzungsbedingungen"]) assert.ok(await caches.match(path), path);
   online = false; const fetchedBefore = fetches;
   for (const [path, expected] of offlineArtwork) {

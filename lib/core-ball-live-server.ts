@@ -42,13 +42,13 @@ export async function publishCoreBallLobby(lobby: CoreBallLobby | null, deleted?
   const publication: CoreBallLobbyPublication = { lobbyId: lobby?.id ?? deleted!.id, revision: lobby?.revision ?? deleted!.revision, lobby };
   try { await publish(publication); }
   catch {
-    console.warn("CoreBall live publication delayed", publication.lobbyId, publication.revision);
+    console.warn("CoreBall live publication delayed");
     const retry = async () => {
       for (const delay of [250, 1000]) {
         await new Promise((resolve) => setTimeout(resolve, delay));
         try { await publish(publication); return; } catch { /* The next attempt and HTTP reconciliation remain safe. */ }
       }
-      console.warn("CoreBall live publication unavailable", publication.lobbyId, publication.revision);
+      console.warn("CoreBall live publication unavailable");
     };
     try { waitUntil(retry()); } catch { /* No execution context: the committed response is still successful. */ }
   }

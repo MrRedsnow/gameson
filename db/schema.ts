@@ -66,6 +66,7 @@ export const catanLobbies = sqliteTable("catan_lobbies", {
   hostPlayerId: text("host_player_id").notNull(), targetPoints: integer("target_points").notNull().default(12),
   members: text("members").notNull().default("[]"), game: text("game"),
   discoverable: integer("discoverable", { mode: "boolean" }).notNull().default(true), networkHash: text("network_hash").notNull().default(""),
+  spectatorsAllowed: integer("spectators_allowed", { mode: "boolean" }).notNull().default(false),
   revision: integer("revision").notNull().default(1), createdAt: integer("created_at").notNull(), updatedAt: integer("updated_at").notNull(),
   playerMode: text("player_mode", { enum: ["auto", "3-4", "5-6", "7-8"] }).notNull().default("3-4"),
   islandSize: text("island_size", { enum: ["auto", "3-4", "5-6", "7-8"] }).notNull().default("auto"),
@@ -108,6 +109,13 @@ export const accounts = sqliteTable("accounts", {
   name: text("name").notNull(),
   avatar: text("avatar"),
 }, (t) => [uniqueIndex("idx_accounts_identity").on(t.identityHash)]);
+
+// A missing row keeps new and existing profiles private. Photo consent is separate.
+export const accountPublicProfiles = sqliteTable("account_public_profiles", {
+  accountId: text("account_id").primaryKey().references(() => accounts.id),
+  publishedAt: integer("published_at").notNull(),
+  avatarPublishedAt: integer("avatar_published_at"),
+});
 
 export const initialPhotos = sqliteTable("initial_photos", {
   accountId: text("account_id").primaryKey().references(() => accounts.id),

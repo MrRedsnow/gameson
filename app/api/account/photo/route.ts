@@ -1,5 +1,5 @@
 import { ensureSchema, getD1 } from "../../../../db";
-import { currentAccountId } from "../../../../lib/account-server";
+import { acceptsJson, currentAccountId } from "../../../../lib/account-server";
 import { fetchPhoto, providerPhoto } from "../../../../lib/provider-photo";
 
 export const runtime = "edge";
@@ -10,7 +10,8 @@ const headers = {
 };
 
 // Keep provider URLs private and never send a player's cookies to the image host.
-export async function GET(request: Request) {
+export async function POST(request: Request) {
+  if (!acceptsJson(request)) return new Response(null, { status: 403, headers });
   try {
     await ensureSchema();
     const id = await currentAccountId(request);

@@ -121,7 +121,7 @@ function useLobbyOverview(code: string) {
         const error = failure instanceof ApiError ? failure.message : "Die Lobbyübersicht ist gerade nicht erreichbar. Die Verbindung wird erneut versucht.";
         setResult((previous) => {
           const overview = !missing && previous?.code === code ? previous.overview : undefined;
-          return { code, error, overview: overview && { ...overview, rounds: [] } };
+          return { code, error, overview: overview && { ...overview, members: [], rounds: [] } };
         });
         if (missing) return;
       }
@@ -158,15 +158,15 @@ function LobbyOverview({ code }: { code: string }) {
     {overview && <>
       <section className="catan-panel catan-rounds" aria-labelledby="catan-running-rounds">
         <div className="catan-section-heading"><h2 id="catan-running-rounds"><Flag aria-hidden="true" />Laufende Runden</h2></div>
-        {overview.rounds.length ? <RoundList rounds={overview.rounds.map((round) => ({ ...round, lobbyId: overview.lobby.id, name: "Catan-Partie" }))} /> : <p>In dieser Lobby läuft gerade keine Runde.</p>}
+        {overview.rounds.length ? <RoundList rounds={overview.rounds.map((round) => ({ ...round, lobbyId: overview.lobby.id, name: "Catan-Partie" }))} /> : <p>Gerade ist keine Runde zum Zuschauen freigegeben.</p>}
         {overview.joinable && <Button asChild className="catan-primary"><a href={`/catan?lobby=${encodeURIComponent(overview.lobby.id)}&join=1`}>Lobby beitreten</a></Button>}
       </section>
-      <section className="catan-panel" aria-labelledby="catan-overview-members">
+      {overview.members.length > 0 && <section className="catan-panel" aria-labelledby="catan-overview-members">
         <div className="catan-section-heading"><h2 id="catan-overview-members"><Users aria-hidden="true" />Mitspielende</h2><span>{overview.members.length} von {overview.lobby.capacity} Plätzen</span></div>
         <ul className="catan-lobby-players">
           {overview.members.map(({ id, name }) => <li key={id}><span aria-hidden="true">{name.charAt(0).toUpperCase()}</span><div>{name}</div></li>)}
         </ul>
-      </section>
+      </section>}
     </>}
   </>;
 }
@@ -210,7 +210,7 @@ function LobbyJoin({ code, busy, profileName, onCodeChange, onJoin }: {
   const normalizedCode = code.trim().toUpperCase();
   const selectedLobby = nearby.find((item) => item.id === normalizedCode);
   const listedRound = rounds.find((round) => round.lobbyId === normalizedCode);
-  // An unlisted lobby can still be watched with its code, including via an invitation.
+  // Only rounds explicitly shared by the host can be watched via an invitation.
   const lookup = useLobbyOverview(!listedRound && !selectedLobby ? normalizedCode : "");
   const overview = lookup?.overview;
   const selectedRound = listedRound ?? (overview?.rounds[0] && { ...overview.rounds[0], lobbyId: overview.lobby.id, name: overview.lobby.name });
@@ -218,7 +218,7 @@ function LobbyJoin({ code, busy, profileName, onCodeChange, onJoin }: {
   const showPlayerFields = Boolean(normalizedCode && !selectedRound && overview?.joinable !== false);
   const joinHint = selectedRound ? "Die Runde läuft. Du kannst direkt zuschauen."
     : overview?.joinable === false ? lookup?.error ?? "In dieser Lobby kannst du gerade weder mitspielen noch zuschauen."
-    : "Zum Zuschauen brauchst du keinen Namen.";
+    : "Bei freigegebenen Runden kannst du ohne Namen zuschauen.";
 
   return <>
     <form onSubmit={(event) => {
@@ -238,6 +238,7 @@ function LobbyJoin({ code, busy, profileName, onCodeChange, onJoin }: {
       </>}
       {showPlayerFields && <>
         <PlayerNameField profileName={profileName} required={Boolean(selectedLobby || overview) || !lobbyCodePattern.test(normalizedCode)} placeholder="Nur zum Mitspielen" />
+        <p className="catan-muted">Wähle einen Spitznamen. Wenn die Spielleitung Zuschauen erlaubt, ist dein Rundenname für Zuschauer sichtbar.</p>
         <Button type="submit" className="catan-primary" disabled={busy}>{busy ? "Verbindung wird hergestellt …" : "Beitreten"}</Button>
       </>}
     </form>
@@ -303,6 +304,15 @@ function CatanEntry() {
     setConnected(true);
     if (stateRef.current?.lobby.id === next.lobby.id && stateRef.current.lobby.revision >= next.lobby.revision) return;
     if (!stateRef.current) importExistingWish(next);
+    const previous = stateRef.current;
+    if (next.game && next.me.id !== next.lobby.hostPlayerId &&
+        (Boolean(previous?.lobby.spectatorsAllowed) !== next.lobby.spectatorsAllowed ||
+          (next.lobby.spectatorsAllowed && previous?.lobby.discoverable !== next.lobby.discoverable))) {
+      const audience = next.lobby.discoverable ? "weltweit" : "mit Code oder Link";
+      setNotice(next.lobby.spectatorsAllowed
+        ? `Die Spielleitung erlaubt Zuschauen. Andere können ${audience} eure Rundennamen und Spielzüge sehen.`
+        : "Die Spielleitung hat das Zuschauen ausgeschaltet.");
+    }
     if (baseline) setAnimationBaseline((value) => value + 1);
     stateRef.current = next; setState(withServerOffset(next));
   }, []);
@@ -497,6 +507,16 @@ function CatanEntry() {
   // A running game owns the whole screen: the page header steps aside, and the way out moves into "Übersicht".
   const playing = Boolean(active) && !needsHandoff;
   const showAccount = !active && mode !== "local";
+  const audience = state?.lobby.discoverable ? "weltweit" : "mit Code oder Link";
+  const spectatorSetting = state && (isHost ?
+    <div className="catan-target catan-discoverable">
+      <label htmlFor="catan-spectators">
+        <strong>Zuschauen erlauben</strong>
+        <small>Für diese Partie können andere {audience} zuschauen. Sie sehen eure Rundennamen und Spielzüge. Handkarten bleiben geheim.</small>
+      </label>
+      <Switch id="catan-spectators" checked={state.lobby.spectatorsAllowed} disabled={busy || !connected}
+        onCheckedChange={(spectatorsAllowed) => void post("settings", { spectatorsAllowed })} />
+    </div> : <p className="catan-inline-hint" role="status">{state.lobby.spectatorsAllowed ? `Andere können ${audience} zuschauen.` : "Zuschauen ist ausgeschaltet."}</p>);
   const { profileName, profileButton, loginButton, logoutButton, accountDialog, openLogin } = useGamesonAccount({
     returnTo: accountReturnPath(session, overviewCode, mode, code, returningToMenu),
     inLobby: Boolean(session), onNotice: setNotice,
@@ -514,7 +534,9 @@ function CatanEntry() {
       <LockKeyhole aria-hidden="true" /><span className="catan-kicker">{localGame.phase === "map_vote" ? "Eure Kartenabstimmung" : "Handkarten bleiben geheim"}</span><h1>Weitergeben an<br /><span style={{ color: PLAYER_COLORS[localGame.players.find((p) => p.id === actor)!.color] }}>{localGame.players.find((p) => p.id === actor)!.name}</span></h1>
       <p>{localGame.phase === "map_vote" ? Object.keys(localGame.mapVote!.votes).length === localGame.players.length ? "Gleichstand: Du entscheidest als Spielleitung, ob ihr die Karte annehmt oder eine neue erzeugt." : "Schau dir die Karte an und stimme ab. Alle dürfen die Karte gemeinsam ansehen." : <>{localGame.phase === "discard" ? "Du musst Rohstoffe abgeben." : localGame.trade ? "Für dich liegt ein Handelsangebot vor." : "Dein nächster Spielzug wartet."} Nur du schaust auf den Bildschirm.</>}</p>
       <Button className="catan-primary" onClick={() => setUnlocked(actor)}>Ich bin {localGame.players.find((p) => p.id === actor)!.name}</Button>
-    </section> : active ? <CatanGameUI key={localGame ? `${localGame.id}-${viewActor}` : state!.game!.id} game={localGame ? catanView(localGame, viewActor!) : state!.game!} defaultMapTheme={gameMapTheme} defaultTimeOfDay={localGame ? DEFAULT_CATAN_TIME_OF_DAY : timeOfDay} serverOffsetMs={localGame ? undefined : state?.serverOffsetMs} animationBaseline={animationBaseline} send={localGame ? sendLocal : (move) => post("move", { move })} busy={busy || Boolean(session && !connected)} local={Boolean(localGame)} offline={Boolean(session && !connected)} afterNotificationSequence={localGame ? localSeen[viewActor!] ?? localGame.sequence : undefined} onActivityRead={localGame ? readLocalActivity : undefined} onHide={() => { buildHandoff.finish(); setUnlocked(null); }} onRematch={localGame ? () => { buildHandoff.finish(); setNames([...localGame.players].sort((a, b) => a.color - b.color).map((p) => p.name)); setTarget(localGame.targetPoints); setLocalGame(null); setMode("local"); store(LOCAL_KEY, null); setLocalSaved(false); } : isHost ? () => void post("reset") : undefined} /> : state ? <>
+    </section> : active ? <CatanGameUI key={localGame ? `${localGame.id}-${viewActor}` : state!.game!.id}
+      spectatorSetting={!localGame && (state?.game?.phase !== "finished" || state.lobby.spectatorsAllowed) ? spectatorSetting : undefined}
+      game={localGame ? catanView(localGame, viewActor!) : state!.game!} defaultMapTheme={gameMapTheme} defaultTimeOfDay={localGame ? DEFAULT_CATAN_TIME_OF_DAY : timeOfDay} serverOffsetMs={localGame ? undefined : state?.serverOffsetMs} animationBaseline={animationBaseline} send={localGame ? sendLocal : (move) => post("move", { move })} busy={busy || Boolean(session && !connected)} local={Boolean(localGame)} offline={Boolean(session && !connected)} afterNotificationSequence={localGame ? localSeen[viewActor!] ?? localGame.sequence : undefined} onActivityRead={localGame ? readLocalActivity : undefined} onHide={() => { buildHandoff.finish(); setUnlocked(null); }} onRematch={localGame ? () => { buildHandoff.finish(); setNames([...localGame.players].sort((a, b) => a.color - b.color).map((p) => p.name)); setTarget(localGame.targetPoints); setLocalGame(null); setMode("local"); store(LOCAL_KEY, null); setLocalSaved(false); } : isHost ? () => void post("reset") : undefined} /> : state ? <>
       <section className="catan-lobby-heading"><span className="catan-kicker">Eure Catan-Lobby</span><h1>{state.lobby.name}</h1><p>Teilt den Code oder Einladungslink.</p></section>
       <LobbyToolbar onInvite={() => setInviteOpen(true)} onSettings={isHost ? () => setSettingsOpen(true) : undefined} busy={busy} />
       <section className="catan-panel">
@@ -522,7 +544,9 @@ function CatanEntry() {
         <LobbyPlayerColors members={state.members} playerId={state.me.id} hostId={state.lobby.hostPlayerId} busy={busy}
           onRename={(playerName) => post("rename", { playerName })} onColorChange={changePreferredColor}
           onRemove={isHost ? (playerId) => void post("remove", { playerId }) : undefined} />
-        <div className="catan-target"><div><strong>Eure Spielregeln</strong><p aria-live="polite">{tierLabel(playerTier)} {playerMode === "auto" ? "· automatisch" : "· manuell gewählt"}</p><p aria-live="polite">{islandLabels[islandTier]}{islandSize === "auto" ? " · automatisch" : ""}</p><p aria-live="polite">Kartendesign · {CATAN_MAP_THEME_LABELS[mapTheme]}</p><p aria-live="polite">Tageszeit in 3D · {CATAN_TIME_OF_DAY_LABELS[timeOfDay]}</p><p>Siegpunktziel {state.lobby.targetPoints}</p><p>{state.lobby.discoverable ? "Lobby in der Nähe sichtbar · Ab Spielstart können alle zuschauen." : "Lobby ausgeblendet · Zuschauen nur mit Code oder Link."}</p></div></div>
+        <div className="catan-target"><div><strong>Eure Spielregeln</strong><p aria-live="polite">{tierLabel(playerTier)} {playerMode === "auto" ? "· automatisch" : "· manuell gewählt"}</p><p aria-live="polite">{islandLabels[islandTier]}{islandSize === "auto" ? " · automatisch" : ""}</p><p aria-live="polite">Kartendesign · {CATAN_MAP_THEME_LABELS[mapTheme]}</p><p aria-live="polite">Tageszeit in 3D · {CATAN_TIME_OF_DAY_LABELS[timeOfDay]}</p><p>Siegpunktziel {state.lobby.targetPoints}</p>
+          <p aria-live="polite">{state.lobby.discoverable ? "Lobby in der Nähe sichtbar" : "Lobby ausgeblendet"} · {state.lobby.spectatorsAllowed ? `Zuschauen ${audience} erlaubt` : "Zuschauen aus"}</p>
+        </div></div>
         {isHost ? <Button className="catan-primary" disabled={busy || missingPlayers > 0 || memberCount > max} onClick={() => void post("start")}><Flag />{missingPlayers > 0 ? waitingFor : "Partie starten"}</Button> : <p className="catan-muted" aria-live="polite">{missingPlayers > 0 ? `${waitingFor}.` : "Die Spielleitung kann die Partie starten."}</p>}
       </section><LobbyLeaveButton busy={busy} onClick={() => setLeaveOpen(true)} /><CatanRules />
       {inviteOpen && <LobbyInviteDialog theme="catan" name={state.lobby.name} code={state.lobby.id} codeLabel="Lobbycode" url={inviteUrl} onClose={() => setInviteOpen(false)} onError={() => setNotice(`Einladungslink: ${inviteUrl}`)} />}
@@ -580,7 +604,13 @@ function CatanEntry() {
           <small id="catan-lobby-time-of-day-help">{timeOfDay === "auto" ? CATAN_TIME_OF_DAY_HELP : "Alle können die Tageszeit über das Zahnrad im Spiel für sich ändern."}</small>
         </div>
         <TargetPoints value={state.lobby.targetPoints} onChange={(targetPoints) => void post("settings", { targetPoints })} disabled={busy} />
-        <div className="catan-target catan-discoverable"><label htmlFor="catan-discoverable"><strong>Lobby und Runde anzeigen</strong><small>Vor dem Start sieht nur euer Netzwerk die Lobby. Sobald ihr spielt, können alle weltweit zuschauen. Ohne diese Freigabe brauchen Zuschauer einen Code oder Link.</small></label><Switch id="catan-discoverable" checked={state.lobby.discoverable} disabled={busy} onCheckedChange={(discoverable) => void post("settings", { discoverable })} /></div>
+        <div className="catan-target catan-discoverable">
+          <label htmlFor="catan-discoverable"><strong>Lobby in der Nähe anzeigen</strong>
+            <small>Vor dem Start findet euer Netzwerk die Lobby. Ist Zuschauen erlaubt, erscheint die laufende Runde in der weltweiten Liste.</small>
+          </label>
+          <Switch id="catan-discoverable" checked={state.lobby.discoverable} disabled={busy} onCheckedChange={(discoverable) => void post("settings", { discoverable })} />
+        </div>
+        {spectatorSetting}
       </GameDialog>}
       {leaveOpen && <ConfirmDialog theme="catan" title="Lobby verlassen?" description={isHost ? "Du gibst deinen Platz frei. Die Spielleitung geht an die nächste Person in der Lobby." : "Du gibst deinen Platz frei. Über den Lobbycode kannst du jederzeit wieder beitreten."} confirmLabel="Lobby verlassen" cancelLabel="In der Lobby bleiben" confirmIcon={<LogOut aria-hidden="true" />} busy={busy} onCancel={() => setLeaveOpen(false)} onConfirm={() => { setLeaveOpen(false); void post("leave"); }} />}
     </> : <>
@@ -604,6 +634,7 @@ function CatanEntry() {
           <form onSubmit={(event) => { event.preventDefault(); void enter("create", String(new FormData(event.currentTarget).get("playerName") ?? "")); }}>
             <PlayerNameField profileName={profileName} placeholder="Wie heißt du?" />
             <label className="catan-field" htmlFor="catan-group-name"><span>Gruppenname</span><Input id="catan-group-name" required minLength={2} maxLength={32} autoComplete="off" value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="Zum Beispiel: Inselrunde" /></label>
+            <p className="catan-muted">Euer Netzwerk sieht den Gruppennamen. Zuschauen ist ausgeschaltet. Beides kannst du in den Lobby-Einstellungen ändern.</p>
             <TargetPoints value={target} onChange={setTarget} disabled={busy} />
             <Button type="submit" className="catan-primary" disabled={busy}>{busy ? "Verbindung wird hergestellt …" : "Lobby erstellen"}</Button>
           </form>}

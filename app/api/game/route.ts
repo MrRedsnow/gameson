@@ -140,8 +140,8 @@ export async function GET(request: Request) {
       customPairs: custom?.results ?? undefined,
       canClaimHost: !player.is_host && Boolean(host) && now - (host?.last_seen ?? now) > 60000,
     });
-  } catch (error) {
-    console.error(error);
+  } catch {
+    console.error("Imposter request failed");
     return fail("Die Lobby konnte gerade nicht geladen werden.", 500);
   }
 }
@@ -306,8 +306,8 @@ export async function POST(request: Request) {
       return reply({ ok: true });
     }
     return fail("Unbekannte Aktion.", 404);
-  } catch (error) {
-    console.error(error);
+  } catch {
+    console.error("Imposter request failed");
     return fail("Die Aktion konnte gerade nicht ausgeführt werden.", 500);
   }
 }

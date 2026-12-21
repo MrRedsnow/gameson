@@ -16,11 +16,12 @@ export async function GET(request: Request) {
     const [page, myId] = await Promise.all([
       getD1().prepare(`
         WITH ranked AS (
-          SELECT account_id, COUNT(*) AS wins, RANK() OVER (ORDER BY COUNT(*) DESC) AS rank
-          FROM catan_wins WHERE account_id IS NOT NULL GROUP BY account_id
+          SELECT account_id, avatar_published_at, COUNT(*) AS wins, RANK() OVER (ORDER BY COUNT(*) DESC) AS rank
+          FROM catan_wins JOIN account_public_profiles USING (account_id)
+          GROUP BY account_id, avatar_published_at
           ORDER BY wins DESC, account_id LIMIT ? OFFSET ?
         )
-        SELECT a.id, a.name, a.avatar, r.wins, r.rank FROM ranked r
+        SELECT a.id, a.name, CASE WHEN r.avatar_published_at IS NOT NULL THEN a.avatar END AS avatar, r.wins, r.rank FROM ranked r
         JOIN accounts a ON a.id = r.account_id ORDER BY r.wins DESC, a.id
       `).bind(LEADERBOARD_PAGE_SIZE + 1, offset).all<LeaderboardEntry>(),
       currentAccountId(request),

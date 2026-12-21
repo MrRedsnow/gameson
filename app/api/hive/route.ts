@@ -38,7 +38,7 @@ async function rateLimit(request: Request, action: string) {
   const row = await getD1().prepare("INSERT INTO rate_limits (key, count, expires_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = count + 1 RETURNING count").bind(key, Date.now() + 660000).first<{ count: number }>();
   return (row?.count ?? 61) <= 60;
 }
-function unavailable(error: unknown) { console.error("HIVE request failed", error); return fail("Die HIVE-Lobby ist gerade nicht erreichbar. Bitte versuche es erneut.", 503); }
+function unavailable() { console.error("HIVE request failed"); return fail("Die HIVE-Lobby ist gerade nicht erreichbar. Bitte versuche es erneut.", 503); }
 
 export async function GET(request: Request) {
   try {
@@ -55,7 +55,7 @@ export async function GET(request: Request) {
     const network = me.id === lobby.host_player_id && !lobby.game ? await networkHash(request) : lobby.network_hash;
     if (network !== lobby.network_hash || Date.now() - lobby.updated_at > 60000) await getD1().prepare("UPDATE hive_lobbies SET updated_at = ?, network_hash = ? WHERE id = ?").bind(Date.now(), network, id).run();
     return reply(view(lobby, me));
-  } catch (error) { return unavailable(error); }
+  } catch { return unavailable(); }
 }
 
 export async function POST(request: Request) {
@@ -129,5 +129,5 @@ export async function POST(request: Request) {
       return action === "leave" ? reply({ left: true }) : reply({ state: view(lobby, me) });
     }
     return fail("Die Lobby wurde gleichzeitig aktualisiert. Bitte versuche es erneut.", 409);
-  } catch (error) { return unavailable(error); }
+  } catch { return unavailable(); }
 }

@@ -2,28 +2,44 @@
 
 Guests can play without configuring any provider. Gameson uses the provider and
 its verified user ID to find the account. Signing in through a different provider
-creates a separate profile. Players choose their own public name and photo.
+creates a separate profile. New and existing profiles are private by default.
 
 ## How Catan wins count
 
 The Catan entry page links to a public leaderboard. A finished online match
-awards one win, including in private lobbies. Tied players share a rank.
+awards one win, including in private lobbies. Only players who opt in under
+**Profil und Siege öffentlich zeigen** and save their settings participate.
+The public list includes the generated Gameson profile ID, current name,
+rank and total wins. Tied players share a rank. Private profiles do not affect
+ranks or pagination. **Dieses Foto ebenfalls veröffentlichen** is a separate
+choice for the current photo. Replacing the photo resets this permission.
+Turning off the listing also removes the photo from public view.
+
 Gameson binds the account or guest to the seat when creating or joining the
 lobby. Changing the round name never changes who earns the win. Leave and
 rejoin before the next game to switch accounts. Local games, spectators and
 old seats without an account or guest identifier do not earn wins.
 
-Guest wins stay off the public leaderboard until the player signs in and
-confirms the transfer of **all** pending wins from the same browser. On a
+Spectating starts disabled even in discoverable lobbies. The host can allow
+spectators for a single match. A discoverable match can then appear in the
+worldwide list. A hidden match requires the invitation code or link as well.
+Spectators see round names and public moves independently of profile settings.
+
+After signing in, a player can transfer **all** pending wins associated with
+the current browser's guest cookie. Transfer leaves profile visibility unchanged.
+Guest wins expire individually after 365 days. The browser cookie lasts up to
+365 days from issuance and can expire earlier than a recent win. On a
 shared device this can include wins by other people. Skipping leaves them
 available to another account. Gameson asks the same account again only after
 another guest win. Clearing site data or changing browser can prevent recovery.
 
-The Worker creates the tables at startup through `ensureSchema`. The equivalent
-[account](../drizzle/0016_catan_accounts.sql) and [initial photo](../drizzle/0017_initial_photos.sql)
-migrations are safe to apply to an existing installation. The public profile uses a generated ID and an optional
-160 × 160 JPEG thumbnail. The database stores a hash of the provider identity
-separately from the public profile fields. Account sessions expire after 90 days.
+The Worker creates and upgrades the tables through `ensureSchema`. The
+[account](../drizzle/0016_catan_accounts.sql), [initial photo](../drizzle/0017_initial_photos.sql)
+and [privacy](../drizzle/0018_privacy.sql) migrations document these changes.
+The Ubuntu update needs no separate migration command. The database keeps a
+hash of the provider identity separate from the profile fields. An entry in
+`account_public_profiles` records when the player granted publication and,
+optionally, when the current photo was approved. Sessions expire after 90 days.
 
 ## Set up the providers
 
@@ -58,30 +74,58 @@ if the Worker has a `STEAM_WEB_API_KEY` secret. Otherwise it tries Valve's
 [legacy community XML](https://partner.steamgames.com/documentation/community_data).
 An unavailable picture never prevents sign-in.
 
-The server accepts an image URL only from the provider's avatar hosts and
-holds it for import for up to ten minutes. The signed-in browser fetches
-the image through Gameson and crops it to the same JPEG size as a manual
-upload. A manual change or removal cancels any pending import. Subsequent
-logins leave the photo alone, even when it has been removed.
+The server accepts an image URL only from the provider's avatar hosts.
+The URL is usable for up to ten minutes. Only clicking **Anbieterfoto übernehmen**
+requests the image through Gameson. The browser crops the preview to a 160 × 160
+JPEG, just like a manual upload. The player saves it with **Profil speichern**.
+Saving or removing a photo clears the pending address. An expired address is
+removed on the next sign-in or daily cleanup. Later sign-ins preserve the
+player's choice.
+
+## Export and deletion
+
+**Daten herunterladen** downloads a JSON copy of the signed-in player's profile,
+publication timestamps, session expiry times, pending photo import metadata,
+wins, linked Catan seats, skipped-win counts and unclaimed wins for the current
+browser. It excludes credentials, hashes, photo source URLs and invitation codes.
+
+**Konto löschen** requires a sign-in within the past ten minutes and the
+confirmation **LÖSCHEN**. The account, photo, publication settings, all sessions,
+associated wins and skip records are removed in one transaction. Linked Catan
+seats lose their account association. Existing players can continue using their
+round names until the lobby is removed. Unclaimed wins for a shared browser,
+device storage and the provider account are independent.
+
+The [daily maintenance job](maintenance.md) removes expired records after a
+verified encrypted backup. On successful backup runs, archives older than
+14 days are removed. A restore must account for later deletions and changes
+to visibility before reopening the site.
 
 ## Configure the Worker
 
-Set `GAMESON_ORIGIN` to the canonical origin (for example
-`https://games.example.com`) to limit logins to that origin. If omitted, Gameson
-derives the origin from the request. Behind nginx, keep the Worker on loopback
-and overwrite `Host`, `X-Forwarded-Proto` and `X-Real-IP` as in
-[`setup-ubuntu.sh`](../scripts/setup-ubuntu.sh). Exclude callback query strings
-from access logs because they can contain one-time authorization codes.
+The [Ubuntu setup](../scripts/setup-ubuntu.sh) runs `workerd` on loopback and
+sets `GAMESON_ORIGIN` to the public HTTPS origin. Its [Nginx configuration](../scripts/render-nginx.sh)
+sets the host, scheme and client IP and disables access logs for this site.
+Keep callback query strings out of any upstream logs or monitoring systems.
+They can contain one-time authorization codes.
 
-Use [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
-for credentials. For local development, use a Git-ignored `.dev.vars` file.
-The [Ubuntu service](../README.md#ubuntu-hosting-with-https) runs
-`wrangler dev` with `dist/server/wrangler.json`. To keep settings across builds,
-use a systemd override that copies the service's current `ExecStart` command
-and appends [`--env-file /etc/gameson/login.env`](https://developers.cloudflare.com/workers/wrangler/commands/workers/).
-Reset `ExecStart=` before replacing it. Give the service user read access to
-that file, restrict access to administrators and the service, then reload
-systemd and restart the service.
+On Ubuntu, setup creates `/etc/gameson/login.env` if needed. Store only the
+configured provider credentials in this file, one `NAME=value` per line.
+Keep it owned by root with mode `0600`. The systemd unit passes a private copy
+to `workerd` with `LoadCredential`. The setup script handles the previous
+Wrangler override and reuses the configured environment file. There is no
+need to maintain an `ExecStart` override. Routine updates keep the file.
+
+Only when adding or rotating credentials, edit the file and restart the service.
+
+```bash
+sudoedit /etc/gameson/login.env
+sudo systemctl restart gameson.service
+```
+
+For local development, use a Git-ignored `.dev.vars` file. On hosted Workers,
+use [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
+for credentials and set `GAMESON_ORIGIN` to the canonical origin.
 
 ## Verify the setup
 
@@ -91,5 +135,6 @@ sign-in, sign out, then sign in again with the same provider to confirm the
 profile is retained. Cancelling should return to Gameson without changing the
 session. The latest login attempt in each browser expires after ten minutes.
 
-Run `node --test tests/social-auth.test.mjs` to test the callback checks with
-simulated provider responses and locally signed test tokens.
+Run `node --test tests/social-auth.test.mjs tests/catan-api.test.mjs tests/account-privacy.test.mjs`
+to check provider callbacks, publication, export, deletion and transaction
+rollback with simulated sign-in data and temporary databases.

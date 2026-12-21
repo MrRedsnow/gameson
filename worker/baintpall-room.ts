@@ -447,7 +447,7 @@ export class BaintpallRoom {
     this.listingQueue = this.listingQueue.then(async () => {
       const response = await directoryRequest(binding, publication);
       if (!response.ok) throw new Error(`Directory responded with ${response.status}`);
-    }).catch(error => console.error("Baintpall lobby directory could not be updated", error));
+    }).catch(() => console.error("Baintpall lobby directory could not be updated"));
   }
 
   private refreshListing(now: number) {
@@ -479,7 +479,7 @@ export class BaintpallRoom {
   }
 
   private checkpoint() {
-    void this.save().catch(error => console.error("Baintpall state could not be saved", error));
+    void this.save().catch(() => console.error("Baintpall state could not be saved"));
   }
 
   private upgrade(): Response {

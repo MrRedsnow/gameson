@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { BatteryCharging, Box, Check, ChevronDown, Map as MapIcon, Pyramid, RotateCcw, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GameFooter } from "@/components/gameson-footer";
@@ -62,12 +62,13 @@ function ResetSettings({ onReset }: { onReset: () => boolean }) {
   </div>;
 }
 
-export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeOfDay, defaultTimeOfDay, ambient, water, interactions, onClose, onReset }: {
+export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeOfDay, defaultTimeOfDay, ambient, water, interactions, spectatorSetting, onClose, onReset }: {
   open: boolean; controls: Pick<ViewControls, "view" | "choose" | "no3d" | "notice">;
   mapTheme: ReturnType<typeof useMapThemePreference>; defaultMapTheme: CatanMapTheme;
   timeOfDay: ReturnType<typeof useTimeOfDayPreference>; defaultTimeOfDay: CatanTimeOfDay;
   ambient: ReturnType<typeof useAmbientPreference>; water: ReturnType<typeof useWaterPreference>;
   interactions?: ReturnType<typeof useCatanInteractions>;
+  spectatorSetting?: ReactNode;
   onClose: () => void;
   onReset: () => boolean;
 }) {
@@ -118,6 +119,7 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
         <input type="checkbox" aria-label="Vibration" aria-describedby={`${controlHelpId}-vibration`} checked={interactions.vibration} onChange={(event) => interactions.setVibration(event.target.checked)} />
       </label>}
     </fieldset>}
+    {spectatorSetting}
     {open && <ResetSettings onReset={onReset} />}
     {open && <GameFooter />}
   </Screen>;

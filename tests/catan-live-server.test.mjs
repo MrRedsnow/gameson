@@ -1,17 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { after } from "node:test";
 import { build } from "esbuild";
-import { Miniflare } from "miniflare";
+import { createLocalWorker } from "./local-worker.mjs";
 import { applyCatanAction, emptyResources, legalRoads, legalSettlements } from "../lib/catan.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const output = resolve(root, `.wrangler/test-artifacts/catan-live-server-${process.pid}.mjs`);
-await mkdir(resolve(root, ".wrangler/test-artifacts"), { recursive: true });
-await build({
-  entryPoints: [resolve(root, "worker/index.ts")], outfile: output, bundle: true, platform: "browser", format: "esm", target: "es2022", logLevel: "silent", external: ["cloudflare:workers"],
+const { outputFiles: [{ text: script }] } = await build({
+  entryPoints: [resolve(root, "worker/index.ts")], write: false, bundle: true, platform: "browser", format: "esm", target: "es2022", logLevel: "silent", external: ["cloudflare:workers"],
   // Keep the real Worker upgrade path and API. Only the unrelated application renderer is replaced.
   plugins: [{ name: "test-router", setup(bundle) {
     bundle.onResolve({ filter: /^catan-api$/ }, () => ({ path: resolve(root, "app/api/catan/route.ts"), namespace: "file" }));
@@ -22,15 +20,13 @@ await build({
       : "export const DEFAULT_DEVICE_SIZES=[]; export const DEFAULT_IMAGE_SIZES=[]; export const handleImageOptimization=()=>new Response('unused');" }));
   } }],
 });
-const mf = new Miniflare({
-  scriptPath: output, modules: true, compatibilityDate: "2026-05-15", compatibilityFlags: ["nodejs_compat"],
-  d1Databases: { DB: "catan-live-tests" }, durableObjects: { CATAN_LIVE: { className: "CatanLobbyLive", useSQLite: true } },
+const mf = createLocalWorker({
+  script, binding: "CATAN_LIVE", exportName: "CatanLobbyLive", databaseId: "catan-live-tests",
 });
 const clients = [];
 after(async () => {
   for (const { socket } of clients) if (socket.readyState === WebSocket.OPEN) socket.close();
   await mf.dispose();
-  await rm(output, { force: true });
 });
 const seededDatabase = await mf.getD1Database("DB");
 for (const migration of ["0007_catan.sql", "0008_catan_nearby.sql"]) {
@@ -82,6 +78,8 @@ test("spectator lists follow authenticated player sockets, independently of save
   const host = await create("Live-Zuschauen");
   const { lobbyId } = host.session;
   const guest = await join(host.session, "Ben");
+  assert.equal(guest.state.lobby.spectatorsAllowed, false);
+  assert.equal((await command(host.session, "settings", { spectatorsAllowed: true })).status, 200);
   const started = (await command(host.session, "start")).body.state;
   const round = { id: started.game.id, phase: "map_vote", turn: 0, playerCount: 2 };
   async function read(query) {
@@ -116,6 +114,14 @@ test("spectator lists follow authenticated player sockets, independently of save
   const hello = await pending.next(message => message.type === "hello");
   assert.equal(hello.state.lobby.revision, started.lobby.revision);
   await check(true);
+  for (const spectatorsAllowed of [false, true]) {
+    const changed = await command(host.session, "settings", { spectatorsAllowed });
+    const live = await pending.next(message => message.type === "state" && message.state.lobby.revision === changed.body.state.lobby.revision);
+    assert.equal(live.state.lobby.spectatorsAllowed, spectatorsAllowed);
+    await check(spectatorsAllowed);
+    const snapshot = await mf.dispatchFetch(`https://gameson.test/api/catan?spectate=${round.id}&lobby=${lobbyId}`);
+    assert.equal(snapshot.status, spectatorsAllowed ? 200 : 404);
+  }
   // Keep the tab open across the final result. Even a delayed publication
   // must not keep the game discoverable once D1 holds the win.
   await seededDatabase.prepare(`UPDATE catan_lobbies SET revision = revision + 1,

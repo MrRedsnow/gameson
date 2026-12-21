@@ -8,7 +8,7 @@ export type CatanLobbyPlayer = { id: string; name: string; preferredColor?: numb
 export type CatanLobbyState = {
   serverNow: number;
   lobby: {
-    id: string; name: string; hostPlayerId: string; targetPoints: number; discoverable: boolean; revision: number;
+    id: string; name: string; hostPlayerId: string; targetPoints: number; discoverable: boolean; spectatorsAllowed: boolean; revision: number;
     playerMode: CatanPlayerMode; playerTier: CatanPlayerTier; capacity: number;
     islandSize: CatanPlayerMode; islandTier: CatanPlayerTier;
     mapTheme: CatanMapTheme;
@@ -22,7 +22,7 @@ export type CatanLobbyState = {
 type CatanPublicLobby = Pick<CatanLobbyState["lobby"], "id" | "name" | "revision" | "capacity" | "mapTheme" | "timeOfDay">;
 
 export type CatanLobbyOverview = {
-  lobby: CatanPublicLobby;
+  lobby: Pick<CatanPublicLobby, "id" | "name" | "capacity">;
   members: Pick<CatanLobbyPlayer, "id" | "name">[];
   rounds: { id: string; phase: Exclude<CatanPhase, "finished">; turn: number; playerCount: number }[];
   joinable: boolean;

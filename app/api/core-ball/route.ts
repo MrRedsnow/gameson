@@ -46,8 +46,8 @@ function receiptResponse(ack: CoreBallCommandAck, receivedAt: number) {
 function sameCommand(member: CoreBallMember, body: Record<string, unknown>, payloadHash: string) {
   return member.commandSeq === body.commandSeq && member.commandId === body.commandId && member.payloadHash === payloadHash && member.ack;
 }
-function unavailable(error: unknown) {
-  console.error("Core Ball request failed", error);
+function unavailable() {
+  console.error("Core Ball request failed");
   return fail("Die Core-Ball-Lobby ist gerade nicht erreichbar. Bitte versuche es erneut.", 503);
 }
 
@@ -70,7 +70,7 @@ export async function GET(request: Request) {
       await getD1().prepare("UPDATE core_ball_lobbies SET updated_at = ?, network_hash = ? WHERE id = ? AND revision = ?").bind(Date.now(), network, id, lobby.revision).run();
     }
     return reply(coreBallLobbyView(lobby, me, receivedAt));
-  } catch (error) { return unavailable(error); }
+  } catch { return unavailable(); }
 }
 
 export async function POST(request: Request) {
@@ -196,5 +196,5 @@ export async function POST(request: Request) {
     }
     await publishCoreBallLobby(deleteLobby ? null : lobby, deleteLobby ? { id, revision: lobby.revision } : undefined);
     return receiptResponse(ack, receivedAt);
-  } catch (error) { return unavailable(error); }
+  } catch { return unavailable(); }
 }

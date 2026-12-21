@@ -76,18 +76,21 @@ export function CatanLeaderboard({ onLogin }: { onLogin?: () => void }) {
       <div className="catan-rank-results" role="region" aria-label="Ergebnisse" tabIndex={page?.entries.length ? 0 : -1} ref={results}>
         {page?.myId === null && onLogin && <div className="catan-rank-login">
           <p><strong>Melde dich an, um an der Rangliste teilzunehmen.</strong>
-            Danach kannst du deine Gastsiege aus diesem Browser übernehmen.</p>
+            Danach kannst du deine Gastsiege aus diesem Browser übernehmen und die Anzeige im Profil freigeben.</p>
           <Button type="button" className="game-accept-action" aria-haspopup="dialog"
             onClick={() => { setRanking(null); onLogin(); }}>
             <LogIn aria-hidden="true" />Jetzt anmelden
           </Button>
+        </div>}
+        {page?.myId && <div className="catan-rank-login">
+          <p>Im Profil kannst du die Anzeige deiner Siege und deines Fotos jederzeit ein- oder ausschalten.</p>
         </div>}
         {page === undefined ? <p role="status">Die Rangliste wird geladen …</p>
           : page === null ? <>
             <p role="alert">Die Rangliste ist gerade nicht erreichbar.</p>
             <Button type="button" variant="outline" onClick={() => show(offset)}><RotateCcw />Erneut versuchen</Button>
           </> : page.entries.length ? <Standings {...page} />
-          : <p role="status">{offset ? "Auf dieser Seite gibt es keine weiteren Einträge." : "Hier erscheinen die ersten Catan-Siege aus Onlinepartien."}</p>}
+          : <p role="status">{offset ? "Auf dieser Seite gibt es keine weiteren Einträge." : "Hier erscheinen die ersten Catan-Siege aus freigegebenen Profilen."}</p>}
       </div>
     </GameDialog>}
   </>;

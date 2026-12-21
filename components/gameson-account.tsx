@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Camera, Dices, LogIn, LogOut, Pencil, Trophy, UserRound, X } from "lucide-react";
+import { ArrowUpRight, Camera, Dices, Download, LogIn, LogOut, Pencil, Trash2, Trophy, UserRound, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { LegalLinks } from "@/components/gameson-footer";
-import { fetchAccount, updateAccount, type AccountState } from "@/lib/account";
+import { DELETE_CONFIRMATION, downloadAccount, fetchAccount, updateAccount, type AccountState } from "@/lib/account";
 import "./gameson-account.css";
 
 const CHOICE_KEY = "gameson:entry-choice";
 const providerNames = { google: "Google", apple: "Apple", steam: "Steam" };
-type DialogSource = "welcome" | "button" | "login" | "error";
+type DialogSource = "welcome" | "button" | "login" | "error" | "deleted";
 
 function rememberChoice() {
   try { localStorage.setItem(CHOICE_KEY, "done"); } catch { /* Storage is optional for guest play. */ }
@@ -62,46 +62,16 @@ export function useGamesonAccount(catan?: CatanEntry) {
   }, [isHome]);
 
   const profile = account?.profile;
-  const importFor = account?.initialPhoto && !profile?.avatar ? profile?.id : undefined;
-  useEffect(() => {
-    if (!importFor) return;
-    let active = true;
-    async function importPhoto(id: string) {
-      const response = await fetch("/api/account/photo", {
-        headers: { "X-Gameson-Account": id },
-        cache: "no-store", mode: "same-origin", redirect: "error", signal: AbortSignal.timeout(10000),
-      });
-      if (!response.ok) return null;
-      const avatar = await readPhoto(await response.blob());
-      if (!active) return null;
-      const next = await updateAccount(id, { action: "initial-photo", avatar });
-      return next.profile?.avatar ?? null;
-    }
-
-    // A provider can have no photo. Keep the profile and guest wins usable throughout.
-    void importPhoto(importFor).catch(() => null).then(avatar => {
-      if (!active) return;
-      setAccount(current => {
-        if (!current?.initialPhoto || current.profile?.id !== importFor || current.profile.avatar) return current;
-        return { ...current, initialPhoto: false, profile: { ...current.profile, avatar } };
-      });
-    });
-    return () => { active = false; };
-  }, [importFor]);
-
   const open = () => setSource("button");
   const close = () => {
     rememberChoice();
     setSource(null);
     if (source === "button") requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
   };
-  function applyAccount(next: AccountState, changedPhoto = false) {
-    setAccount(current => {
-      // A claim, skip or name update can finish before or after the background import.
-      if (changedPhoto || !current?.profile || next.profile?.id !== current.profile.id || next.profile.avatar) return next;
-      return { ...next, initialPhoto: current.initialPhoto, profile: { ...next.profile, avatar: current.profile.avatar } };
-    });
-    if (profile && !next.profile && catan?.inLobby) {
+  function applyAccount(next: AccountState, deleted = false) {
+    setAccount(next);
+    if (deleted) setSource("deleted");
+    else if (profile && !next.profile && catan?.inLobby) {
       catan.onNotice("Abgemeldet. Dein Platz und die Wertung bleiben in dieser Lobby gleich.");
     }
   }
@@ -172,7 +142,7 @@ async function readPhoto(file: Blob) {
 
 function AccountDialog({ account, onChange, source, onClose, catan }: {
   account: AccountState | null;
-  onChange: (value: AccountState, changedPhoto?: boolean) => void;
+  onChange: (value: AccountState, deleted?: boolean) => void;
   source: DialogSource;
   onClose: () => void;
   catan?: CatanEntry;
@@ -184,7 +154,11 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
   // undefined follows the saved photo, null explicitly removes it.
   const [draftPhoto, setDraftPhoto] = useState<string | null>();
   const avatar = draftPhoto === undefined ? profile?.avatar ?? null : draftPhoto;
-  const importing = account?.initialPhoto && !profile?.avatar && draftPhoto === undefined;
+  const [publicProfile, setPublicProfile] = useState(account?.visibility?.leaderboard ?? false);
+  const [publicPhoto, setPublicPhoto] = useState(account?.visibility?.avatar ?? false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmation, setConfirmation] = useState("");
+  const canImport = account?.initialPhoto && !avatar && draftPhoto === undefined;
   const photoProviders = account?.providers.filter(provider => provider !== "apple").map(provider => providerNames[provider]).join(" oder ");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(source === "error" ? "Die Anmeldung hat nicht geklappt. Versuche es erneut oder spiele als Gast." : "");
@@ -199,11 +173,36 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
     finally { setBusy(false); }
   }
 
-  function submit(action: "profile" | "claim" | "skip" | "logout") {
+  function changePhoto(photo: string | null) {
+    setDraftPhoto(photo);
+    setPublicPhoto(false);
+  }
+
+  function importPhoto() {
+    if (!profile || !canImport) return;
+    void run(async () => {
+      const response = await fetch("/api/account/photo", {
+        method: "POST", headers: { "Content-Type": "application/json", "X-Gameson-Account": profile.id }, body: "{}",
+        cache: "no-store", mode: "same-origin", redirect: "error", signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw new Error("Das Foto ist nicht mehr verfügbar. Du kannst ein Bild hochladen.");
+      changePhoto(await readPhoto(await response.blob()));
+    });
+  }
+
+  function submit(action: "profile" | "claim" | "skip" | "logout" | "delete") {
     if (!profile) return;
     void run(async () => {
-      const next = await updateAccount(profile.id, action === "profile" ? { action, name: name.trim(), avatar: draftPhoto } : { action });
-      onChange(next, action === "profile" && draftPhoto !== undefined);
+      // Only write visibility after a choice. Saving a name in a stale tab
+      // must not restore a publication that was withdrawn in another tab.
+      const profileChanged = publicProfile !== Boolean(account.visibility?.leaderboard);
+      const changed = profileChanged || publicPhoto !== Boolean(account.visibility?.avatar)
+        || (draftPhoto !== undefined && publicPhoto);
+      const next = await updateAccount(profile.id, action === "profile" ? {
+        action, name: name.trim(), avatar: changed && publicPhoto ? avatar : draftPhoto,
+        visibility: changed ? { leaderboard: profileChanged ? publicProfile : undefined, avatar: publicPhoto } : undefined,
+      } : action === "delete" ? { action, confirmation } : { action });
+      onChange(next, action === "delete");
       if (action === "claim") setMessage(wins === 1 ? "Ein Catan-Sieg übernommen." : `${wins} Catan-Siege übernommen.`);
       if (action === "profile" || action === "logout") onClose();
     });
@@ -217,6 +216,12 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
     });
   }
 
+  const loginLinks = account?.providers.map(provider => (
+    <a key={provider} href={`/api/auth?${new URLSearchParams(catan ? { provider, returnTo: catan.returnTo } : { provider })}`} onClick={rememberChoice}>
+      Mit {providerNames[provider]} anmelden <ArrowUpRight size={18} aria-hidden="true" />
+    </a>
+  ));
+
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <DialogContent className="game-dialog gameson-account-dialog" showCloseButton={false}
       onPointerDownOutside={event => { if (source === "welcome" || wins) event.preventDefault(); }}>
@@ -226,7 +231,34 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
         </div>
         {source !== "welcome" && !wins && <button className="gameson-account-close" type="button" aria-label="Schließen" onClick={onClose} disabled={busy}><X size={20} /></button>}
       </header>
-      {wins && profile ? <>
+      {source === "deleted" ? <>
+        <DialogTitle>Konto gelöscht</DialogTitle>
+        <DialogDescription>Du bist auf allen Geräten abgemeldet. In laufenden Partien kannst du mit deinem Rundennamen weiterspielen.</DialogDescription>
+        <div className="gameson-account-actions">
+          <button type="button" className="gameson-account-primary" onClick={onClose}>Schließen</button>
+        </div>
+      </> : confirmDelete && profile ? <>
+        <DialogTitle>Konto löschen?</DialogTitle>
+        <DialogDescription>
+          Du löschst das Profil <strong><bdi>{profile.name}</bdi></strong> mit Foto und allen zugeordneten Siegen endgültig.
+          Alle Sitzungen enden. Deine Plätze und Rundennamen bleiben bis zur Löschung der jeweiligen Lobby ohne Kontobezug erhalten.
+        </DialogDescription>
+        {account.recentLogin ? <div className="gameson-account-actions">
+          <label htmlFor="gameson-confirm-delete">Gib zur Bestätigung {DELETE_CONFIRMATION} ein.</label>
+          <input id="gameson-confirm-delete" value={confirmation} onChange={event => setConfirmation(event.target.value)}
+            autoComplete="off" disabled={busy} />
+          <button type="button" className="gameson-account-delete" disabled={busy || confirmation !== DELETE_CONFIRMATION} onClick={() => submit("delete")}>
+            <Trash2 size={17} aria-hidden="true" /> Endgültig löschen
+          </button>
+        </div> : null}
+        <div className="gameson-account-actions">
+          {(!account.recentLogin || error) && <>
+            <p>Melde dich mit demselben Konto erneut an. Öffne dann innerhalb von zehn Minuten „Konto löschen“ in deinem Profil.</p>
+            {loginLinks}
+          </>}
+          <button type="button" disabled={busy} onClick={() => { setConfirmation(""); setError(""); setConfirmDelete(false); }}>Abbrechen</button>
+        </div>
+      </> : wins && profile ? <>
         <DialogTitle>{wins === 1 ? "Einen Gastsieg" : `${wins} Gastsiege`} übernehmen?</DialogTitle>
         <DialogDescription>
           Du schreibst {wins === 1 ? "den Catan-Sieg" : "alle Catan-Siege"} aus diesem Browser dem Profil <strong><bdi>{profile.name}</bdi></strong> gut.
@@ -238,8 +270,8 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
         </div>
       </> : profile ? <>
         <DialogTitle>Dein Profil</DialogTitle>
-        <DialogDescription>Dein Profilname und dein Foto sind in der Catan-Rangliste öffentlich sichtbar.</DialogDescription>
-        {catan?.inLobby && <p>Dein Rundenname bleibt erhalten. Ein Kontowechsel gilt für Siege erst beim nächsten Lobbybeitritt.</p>}
+        <DialogDescription>{account.wins === 1 ? "Ein Catan-Sieg" : `${account.wins ?? 0} Catan-Siege`}. Zugelassene Zuschauer sehen deinen Rundennamen.</DialogDescription>
+        {catan?.inLobby && <p>Ein Kontowechsel zählt erst beim nächsten Lobbybeitritt.</p>}
         {message && <p role="status">{message}</p>}
         <form onSubmit={event => { event.preventDefault(); if (!busy && name.trim()) submit("profile"); }}>
           <div className="gameson-account-photo">
@@ -248,37 +280,53 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
               onChange={event => {
                 const file = event.target.files?.[0];
                 event.target.value = "";
-                if (file) void run(async () => setDraftPhoto(await readPhoto(file)));
+                if (file) void run(async () => changePhoto(await readPhoto(file)));
               }} />
             <div>
               <button type="button" disabled={busy} onClick={() => inputRef.current?.click()}><Camera size={18} aria-hidden="true" /> {avatar ? "Foto ändern" : "Foto hochladen"}</button>
-              {(avatar || importing) && <button type="button" disabled={busy} onClick={() => setDraftPhoto(null)}>Foto entfernen</button>}
+              {canImport && <button type="button" disabled={busy} onClick={importPhoto}>Anbieterfoto übernehmen</button>}
+              {avatar && <button type="button" disabled={busy} onClick={() => changePhoto(null)}>Foto entfernen</button>}
             </div>
           </div>
-          {importing && <p className="gameson-photo-loading" role="status">Profilfoto wird übernommen …</p>}
           <label htmlFor="gameson-profile-name">Profilname</label>
-          <input id="gameson-profile-name" autoComplete="nickname" value={name} onChange={event => setName(event.target.value)} maxLength={24} required disabled={busy} aria-describedby="gameson-profile-hint" />
-          <p id="gameson-profile-hint">Für jede Catan-Partie kannst du einen anderen Namen wählen.</p>
+          <input id="gameson-profile-name" autoComplete="nickname" value={name} onChange={event => setName(event.target.value)} maxLength={24} required disabled={busy} />
+          <fieldset className="gameson-account-privacy" disabled={busy}>
+            <legend>Globale Catan-Rangliste</legend>
+            <label>
+              <input type="checkbox" checked={publicProfile} aria-describedby="gameson-ranking-hint"
+                onChange={event => { setPublicProfile(event.target.checked); if (!event.target.checked) setPublicPhoto(false); }} />
+              Profil und Siege öffentlich zeigen
+            </label>
+            <p id="gameson-ranking-hint">Ab dem ersten Sieg sehen alle deinen Profilnamen, Rang und die Anzahl aller Siege, auch aus privaten Runden.</p>
+            {avatar && <label>
+              <input type="checkbox" disabled={!publicProfile} checked={publicPhoto} onChange={event => setPublicPhoto(event.target.checked)} />
+              Dieses Foto ebenfalls veröffentlichen
+            </label>}
+          </fieldset>
           <div className="gameson-account-actions">
             <button type="submit" className="gameson-account-primary" disabled={busy || !name.trim()}>Profil speichern</button>
             <button type="button" disabled={busy} onClick={() => submit("logout")}><LogOut size={17} aria-hidden="true" /> Abmelden</button>
           </div>
         </form>
+        <div className="gameson-account-tools">
+          <button type="button" disabled={busy} onClick={() => void run(() => downloadAccount(profile.id))}>
+            <Download size={16} aria-hidden="true" /> Daten herunterladen
+          </button>
+          <button type="button" disabled={busy} onClick={() => { setError(""); setConfirmDelete(true); }}>
+            <Trash2 size={16} aria-hidden="true" /> Konto löschen
+          </button>
+        </div>
       </> : <>
         <DialogTitle>{source === "welcome" ? "Wie möchtest du spielen?" : "Bei Gameson anmelden"}</DialogTitle>
         <DialogDescription>
           {catan?.inLobby
             ? "Du kehrst nach der Anmeldung an deinen Platz zurück. Siege zählen ab deinem nächsten Lobbybeitritt direkt für dein Profil."
-            : "Mit einem Profil erscheinen deine Online-Siege in der globalen Catan-Rangliste. Du kannst dich auch später anmelden."}
+            : "Mit einem Profil sammelst du Catan-Siege. Du entscheidest, ob du in der öffentlichen Rangliste erscheinst."}
         </DialogDescription>
         <div className="gameson-account-actions">
           {account?.providers.length ? <>
-            {account.providers.map(provider => (
-              <a key={provider} href={`/api/auth?${new URLSearchParams(catan ? { provider, returnTo: catan.returnTo } : { provider })}`} onClick={rememberChoice}>
-                Mit {providerNames[provider]} anmelden <ArrowUpRight size={18} aria-hidden="true" />
-              </a>
-            ))}
-            {photoProviders && <p>Beim ersten Anmelden übernehmen wir dein Foto von {photoProviders}, falls verfügbar. Es erscheint in der öffentlichen Catan-Rangliste. Du kannst es jederzeit ändern oder entfernen.</p>}
+            {loginLinks}
+            {photoProviders && <p>Bei der ersten Anmeldung kannst du ein verfügbares Foto von {photoProviders} ins Profil übernehmen. Dein Profil bleibt zunächst privat.</p>}
           </> : <>
             <p>Die Anmeldung ist gerade nicht verfügbar.</p>
             <button type="button" disabled={busy} onClick={retry}>Erneut versuchen</button>

@@ -10,6 +10,7 @@ export type CatanLobbyMember = CatanLobbyPlayer & { tokenHash: string; owner?: C
 export type CatanLobby = {
   id: string; name: string; normalized_name: string; host_player_id: string; target_points: number;
   members: string; game: string | null; discoverable: number; network_hash: string;
+  spectators_allowed?: number;
   revision: number; created_at: number; updated_at: number;
   player_mode?: CatanPlayerMode;
   island_size?: CatanPlayerMode;
@@ -56,7 +57,7 @@ function lobbyMetadata(lobby: CatanLobby, playerCount: number): CatanLobbyState[
   const { tier: playerTier, capacity } = catanLobbyPlayerLimits(playerMode, playerCount);
   const islandSize = catanLobbyIslandSize(lobby);
   const islandTier = catanLobbyIslandTier(islandSize, playerTier);
-  return { id: lobby.id, name: lobby.name, hostPlayerId: lobby.host_player_id, targetPoints: lobby.target_points, discoverable: Boolean(lobby.discoverable), revision: lobby.revision, playerMode, playerTier, capacity, islandSize, islandTier, mapTheme: catanLobbyMapTheme(lobby), timeOfDay: catanLobbyTimeOfDay(lobby) };
+  return { id: lobby.id, name: lobby.name, hostPlayerId: lobby.host_player_id, targetPoints: lobby.target_points, discoverable: Boolean(lobby.discoverable), spectatorsAllowed: lobby.spectators_allowed === 1, revision: lobby.revision, playerMode, playerTier, capacity, islandSize, islandTier, mapTheme: catanLobbyMapTheme(lobby), timeOfDay: catanLobbyTimeOfDay(lobby) };
 }
 
 /** Only this viewer's hand and receipts are projected into HTTP and live responses. */
@@ -72,23 +73,26 @@ export function catanLobbyView(lobby: CatanLobby, me: CatanLobbyMember): CatanLo
   };
 }
 
-function publicLobbyMetadata(lobby: CatanLobby, playerCount: number): CatanLobbyOverview["lobby"] {
+function publicLobbyMetadata(lobby: CatanLobby, playerCount: number): CatanSpectatorState["lobby"] {
   const { id, name, revision, capacity, mapTheme, timeOfDay } = lobbyMetadata(lobby, playerCount);
   return { id, name, revision, capacity, mapTheme, timeOfDay };
 }
 
 export function catanLobbyOverview(lobby: CatanLobby, round: CatanLobbyOverview["rounds"][number] | null): CatanLobbyOverview {
-  const members = catanLobbyMembers(lobby).map(({ id, name }) => ({ id, name }));
-  const publicLobby = publicLobbyMetadata(lobby, members.length);
+  const members = catanLobbyMembers(lobby);
+  const { id, name, capacity } = lobbyMetadata(lobby, members.length);
+  // An invitation alone should never expose who is waiting or playing.
+  const visible = lobby.spectators_allowed === 1 && round;
   return {
-    lobby: publicLobby,
-    members,
-    rounds: round ? [{ id: round.id, phase: round.phase, turn: round.turn, playerCount: round.playerCount }] : [],
-    joinable: !lobby.game && members.length < publicLobby.capacity,
+    lobby: { id, name, capacity },
+    members: visible ? members.map(({ id, name }) => ({ id, name })) : [],
+    rounds: visible ? [{ id: visible.id, phase: visible.phase, turn: visible.turn, playerCount: visible.playerCount }] : [],
+    joinable: !lobby.game && members.length < capacity,
   };
 }
 
 export function catanLobbySpectatorView(lobby: CatanLobby, roundId: string): CatanSpectatorState | null {
+  if (lobby.spectators_allowed !== 1) return null;
   const game = catanLobbyGame(lobby);
   if (!game || game.id !== roundId) return null;
   return { serverNow: Date.now(), lobby: publicLobbyMetadata(lobby, game.players.length), game: catanView(game, null) };
