@@ -1,0 +1,21 @@
+export type Profile = { id: string; name: string; avatar: string | null };
+export type Provider = "steam" | "google" | "apple";
+export type AccountState = { profile: Profile | null; guestWins: number; providers: Provider[] };
+export type AccountAction = { action: "profile"; name: string; avatar: string | null } | { action: "claim" | "skip" | "logout" };
+export type LeaderboardEntry = Profile & { rank: number; wins: number };
+export type LeaderboardPage = { entries: LeaderboardEntry[]; hasMore: boolean; myId: string | null };
+export const LEADERBOARD_PAGE_SIZE = 20;
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000), ...init })
+    .catch(() => { throw new Error("Gameson ist gerade nicht erreichbar. Prüfe deine Verbindung."); });
+  const result = await response.json().catch(() => null) as (T & { error?: string }) | null;
+  if (!response.ok || !result) throw new Error(result?.error ?? "Das hat leider nicht geklappt. Bitte versuche es erneut.");
+  return result;
+}
+
+export const fetchAccount = () => requestJson<AccountState>("/api/account");
+export const updateAccount = (accountId: string, payload: AccountAction) => requestJson<AccountState>("/api/account", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, accountId }),
+});
+export const fetchLeaderboard = (offset: number) => requestJson<LeaderboardPage>(`/api/catan/leaderboard?offset=${offset}`);

@@ -101,3 +101,35 @@ export const werewolfActions = sqliteTable("werewolf_actions", {
 export const werewolfVotes = sqliteTable("werewolf_votes", {
   lobbyId: text("lobby_id").notNull(), matchNumber: integer("match_number").notNull(), cycle: integer("cycle").notNull(), phase: text("phase").notNull(), voterId: text("voter_id").notNull(), targetId: text("target_id").notNull(), weight: integer("weight").notNull().default(1), createdAt: integer("created_at").notNull(),
 }, (t) => [primaryKey({ columns: [t.lobbyId, t.matchNumber, t.cycle, t.phase, t.voterId] }), index("idx_werewolf_votes_phase_target").on(t.lobbyId, t.matchNumber, t.cycle, t.phase, t.targetId)]);
+
+export const accounts = sqliteTable("accounts", {
+  id: text("id").primaryKey(),
+  identityHash: text("identity_hash").notNull(),
+  name: text("name").notNull(),
+  avatar: text("avatar"),
+}, (t) => [uniqueIndex("idx_accounts_identity").on(t.identityHash)]);
+
+export const accountSessions = sqliteTable("account_sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  accountId: text("account_id").notNull().references(() => accounts.id),
+  expiresAt: integer("expires_at").notNull(),
+}, (t) => [index("idx_account_sessions_expiry").on(t.expiresAt)]);
+
+export const socialLoginStates = sqliteTable("social_login_states", {
+  stateHash: text("state_hash").primaryKey(),
+  provider: text("provider").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+}, (t) => [index("idx_social_login_expiry").on(t.expiresAt)]);
+
+export const catanWins = sqliteTable("catan_wins", {
+  gameId: text("game_id").primaryKey(),
+  accountId: text("account_id").references(() => accounts.id),
+  guestHash: text("guest_hash"),
+  wonAt: integer("won_at").notNull(),
+}, (t) => [index("idx_catan_wins_account").on(t.accountId), index("idx_catan_wins_guest").on(t.guestHash)]);
+
+export const catanGuestSkips = sqliteTable("catan_guest_skips", {
+  guestHash: text("guest_hash").notNull(),
+  accountId: text("account_id").notNull().references(() => accounts.id),
+  wins: integer("wins").notNull(),
+}, (t) => [primaryKey({ columns: [t.guestHash, t.accountId] })]);

@@ -4,7 +4,9 @@ import { DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "./
 import { CATAN_DEFAULT_PLAYER_TIER, catanLobbyPlayerLimits, isCatanPlayerMode, type CatanPlayerMode, type CatanPlayerTier } from "./catan-player-count";
 import { DEFAULT_CATAN_TIME_OF_DAY, isCatanTimeOfDay, type CatanTimeOfDay } from "./catan-time-of-day";
 
-export type CatanLobbyMember = CatanLobbyPlayer & { tokenHash: string };
+export type CatanSeatOwner = { accountId: string } | { guestHash: string };
+// Existing lobbies may predate the leaderboard. Never project the private owner into a view.
+export type CatanLobbyMember = CatanLobbyPlayer & { tokenHash: string; owner?: CatanSeatOwner };
 export type CatanLobby = {
   id: string; name: string; normalized_name: string; host_player_id: string; target_points: number;
   members: string; game: string | null; discoverable: number; network_hash: string;

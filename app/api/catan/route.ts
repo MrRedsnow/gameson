@@ -1,4 +1,6 @@
 import { ensureSchema, getD1 } from "../../../db";
+import { acceptsJson, catanSeatOwner } from "../../../lib/account-server";
+import type { CatanSeatOwner } from "../../../lib/catan-lobby-server";
 import { applyCatanAction, createCatanGame, DEFAULT_TARGET_POINTS, isCatanPlayerColor, randomIndex, validateTargetPoints, type CatanAction } from "../../../lib/catan";
 import { authenticateCatanRequest as authenticate, catanLobbyGame as gameOf, catanLobbyIslandSize, catanLobbyIslandTier, catanLobbyMapTheme, catanLobbyMembers as members, catanLobbyMode as modeOf, catanLobbyOverview, catanLobbySpectatorView, catanLobbyTimeOfDay, catanLobbyView as view, catanTokenDigest as digest, readActiveCatanLobby, type CatanLobby as Lobby, type CatanLobbyMember } from "../../../lib/catan-lobby-server";
 import { publishCatanLobby } from "../../../lib/catan-live-server";
@@ -7,7 +9,9 @@ import { CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS, catanLobbyPlayerLimits, isCatanP
 import { isCatanTimeOfDay } from "../../../lib/catan-time-of-day";
 
 export const runtime = "edge";
-const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+const reply = (data: unknown, status = 200, cookie?: string | null) => Response.json(data, {
+  status, headers: { "Cache-Control": "no-store", ...(cookie && { "Set-Cookie": cookie }) },
+});
 const fail = (error: string, status = 400) => reply({ error }, status);
 const clean = (value: unknown, max: number) => typeof value === "string" ? value.normalize("NFKC").trim().replace(/\s+/g, " ").slice(0, max) : "";
 const normalize = (value: string) => value.toLocaleLowerCase("de");
@@ -23,10 +27,25 @@ function networkPrefix(request: Request) {
 async function networkHash(request: Request, offset = 0) {
   return digest(`catan-nearby-v1|${networkPrefix(request)}|${Math.floor(Date.now() / DISCOVERY_WINDOW) + offset}`);
 }
-async function save(lobby: Lobby, previousRevision: number) {
-  const result = await getD1().prepare("UPDATE catan_lobbies SET host_player_id = ?, target_points = ?, members = ?, game = ?, discoverable = ?, player_mode = ?, island_size = ?, map_theme = ?, time_of_day = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?")
-    .bind(lobby.host_player_id, lobby.target_points, lobby.members, lobby.game, lobby.discoverable, modeOf(lobby), catanLobbyIslandSize(lobby), catanLobbyMapTheme(lobby), catanLobbyTimeOfDay(lobby), Date.now(), lobby.id, previousRevision).run();
-  return result.meta.changes === 1;
+type Win = { gameId: string; owner: CatanSeatOwner };
+async function save(lobby: Lobby, previousRevision: number, win?: Win) {
+  const db = getD1();
+  const now = Date.now();
+  const update = "UPDATE catan_lobbies SET host_player_id = ?, target_points = ?, members = ?, game = ?, discoverable = ?, player_mode = ?, island_size = ?, map_theme = ?, time_of_day = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?";
+  const values = [lobby.host_player_id, lobby.target_points, lobby.members, lobby.game, lobby.discoverable, modeOf(lobby), catanLobbyIslandSize(lobby), catanLobbyMapTheme(lobby), catanLobbyTimeOfDay(lobby), now, lobby.id, previousRevision];
+  if (!win) return (await db.prepare(update).bind(...values).run()).meta.changes === 1;
+
+  // Both statements check the same revision in one D1 transaction. A lost
+  // race writes nothing, and a rematch has its own game ID even in this lobby.
+  const { owner, gameId } = win;
+  const [, saved] = await db.batch([
+    db.prepare(`INSERT INTO catan_wins (game_id, account_id, guest_hash, won_at)
+      SELECT ?, ?, ?, ? FROM catan_lobbies WHERE id = ? AND revision = ?
+      ON CONFLICT(game_id) DO NOTHING`)
+      .bind(gameId, "accountId" in owner ? owner.accountId : null, "guestHash" in owner ? owner.guestHash : null, now, lobby.id, previousRevision),
+    db.prepare(update + " RETURNING id").bind(...values),
+  ]);
+  return saved.results?.length === 1;
 }
 async function saveColorPreference(lobby: Lobby, me: CatanLobbyMember, preferredColor: number | undefined) {
   // Updating one member's wish can be retried against the latest waiting lobby.
@@ -128,11 +147,13 @@ export async function POST(request: Request) {
     await ensureSchema();
     const action = body.action;
     if (action === "create" || action === "join") {
+      if (!acceptsJson(request)) return fail("Ungültige Anfrage.", 403);
       if (!await rateLimit(request, action)) return fail("Zu viele Versuche. Bitte warte kurz.", 429);
       const name = clean(body.playerName, 24); if (!name) return fail("Bitte gib deinen Namen ein.");
       const preferredColor = body.preferredColor ?? undefined;
       if (preferredColor !== undefined && !isCatanPlayerColor(preferredColor)) return fail("Wähle eine gültige Wunschfarbe.");
-      const secret = token(); const member = { id: crypto.randomUUID(), name, tokenHash: await digest(secret), preferredColor };
+      const { owner, setCookie } = await catanSeatOwner(request);
+      const secret = token(); const member = { id: crypto.randomUUID(), name, tokenHash: await digest(secret), preferredColor, owner };
       if (action === "create") {
         const lobbyName = clean(body.name, 32); if (lobbyName.length < 2) return fail("Der Gruppenname braucht mindestens zwei Zeichen.");
         let points: number;
@@ -151,7 +172,7 @@ export async function POST(request: Request) {
         }
         const created = (await readLobby(id))!;
         await publishCatanLobby(created);
-        return reply({ session: { lobbyId: id, token: secret }, state: view(created, member) });
+        return reply({ session: { lobbyId: id, token: secret }, state: view(created, member) }, 200, setCookie);
       }
       const code = clean(body.code, 40);
       let lobby = await getD1().prepare("SELECT * FROM catan_lobbies WHERE id = ? OR normalized_name = ?").bind(code.toUpperCase(), normalize(code)).first<Lobby>();
@@ -162,12 +183,15 @@ export async function POST(request: Request) {
         const seats = members(lobby);
         const { capacity } = catanLobbyPlayerLimits(modeOf(lobby), seats.length);
         if (seats.length >= capacity) return fail(`Die Lobby ist voll. Es gibt ${capacity} Plätze.`, 409);
+        if ("accountId" in owner && seats.some((seat) => seat.owner && "accountId" in seat.owner && seat.owner.accountId === owner.accountId)) {
+          return fail("Mit diesem Konto spielst du bereits in der Lobby.", 409);
+        }
         if (seats.some((p) => normalize(p.name) === normalize(name))) return fail("Dieser Name ist in der Lobby schon vergeben.", 409);
         lobby.members = JSON.stringify([...seats, member]);
         if (await save(lobby, lobby.revision)) {
           lobby.revision++;
           await publishCatanLobby(lobby);
-          return reply({ session: { lobbyId: lobby.id, token: secret }, state: view(lobby, member) });
+          return reply({ session: { lobbyId: lobby.id, token: secret }, state: view(lobby, member) }, 200, setCookie);
         }
         lobby = await readLobby(lobby.id);
       }
@@ -183,8 +207,17 @@ export async function POST(request: Request) {
     }
     if (body.revision !== lobby.revision) return fail("Der Spielstand hat sich geändert. Er wurde neu geladen; bitte wähle deinen Zug erneut.", 409);
     const isHost = me.id === lobby.host_player_id; const game = gameOf(lobby);
+    let win: Win | undefined;
     if (["settings", "start", "reset", "remove"].includes(String(action)) && !isHost) return fail("Das kann nur die Spielleitung tun.", 403);
-    if (action === "settings") {
+    if (action === "rename") {
+      if (game) return fail("Den Rundennamen kannst du vor der nächsten Partie ändern.", 409);
+      const name = clean(body.playerName, 24);
+      if (!name) return fail("Bitte gib deinen Namen ein.");
+      const seats = members(lobby);
+      if (seats.some((seat) => seat.id !== me.id && normalize(seat.name) === normalize(name))) return fail("Dieser Name ist in der Lobby schon vergeben.", 409);
+      me.name = name;
+      lobby.members = JSON.stringify(seats.map((seat) => seat.id === me.id ? me : seat));
+    } else if (action === "settings") {
       if (typeof body.discoverable === "boolean") lobby.discoverable = body.discoverable ? 1 : 0;
       if (body.targetPoints !== undefined) {
         if (game) return fail("Die Siegpunktzahl bleibt während einer Partie fest.");
@@ -226,6 +259,10 @@ export async function POST(request: Request) {
       try {
         const next = applyCatanAction(game, me.id, body.move as CatanAction);
         if (next.sequence === game.sequence) return reply({ state: view(lobby, me) });
+        if (next.phase === "finished" && next.winner && !game.winner) {
+          const owner = members(lobby).find((seat) => seat.id === next.winner)?.owner;
+          if (owner) win = { gameId: next.id, owner };
+        }
         lobby.game = JSON.stringify(next);
       } catch (e) { return fail(e instanceof Error ? e.message : "Ungültiger Spielzug."); }
     } else if (action === "reset") {
@@ -245,7 +282,7 @@ export async function POST(request: Request) {
       lobby.members = JSON.stringify(seats);
       if (!seats.some((p) => p.id === lobby.host_player_id)) lobby.host_player_id = seats[0].id;
     } else return fail("Unbekannte Aktion.");
-    if (!await save(lobby, lobby.revision)) return fail("Ein anderer Zug war schneller. Der aktuelle Spielstand wird geladen.", 409);
+    if (!await save(lobby, lobby.revision, win)) return fail("Ein anderer Zug war schneller. Der aktuelle Spielstand wird geladen.", 409);
     lobby.revision++;
     await publishCatanLobby(lobby);
     return action === "leave" ? reply({ left: true }) : reply({ state: view(lobby, me) });

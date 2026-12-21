@@ -1,0 +1,109 @@
+/* Keep both entry actions in the document flow, including on short screens. */
+.catan-entry-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 18px;
+}
+.catan-entry-links .catan-rules { flex: 1 1 17rem; margin-top: 0; min-width: 0; }
+.catan-entry-links .catan-rules > summary { min-height: 60px; }
+.catan-entry-links .catan-rules[open] { flex-basis: 100%; }
+.catan-entry-links .catan-ranking-button {
+  min-height: 62px;
+  max-width: 100%;
+  padding: 12px 20px;
+  gap: 12px;
+  background: linear-gradient(110deg, #efd18a18, transparent), var(--card);
+  color: var(--primary);
+  border: 1px solid #ac9059;
+  border-radius: 12px;
+}
+.catan-entry-links .catan-ranking-button:hover { background-color: var(--secondary); border-color: var(--primary); }
+.catan-ranking-button svg { width: 21px; height: 21px; }
+@media (min-width: 340px) and (max-width: 535px) {
+  .catan-entry-links { gap: 8px; align-items: stretch; }
+  .catan-entry-links .catan-rules { flex-basis: 48%; }
+  .catan-entry-links .catan-rules > summary {
+    font-size: .875rem;
+    gap: 6px;
+    padding: 8px 10px;
+    line-height: 1.25;
+  }
+  .catan-entry-links .catan-rules > summary svg { flex: none; }
+  .catan-entry-links .catan-ranking-button {
+    flex: 0 0 42%;
+    font-size: .875rem;
+    padding: 8px 12px;
+    gap: 8px;
+    white-space: normal;
+    text-align: left;
+    line-height: 1.25;
+  }
+}
+.catan-theme .catan-round-name { flex: 1; min-width: 0; grid-template-columns: minmax(0, 1fr); margin: 0; }
+
+.game-dialog.catan-ranking-dialog {
+  display: flex;
+  flex-direction: column;
+  --ranking-surface: #1b313e;
+  background: var(--ranking-surface);
+  gap: 0;
+}
+.catan-ranking-dialog .game-dialog-body {
+  grid-template-rows: minmax(0, 1fr);
+  min-height: min(112px, 30svh);
+}
+.catan-ranking-dialog .game-dialog-footer { margin-top: 0; padding-top: 12px; }
+.catan-rank-results { overflow: auto; overscroll-behavior: contain; }
+.catan-rank-results:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.catan-rank-results > p { padding: 24px 0; color: var(--muted-foreground); }
+.catan-rank-pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.catan-rank-pages span { font-size: .875rem; color: var(--muted-foreground); }
+.catan-rank-pages button:hover { color: var(--primary); }
+.catan-standings { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.catan-standings :is(td, th) { padding: 10px 6px; text-align: left; }
+.catan-standings thead {
+  position: sticky;
+  top: 0;
+  background: var(--ranking-surface);
+  box-shadow: inset 0 -1px var(--border);
+  font-size: .75rem;
+  letter-spacing: .08em;
+  color: var(--muted-foreground);
+  text-transform: uppercase;
+}
+.catan-standings tr > :first-child { width: 1%; text-align: center; }
+.catan-standings tr > :last-child { width: 1%; text-align: right; font-weight: 700; white-space: nowrap; }
+.catan-standings tbody tr + tr { border-top: 1px solid var(--border); }
+.catan-standings tbody .is-me { background: #efd18a15; box-shadow: inset 3px 0 var(--primary); }
+.catan-rank { display: inline-grid; place-items: center; min-width: 30px; height: 34px; font-size: .9375rem; color: var(--muted-foreground); }
+.catan-rank:is([data-rank="1"], [data-rank="2"], [data-rank="3"]) {
+  clip-path: polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+  font-weight: 800;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.catan-standings .catan-rank[data-rank="2"] { background: #cedce2; }
+.catan-standings .catan-rank[data-rank="3"] { background: #e2a983; }
+.catan-ranked-player { display: flex; align-items: center; gap: 10px; }
+.catan-ranked-player bdi { overflow-wrap: anywhere; }
+.catan-ranked-player small { font-size: .75rem; color: var(--primary); }
+.catan-ranked-avatar {
+  flex: 0 0 36px;
+  height: 36px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  font-size: .875rem;
+  color: var(--accent-foreground);
+}
+.catan-ranked-avatar img { width: 100%; aspect-ratio: 1; object-fit: cover; }
+@media (max-width: 400px) {
+  .catan-standings :is(td, th) { padding-inline: 3px; }
+  .catan-ranked-player { gap: 6px; font-size: .875rem; }
+  .catan-ranked-avatar { flex-basis: 30px; height: 30px; font-size: .75rem; }
+}

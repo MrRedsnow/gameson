@@ -1,0 +1,221 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Camera, Dices, LogIn, LogOut, Pencil, Trophy, UserRound, X } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { fetchAccount, updateAccount, type AccountState } from "@/lib/account";
+import "./gameson-account.css";
+
+const CHOICE_KEY = "gameson:entry-choice";
+const providerNames = { google: "Google", apple: "Apple", steam: "Steam" };
+type DialogSource = "welcome" | "button" | "login" | "error";
+
+function rememberChoice() {
+  try { localStorage.setItem(CHOICE_KEY, "done"); } catch { /* Storage is optional for guest play. */ }
+}
+
+function hasChosen() {
+  try { return localStorage.getItem(CHOICE_KEY) === "done"; } catch { return false; }
+}
+
+export function useGamesonAccount() {
+  const [account, setAccount] = useState<AccountState | null>();
+  const [source, setSource] = useState<DialogSource | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      const url = new URL(window.location.href);
+      if (["lobby", "join", "local"].some(key => url.searchParams.has(key))) return;
+      const result = await fetchAccount().catch(() => null);
+      if (!active) return;
+      setAccount(result);
+      if (result?.profile) rememberChoice();
+      const login = url.searchParams.get("login");
+      if (login) {
+        url.searchParams.delete("login");
+        window.history.replaceState(window.history.state, "", url);
+        setSource(login === "success" && result?.profile ? "login" : "error");
+      } else if (result?.profile && result.guestWins) {
+        setSource("login");
+      } else if (!hasChosen() && !result?.profile) {
+        setSource("welcome");
+      }
+    };
+    void load();
+    // Returning from another page can restore the old DOM, even after a sign-in.
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setSource(null);
+        void load();
+      }
+    };
+    window.addEventListener("pageshow", restored);
+    return () => { active = false; window.removeEventListener("pageshow", restored); };
+  }, []);
+
+  const profile = account?.profile;
+  const open = () => setSource("button");
+  const close = () => {
+    rememberChoice();
+    setSource(null);
+    if (source === "button") requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+  };
+  return {
+    profileButton: profile && (
+      <button ref={trigger} type="button" className="gameson-profile-button" onClick={open} aria-haspopup="dialog" aria-label={`Profil von ${profile.name} bearbeiten`}>
+        <Avatar photo={profile.avatar} />
+        <bdi>{profile.name}</bdi>
+        <Pencil size={15} aria-hidden="true" />
+      </button>
+    ),
+    loginButton: !profile && (
+      <button ref={trigger} type="button" className="gameson-install-button" onClick={open} aria-haspopup="dialog" disabled={account === undefined}>
+        <LogIn size={17} aria-hidden="true" /> Anmelden
+      </button>
+    ),
+    accountDialog: source && <AccountDialog key={profile?.id} account={account ?? null} onChange={setAccount} source={source} onClose={close} />,
+  };
+}
+
+function Avatar({ photo }: { photo: string | null }) {
+  return <span className="gameson-avatar" aria-hidden="true">
+    {photo ? <picture><img src={photo} alt="" width={160} height={160} /></picture> : <UserRound />}
+  </span>;
+}
+
+// Crop at the centre and send only a small, re-encoded preview without photo metadata.
+async function readPhoto(file: File) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Wähle ein Foto im Format JPG, PNG oder WebP.");
+  if (file.size > 12 * 1024 * 1024) throw new Error("Das Foto darf höchstens 12 MB groß sein.");
+  const image = new Image();
+  image.src = URL.createObjectURL(file);
+  try {
+    await image.decode();
+    const size = Math.min(image.naturalWidth, image.naturalHeight);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 160;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !size) throw new Error();
+    ctx.fillStyle = "#f5f1e8";
+    ctx.fillRect(0, 0, 160, 160);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(image, (image.naturalWidth - size) / 2, (image.naturalHeight - size) / 2, size, size, 0, 0, 160, 160);
+    const result = canvas.toDataURL("image/jpeg", 0.86);
+    if (!result.startsWith("data:image/jpeg;base64,") || result.length > 75000) throw new Error();
+    return result;
+  } catch {
+    throw new Error("Das Foto konnte nicht geladen werden. Probiere ein anderes.");
+  } finally { URL.revokeObjectURL(image.src); }
+}
+
+function AccountDialog({ account, onChange, source, onClose }: {
+  account: AccountState | null;
+  onChange: (value: AccountState) => void;
+  source: DialogSource;
+  onClose: () => void;
+}) {
+  const profile = account?.profile;
+  const wins = profile ? account.guestWins : 0;
+  const [name, setName] = useState(profile?.name ?? "");
+  const [avatar, setAvatar] = useState(profile?.avatar ?? null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(source === "error" ? "Die Anmeldung hat nicht geklappt. Versuche es erneut oder spiele als Gast." : "");
+  const [message, setMessage] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try { await action(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Das hat nicht geklappt. Bitte versuche es erneut."); }
+    finally { setBusy(false); }
+  }
+
+  function submit(action: "profile" | "claim" | "skip" | "logout") {
+    if (!profile) return;
+    void run(async () => {
+      const next = await updateAccount(profile.id, action === "profile" ? { action, name: name.trim(), avatar } : { action });
+      onChange(next);
+      if (action === "claim") setMessage(wins === 1 ? "Ein Catan-Sieg übernommen." : `${wins} Catan-Siege übernommen.`);
+      if (action === "profile" || action === "logout") onClose();
+    });
+  }
+
+  function retry() {
+    void run(async () => {
+      const next = await fetchAccount();
+      setName(next.profile?.name ?? "");
+      setAvatar(next.profile?.avatar ?? null);
+      onChange(next);
+    });
+  }
+
+  return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
+    <DialogContent className="game-dialog gameson-account-dialog" showCloseButton={false}
+      onPointerDownOutside={event => { if (source === "welcome" || wins) event.preventDefault(); }}>
+      <header>
+        <div className="gameson-account-brand">
+          {wins ? <Trophy aria-hidden="true" /> : <Dices aria-hidden="true" />} Gameson
+        </div>
+        {source !== "welcome" && !wins && <button className="gameson-account-close" type="button" aria-label="Schließen" onClick={onClose} disabled={busy}><X size={20} /></button>}
+      </header>
+      {wins && profile ? <>
+        <DialogTitle>{wins === 1 ? "Einen Gastsieg" : `${wins} Gastsiege`} übernehmen?</DialogTitle>
+        <DialogDescription>
+          Du schreibst {wins === 1 ? "den Catan-Sieg" : "alle Catan-Siege"} aus diesem Browser dem Profil <strong><bdi>{profile.name}</bdi></strong> gut.
+          Auf geteilten Geräten können auch Siege anderer Personen dabei sein.
+        </DialogDescription>
+        <div className="gameson-account-actions">
+          <button type="button" className="gameson-account-primary" disabled={busy} onClick={() => submit("claim")}>{wins === 1 ? "Sieg übernehmen" : "Alle übernehmen"}</button>
+          <button type="button" disabled={busy} onClick={() => submit("skip")}>Überspringen</button>
+        </div>
+      </> : profile ? <>
+        <DialogTitle>Dein Profil</DialogTitle>
+        <DialogDescription>Dein Profilname und dein Foto sind in der Catan-Rangliste öffentlich sichtbar.</DialogDescription>
+        {message && <p role="status">{message}</p>}
+        <form onSubmit={event => { event.preventDefault(); if (!busy && name.trim()) submit("profile"); }}>
+          <div className="gameson-account-photo">
+            <Avatar photo={avatar} />
+            <input ref={inputRef} type="file" hidden aria-label="Profilfoto auswählen" accept="image/jpeg,image/png,image/webp" disabled={busy}
+              onChange={event => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void run(async () => setAvatar(await readPhoto(file)));
+              }} />
+            <div>
+              <button type="button" disabled={busy} onClick={() => inputRef.current?.click()}><Camera size={18} aria-hidden="true" /> {avatar ? "Foto ändern" : "Foto hochladen"}</button>
+              {avatar && <button type="button" disabled={busy} onClick={() => setAvatar(null)}>Foto entfernen</button>}
+            </div>
+          </div>
+          <label htmlFor="gameson-profile-name">Profilname</label>
+          <input id="gameson-profile-name" autoComplete="nickname" value={name} onChange={event => setName(event.target.value)} maxLength={24} required disabled={busy} aria-describedby="gameson-profile-hint" />
+          <p id="gameson-profile-hint">Für jede Catan-Partie kannst du einen anderen Namen wählen.</p>
+          <div className="gameson-account-actions">
+            <button type="submit" className="gameson-account-primary" disabled={busy || !name.trim()}>Profil speichern</button>
+            <button type="button" disabled={busy} onClick={() => submit("logout")}><LogOut size={17} aria-hidden="true" /> Abmelden</button>
+          </div>
+        </form>
+      </> : <>
+        <DialogTitle>{source === "welcome" ? "Wie möchtest du spielen?" : "Bei Gameson anmelden"}</DialogTitle>
+        <DialogDescription>
+          Mit einem Profil erscheinen deine Online-Siege in der globalen Catan-Rangliste. Du kannst dich auch später anmelden.
+        </DialogDescription>
+        <div className="gameson-account-actions">
+          {account?.providers.length ? account.providers.map(provider => (
+            <a key={provider} href={`/api/auth?provider=${provider}`} onClick={rememberChoice}>
+              Mit {providerNames[provider]} anmelden <ArrowUpRight size={18} aria-hidden="true" />
+            </a>
+          )) : <>
+            <p>Die Anmeldung ist gerade nicht verfügbar.</p>
+            <button type="button" disabled={busy} onClick={retry}>Erneut versuchen</button>
+          </>}
+          <span className="gameson-account-divider">oder</span>
+          <button type="button" className="gameson-account-primary" onClick={onClose}>Ohne Konto fortfahren</button>
+        </div>
+      </>}
+      {error && <p role="alert">{error}</p>}
+    </DialogContent>
+  </Dialog>;
+}

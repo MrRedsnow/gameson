@@ -13,6 +13,8 @@ import { CatanPatchNotes } from "@/components/catan/patch-notes";
 import { useBuildHandoff } from "@/components/catan/use-build-handoff";
 import { useLocalCheatTimer } from "@/components/catan/use-local-cheat-timer";
 import { useLocalGameVibration } from "@/components/catan/interactions";
+import { CatanLeaderboard } from "@/components/catan/leaderboard";
+import { fetchAccount } from "@/lib/account";
 import { CHEAT_WINDOW_MS, DEFAULT_TARGET_POINTS, PLAYER_COLORS, applyCatanAction, catchCatanCheat, catanView, createCatanGame, isCatanPlayerColor, localActorId, type CatanAction, type CatanGame } from "@/lib/catan";
 import { buildHandoffViewer } from "@/lib/catan-build-handoff";
 import { restoreLocalSeen } from "@/lib/catan-notifications";
@@ -152,10 +154,27 @@ function LobbyOverview({ code }: { code: string }) {
   </>;
 }
 
+function PlayerNameField({ required = true, placeholder }: { required?: boolean; placeholder: string }) {
+  const [name, setName] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    fetchAccount().then(({ profile }) => {
+      // Even clearing the field is an explicit choice while the profile loads.
+      if (active && profile) setName((draft) => draft ?? profile.name);
+    }).catch(() => { /* Guests can still enter a name when the profile is unavailable. */ });
+    return () => { active = false; };
+  }, []);
+
+  return <label className="catan-field" htmlFor="catan-player-name">
+    <span>Dein Name</span>
+    <Input id="catan-player-name" name="playerName" required={required} maxLength={24} autoComplete="nickname"
+      value={name ?? ""} onChange={(event) => setName(event.target.value)} placeholder={placeholder} />
+  </label>;
+}
+
 function LobbyJoin({ code, busy, onCodeChange, onJoin }: {
   code: string; busy: boolean; onCodeChange: (code: string) => void; onJoin: (name: string) => void;
 }) {
-  const [playerName, setPlayerName] = useState("");
   const [listing, setListing] = useState<LobbyListing>();
   const [listingOffline, setListingOffline] = useState(false);
 
@@ -191,7 +210,7 @@ function LobbyJoin({ code, busy, onCodeChange, onJoin }: {
     <form onSubmit={(event) => {
       event.preventDefault();
       if (selectedRound) window.location.assign(spectatorPath(selectedRound.lobbyId, selectedRound.id));
-      else onJoin(playerName);
+      else onJoin(String(new FormData(event.currentTarget).get("playerName") ?? ""));
     }}>
       {selectedLobby ? <div className="selected-lobby">
         <span><small>Ausgewählte Lobby</small><strong>{selectedLobby.name}</strong></span>
@@ -204,10 +223,7 @@ function LobbyJoin({ code, busy, onCodeChange, onJoin }: {
         <p id="catan-join-help" className="catan-muted" role="status">{selectedRound ? "Die Runde läuft. Du kannst direkt zuschauen." : "Zum Zuschauen brauchst du keinen Namen."}</p>
       </>}
       {showPlayerFields && <>
-        <label className="catan-field" htmlFor="catan-player-name">
-          <span>Dein Name</span>
-          <Input id="catan-player-name" required={Boolean(selectedLobby || overview) || !lobbyCodePattern.test(normalizedCode)} maxLength={24} autoComplete="nickname" value={playerName} onChange={(e) => setPlayerName(e.target.value)} placeholder="Nur zum Mitspielen" />
-        </label>
+        <PlayerNameField required={Boolean(selectedLobby || overview) || !lobbyCodePattern.test(normalizedCode)} placeholder="Nur zum Mitspielen" />
         <Button type="submit" className="catan-primary" disabled={busy}>{busy ? "Verbindung wird hergestellt …" : "Beitreten"}</Button>
       </>}
     </form>
@@ -244,7 +260,7 @@ function CatanEntry() {
   const [localGame, setLocalGame] = useState<CatanGame | null>(null); const [localSaved, setLocalSaved] = useState(false); const [unlocked, setUnlocked] = useState<string | null>(null);
   const [localSeen, setLocalSeen] = useState<Record<string, number>>({});
   const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false); const [connected, setConnected] = useState(true);
-  const [hostName, setHostName] = useState(""); const [groupName, setGroupName] = useState(""); const [code, setCode] = useState("");
+  const [groupName, setGroupName] = useState(""); const [code, setCode] = useState("");
   const [names, setNames] = useState(() => Array<string>(classicMinimum).fill("")); const [target, setTarget] = useState(DEFAULT_TARGET_POINTS);
   const [confirmNew, setConfirmNew] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false); const [settingsOpen, setSettingsOpen] = useState(false); const [leaveOpen, setLeaveOpen] = useState(false);
@@ -476,7 +492,9 @@ function CatanEntry() {
       <LobbyToolbar onInvite={() => setInviteOpen(true)} onSettings={isHost ? () => setSettingsOpen(true) : undefined} busy={busy} />
       <section className="catan-panel">
         <div className="catan-section-heading"><h2><Users />Mitspielende</h2><span aria-live="polite">{memberCount} von {capacity} Plätzen</span></div>
-        <LobbyPlayerColors members={state.members} playerId={state.me.id} hostId={state.lobby.hostPlayerId} busy={busy} onColorChange={changePreferredColor} onRemove={isHost ? (playerId) => void post("remove", { playerId }) : undefined} />
+        <LobbyPlayerColors members={state.members} playerId={state.me.id} hostId={state.lobby.hostPlayerId} busy={busy}
+          onRename={(playerName) => post("rename", { playerName })} onColorChange={changePreferredColor}
+          onRemove={isHost ? (playerId) => void post("remove", { playerId }) : undefined} />
         <div className="catan-target"><div><strong>Eure Spielregeln</strong><p aria-live="polite">{tierLabel(playerTier)} {playerMode === "auto" ? "· automatisch" : "· manuell gewählt"}</p><p aria-live="polite">{islandLabels[islandTier]}{islandSize === "auto" ? " · automatisch" : ""}</p><p aria-live="polite">Kartendesign · {CATAN_MAP_THEME_LABELS[mapTheme]}</p><p aria-live="polite">Tageszeit in 3D · {CATAN_TIME_OF_DAY_LABELS[timeOfDay]}</p><p>Siegpunktziel {state.lobby.targetPoints}</p><p>{state.lobby.discoverable ? "Lobby in der Nähe sichtbar · Ab Spielstart können alle zuschauen." : "Lobby ausgeblendet · Zuschauen nur mit Code oder Link."}</p></div></div>
         {isHost ? <Button className="catan-primary" disabled={busy || missingPlayers > 0 || memberCount > max} onClick={() => void post("start")}><Flag />{missingPlayers > 0 ? waitingFor : "Partie starten"}</Button> : <p className="catan-muted" aria-live="polite">{missingPlayers > 0 ? `${waitingFor}.` : "Die Spielleitung kann die Partie starten."}</p>}
       </section><LobbyLeaveButton busy={busy} onClick={() => setLeaveOpen(true)} /><CatanRules />
@@ -556,14 +574,14 @@ function CatanEntry() {
           {names.length < classicCapacity && <Button variant="outline" onClick={() => setNames([...names, ""])}><Plus />{names.length === 2 ? "Dritte Person hinzufügen" : "Vierte Person hinzufügen"}</Button>}
           <TargetPoints value={target} onChange={setTarget} /><Button className="catan-primary" disabled={names.some((name) => !name.trim())} onClick={() => { if (localSaved) setConfirmNew(true); else startLocal(); }}>Partie starten</Button>
         </> : mode === "join" ? <LobbyJoin code={code} busy={busy} onCodeChange={(value) => { setCode(value); setNotice(""); }} onJoin={(name) => void enter("join", name)} /> :
-          <form onSubmit={(e) => { e.preventDefault(); void enter("create", hostName); }}>
-            <label className="catan-field" htmlFor="catan-player-name"><span>Dein Name</span><Input id="catan-player-name" required maxLength={24} autoComplete="nickname" value={hostName} onChange={(e) => setHostName(e.target.value)} placeholder="Wie heißt du?" /></label>
+          <form onSubmit={(event) => { event.preventDefault(); void enter("create", String(new FormData(event.currentTarget).get("playerName") ?? "")); }}>
+            <PlayerNameField placeholder="Wie heißt du?" />
             <label className="catan-field" htmlFor="catan-group-name"><span>Gruppenname</span><Input id="catan-group-name" required minLength={2} maxLength={32} autoComplete="off" value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="Zum Beispiel: Inselrunde" /></label>
             <TargetPoints value={target} onChange={setTarget} disabled={busy} />
             <Button type="submit" className="catan-primary" disabled={busy}>{busy ? "Verbindung wird hergestellt …" : "Lobby erstellen"}</Button>
           </form>}
       </section>}
-      <CatanRules />
+      {mode === "home" ? <div className="catan-entry-links"><CatanRules /><CatanLeaderboard /></div> : <CatanRules />}
     </>}
     {playing && active?.phase === "map_vote" && (localGame || state?.game?.me) && <CatanPatchNotes />}
     <CatanDiceOverlay game={active} animationBaseline={animationBaseline} defaultMapTheme={gameMapTheme} />

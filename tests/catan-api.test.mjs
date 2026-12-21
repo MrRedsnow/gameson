@@ -23,6 +23,7 @@ db.exec(await readFile(resolve(root, "drizzle/0012_catan_player_mode.sql"), "utf
 db.exec(await readFile(resolve(root, "drizzle/0013_catan_island_size.sql"), "utf8"));
 db.exec(await readFile(resolve(root, "drizzle/0014_catan_map_theme.sql"), "utf8"));
 db.exec(await readFile(resolve(root, "drizzle/0015_catan_time_of_day.sql"), "utf8"));
+db.exec(await readFile(resolve(root, "drizzle/0016_catan_accounts.sql"), "utf8"));
 db.exec("CREATE TABLE rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
 // Use actual SQLite and the real HTTP handlers. Only the Workers binding is
 // replaced, so CAS, constraints, projection and request validation are exercised.
@@ -52,19 +53,24 @@ globalThis.catanTestLiveBinding = {
 };
 globalThis.catanTestWaitUntil = (promise) => publicationRetries.push(promise);
 await mkdir(resolve(root, ".wrangler/test-artifacts"), { recursive: true });
-await build({ entryPoints: [resolve(root, "app/api/catan/route.ts")], outfile: out, bundle: true, platform: "node", format: "cjs", logLevel: "silent",
+await build({ stdin: { resolveDir: root, contents: `
+    export { GET, POST } from "./app/api/catan/route";
+    export { GET as leaderboard } from "./app/api/catan/leaderboard/route";
+    export { GET as profile, POST as update } from "./app/api/account/route";
+    export { signIn } from "./lib/account-server";
+  ` }, outfile: out, bundle: true, platform: "node", format: "cjs", logLevel: "silent",
   plugins: [{ name: "d1-test", setup(build) {
     build.onResolve({ filter: /^(?:\.\.\/)+db$/ }, () => ({ path: "db", namespace: "test" }));
     build.onResolve({ filter: /^cloudflare:workers$/ }, () => ({ path: "cloudflare", namespace: "test" }));
     build.onLoad({ filter: /.*/, namespace: "test" }, ({ path }) => ({ contents: path === "db" ? "export const getD1=()=>globalThis.catanTestDB; export const ensureSchema=async()=>{};" : "export const env={get CATAN_LIVE(){return globalThis.catanTestLiveBinding}}; export const waitUntil=(promise)=>globalThis.catanTestWaitUntil(promise);", loader: "js" }));
   } }],
 });
-const { GET, POST } = createRequire(import.meta.url)(out);
+const { GET, POST, profile, update, signIn, leaderboard } = createRequire(import.meta.url)(out);
 after(async () => { await Promise.allSettled(publicationRetries); db.close(); delete globalThis.catanTestDB; delete globalThis.catanTestLiveBinding; delete globalThis.catanTestWaitUntil; await rm(out, { force: true }); });
 let requestId = 0;
 // Every request comes from its own address unless a test models one shared network.
-async function post(body, session, ip = `test-${++requestId}`) {
-  const response = await POST(new Request("https://gameson.test/api/catan", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip, ...(session ? { authorization: `Bearer ${session.token}` } : {}) }, body: JSON.stringify(body) }));
+async function post(body, session, ip = `test-${++requestId}`, cookie = "") {
+  const response = await POST(new Request("https://gameson.test/api/catan", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip, cookie, ...(session ? { authorization: `Bearer ${session.token}` } : {}) }, body: JSON.stringify(body) }));
   return { status: response.status, body: await response.json(), headers: response.headers };
 }
 async function get(session, ip = `test-${++requestId}`) { const response = await GET(new Request(`https://gameson.test/api/catan?lobby=${session.lobbyId}`, { headers: { authorization: `Bearer ${session.token}`, "cf-connecting-ip": ip } })); return { status: response.status, body: await response.json() }; }
@@ -902,4 +908,152 @@ test("Catan lists waiting lobbies locally and running rounds across networks, ev
   db.prepare("UPDATE catan_lobbies SET updated_at = ? WHERE id = ?").run(Date.now() - 8 * 86400000, code);
   assert.equal(confirmed(await nearby(wlan)).rounds.some((round) => [code, c.session.lobbyId].includes(round.lobbyId)), false);
   assert.equal((await command(c.session, "settings", {}, wlan)).status, 400);
+});
+
+const origin = "https://gameson.test";
+const requestWith = (cookie, path = "/api/account") => new Request(origin + path, { headers: { cookie } });
+async function login(subject, provider = "steam") {
+  const full = await signIn(requestWith(""), provider, subject);
+  assert.match(full, /^__Host-gameson-session=.+; Path=\/; HttpOnly; SameSite=Lax; .+; Secure$/);
+  const cookie = full.split(";")[0];
+  const { profile: account } = await (await profile(requestWith(cookie))).json();
+  return { cookie, account };
+}
+function edit(account, cookie, action, data = {}, site = origin) {
+  return update(new Request(origin + "/api/account", {
+    method: "POST", headers: { cookie, "content-type": "application/json", origin: site },
+    body: JSON.stringify({ accountId: account.id, action, ...data }),
+  }));
+}
+async function ranking(cookie = "", offset = 0) {
+  const response = await leaderboard(requestWith(cookie, "/api/catan/leaderboard?offset=" + offset));
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("cache-control"), /no-store/);
+  return response.json();
+}
+
+// Only seed the board before the final build. Identity, winner detection,
+// revision conflicts, result persistence and the rematch all use real routes.
+async function winOnline(host, winner) {
+  const start = confirmed(await command(host.session, "start")).state;
+  const { lobbyId } = host.session;
+  const game = JSON.parse(db.prepare("SELECT game FROM catan_lobbies WHERE id = ?").get(lobbyId).game);
+  const id = winner.state.me.id;
+  game.phase = "main";
+  game.currentPlayer = game.players.findIndex((p) => p.id === id);
+  const player = game.players[game.currentPlayer];
+  Object.assign(player.resources, COSTS.city);
+  for (const [i, vertex] of game.board.vertices.slice(0, 4).entries()) {
+    Object.assign(vertex, { owner: id, building: i === 0 ? "settlement" : "city" });
+  }
+  db.prepare("UPDATE catan_lobbies SET game = ? WHERE id = ?").run(JSON.stringify(game), lobbyId);
+  const final = { lobbyId, revision: start.lobby.revision, action: "move", move: { type: "build", building: "city", position: 0 } };
+  const responses = await Promise.all([post(final, winner.session), post(final, winner.session)]);
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 409]);
+  const result = responses.find(r => r.status === 200).body.state;
+  assert.equal(result.game.winner, id);
+  assert.doesNotMatch(JSON.stringify(result), /accountId|guestHash|tokenHash|identity_hash/);
+  assert.equal((await command(winner.session, "rename", { playerName: "Zu spät" })).status, 409);
+  confirmed(await command(host.session, "reset"));
+}
+
+function leaderboardTest(title, run) {
+  test(title, async () => {
+    db.exec("SAVEPOINT leaderboard_test");
+    try { await run(); }
+    finally { db.exec("ROLLBACK TO leaderboard_test; RELEASE leaderboard_test"); }
+  });
+}
+
+leaderboardTest("Catan credits each private online win to the account behind the round name exactly once", async () => {
+  const { cookie, account } = await login("player-one");
+  const host = await create("Private Runde", 8);
+  confirmed(await command(host.session, "settings", { discoverable: false }));
+  const joinBody = { action: "join", code: host.session.lobbyId, playerName: "Alias", accountId: "ignored" };
+  const winner = confirmed(await post(joinBody, undefined, undefined, cookie));
+  assert.doesNotMatch(JSON.stringify(winner), /accountId|guestHash|tokenHash/);
+  assert.equal((await post({ ...joinBody, playerName: "Zweiter Platz" }, undefined, undefined, cookie)).status, 409);
+  assert.equal((await command(winner.session, "rename", { playerName: " ANNA " })).status, 409);
+  assert.equal((await command(winner.session, "rename", { playerName: "  " })).status, 400);
+  const renamed = confirmed(await command(winner.session, "rename", { playerName: "Inselkönig" }));
+  assert.equal(renamed.state.me.name, "Inselkönig");
+  await winOnline(host, winner);
+  confirmed(await command(winner.session, "rename", { playerName: "Neuer Name" }));
+  await winOnline(host, winner);
+  const saved = await edit(account, cookie, "profile", { name: "  Alex   Test ", avatar: null });
+  assert.equal((await saved.json()).profile.name, "Alex Test");
+  db.prepare("DELETE FROM catan_lobbies WHERE id = ?").run(host.session.lobbyId);
+  const board = await ranking(cookie);
+  assert.equal(board.myId, account.id);
+  assert.deepEqual(board.entries, [{ id: account.id, name: "Alex Test", avatar: null, rank: 1, wins: 2 }]);
+  assert.equal((await ranking()).myId, null);
+  assert.equal((await login("player-one")).account.id, account.id);
+  assert.notEqual((await login("player-one", "google")).account.id, account.id);
+});
+
+leaderboardTest("Guest wins stay private until confirmed, survive skipping, and cannot be claimed twice", async () => {
+  const response = await post({ action: "create", name: "Gastpartie", playerName: "Gast", targetPoints: 8, accountId: "ignored" });
+  const guestCookie = response.headers.get("set-cookie").split(";")[0];
+  const host = confirmed(response);
+  confirmed(await join(host.session.lobbyId, "Gegner"));
+  await winOnline(host, host);
+  await winOnline(host, host);
+  const a = await login("skip");
+  const b = await login("claim");
+  const withGuest = (user) => user.cookie + "; " + guestCookie;
+  const pending = async (user) => (await (await profile(requestWith(withGuest(user)))).json()).guestWins;
+  assert.equal((await ranking()).entries.length, 0);
+  assert.equal(await pending(a), 2);
+  assert.equal((await (await profile(requestWith(a.cookie))).json()).guestWins, 0);
+  assert.equal((await edit(a.account, withGuest(b), "claim")).status, 409, "stale tab cannot credit a different account");
+  assert.equal((await edit(a.account, withGuest(a), "claim", {}, "https://other.test")).status, 403);
+  assert.equal((await (await edit(a.account, withGuest(a), "skip")).json()).guestWins, 0);
+  assert.equal(await pending(await login("skip")), 0);
+  assert.equal(await pending(b), 2);
+  assert.equal((await (await edit(b.account, withGuest(b), "claim")).json()).guestWins, 0);
+  await edit(a.account, withGuest(a), "claim");
+  await edit(b.account, withGuest(b), "claim");
+  const board = await ranking();
+  assert.equal(board.entries.length, 1);
+  assert.deepEqual(board.entries.map(e => [e.rank, e.wins]), [[1, 2]]);
+  assert.ok(board.entries.some(e => e.id === b.account.id));
+  assert.ok(!board.entries.some(e => e.id === a.account.id));
+});
+
+leaderboardTest("Profile updates require a valid session, the current profile and a thumbnail", async () => {
+  const { cookie, account } = await login("validation");
+  const payload = { name: "A", avatar: null };
+  assert.equal((await edit(account, "", "profile", payload)).status, 401);
+  assert.equal((await edit(account, cookie, "profile", { ...payload, accountId: "elsewhere" })).status, 409);
+  for (const invalid of [{ name: "" }, { name: "X".repeat(25) }, { avatar: "data:image/svg+xml,<svg/>" },
+    { avatar: "data:image/jpeg;base64,YQ==" }, { avatar: "https://other.test/photo" }]) {
+    assert.equal((await edit(account, cookie, "profile", { ...payload, ...invalid })).status, 400);
+  }
+  assert.equal((await edit(account, cookie, "win", { wins: 50 })).status, 400);
+  assert.equal((await edit(account, cookie, "logout")).status, 200);
+  assert.equal((await edit(account, cookie, "profile", payload)).status, 401);
+  const again = await login("validation");
+  db.prepare("UPDATE account_sessions SET expires_at = 0 WHERE account_id = ?").run(account.id);
+  assert.equal((await (await profile(requestWith(again.cookie))).json()).profile, null);
+});
+
+leaderboardTest("Leaderboard ranks tied accounts across page boundaries and never returns sign-in information", async () => {
+  for (let i = 0; i < 23; i++) {
+    const id = "tie-" + i;
+    db.prepare("INSERT INTO accounts (id, name, identity_hash) VALUES (?, ?, ?)").run(id, "Identischer Name", "private-" + i);
+    db.prepare("INSERT INTO catan_wins (game_id, account_id, won_at) VALUES (?, ?, ?)").run(id, id, Date.now());
+  }
+  db.prepare("INSERT INTO catan_wins (game_id, account_id, won_at) VALUES (?, ?, ?)").run("bonus-1", "tie-0", Date.now());
+  db.prepare("INSERT INTO catan_wins (game_id, account_id, won_at) VALUES (?, ?, ?)").run("bonus-2", "tie-1", Date.now());
+  const first = await ranking();
+  const next = await ranking("", first.entries.length);
+  assert.equal(first.hasMore, true);
+  assert.equal(first.entries.length, 20);
+  assert.equal(next.hasMore, false);
+  assert.equal(next.entries.length, 3);
+  assert.equal(new Set([...first.entries, ...next.entries].map(e => e.id)).size, 23);
+  assert.equal(first.entries.at(-1).rank, 3);
+  assert.equal(next.entries[0].rank, 3);
+  assert.doesNotMatch(JSON.stringify(next), /private-|identity_hash|guest_hash/);
+  assert.equal((await leaderboard(requestWith("", "/api/catan/leaderboard?offset=-1"))).status, 400);
 });

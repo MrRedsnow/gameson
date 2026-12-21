@@ -4,6 +4,11 @@
 phones, computers or one shared device. No accounts are required. Gameson is an
 installable web app with online lobbies, private player views and local play.
 
+The optional [Gameson profile and social sign-in](docs/social-login.md) lets
+players collect **online Catan wins** on a public leaderboard. Guests can
+sign in later from the bottom of the game library. Other games and Catan's
+shared-device mode remain unranked.
+
 [Games](#games) · [Run locally](#run-locally) · [Development](#development) · [Hosting](#ubuntu-hosting-with-https) · [Artwork](assets/catan/README.md)
 
 ![Gameson game library with HIVE, Imposter, Werwolf, Catan and Stadt Land Fluss](docs/images/gameson-home.jpg)

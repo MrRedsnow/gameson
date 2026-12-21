@@ -18,6 +18,16 @@ export async function ensureSchema() {
   const db = getD1();
   initialization = (async () => {
     const statements = [
+      `CREATE TABLE IF NOT EXISTS account_sessions ( token_hash text PRIMARY KEY NOT NULL, account_id text NOT NULL, expires_at integer NOT NULL, FOREIGN KEY (account_id) REFERENCES accounts(id) )`,
+      `CREATE INDEX IF NOT EXISTS idx_account_sessions_expiry ON account_sessions (expires_at)`,
+      `CREATE TABLE IF NOT EXISTS accounts ( id text PRIMARY KEY NOT NULL, identity_hash text NOT NULL, name text NOT NULL, avatar text )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_identity ON accounts (identity_hash)`,
+      `CREATE TABLE IF NOT EXISTS catan_guest_skips ( guest_hash text NOT NULL, account_id text NOT NULL, wins integer NOT NULL, PRIMARY KEY(guest_hash, account_id), FOREIGN KEY (account_id) REFERENCES accounts(id) )`,
+      `CREATE TABLE IF NOT EXISTS catan_wins ( game_id text PRIMARY KEY NOT NULL, account_id text, guest_hash text, won_at integer NOT NULL, FOREIGN KEY (account_id) REFERENCES accounts(id) )`,
+      `CREATE INDEX IF NOT EXISTS idx_catan_wins_account ON catan_wins (account_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_catan_wins_guest ON catan_wins (guest_hash)`,
+      `CREATE TABLE IF NOT EXISTS social_login_states ( state_hash text PRIMARY KEY NOT NULL, provider text NOT NULL, expires_at integer NOT NULL )`,
+      `CREATE INDEX IF NOT EXISTS idx_social_login_expiry ON social_login_states (expires_at)`,
       `CREATE TABLE IF NOT EXISTS core_ball_lobbies (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, normalized_name TEXT NOT NULL, host_player_id TEXT NOT NULL, settings TEXT NOT NULL, members TEXT DEFAULT '[]' NOT NULL, game TEXT, discoverable INTEGER DEFAULT 1 NOT NULL, network_hash TEXT NOT NULL, revision INTEGER DEFAULT 1 NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
       `CREATE UNIQUE INDEX IF NOT EXISTS idx_core_ball_lobbies_name ON core_ball_lobbies (normalized_name)`,
       `CREATE INDEX IF NOT EXISTS idx_core_ball_lobbies_nearby ON core_ball_lobbies (network_hash, updated_at)`,

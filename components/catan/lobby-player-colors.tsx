@@ -1,8 +1,9 @@
 "use client";
 
-import { useId, type CSSProperties } from "react";
-import { ChevronDown, X } from "lucide-react";
+import { useId, useRef, useState, type CSSProperties } from "react";
+import { Check, ChevronDown, Pencil, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { PLAYER_COLORS, PLAYER_COLOR_NAMES } from "@/lib/catan";
 import type { CatanLobbyPlayer } from "@/lib/catan-live";
 
@@ -12,12 +13,24 @@ type LobbyPlayerColorsProps = {
   hostId: string;
   busy: boolean;
   onColorChange: (color: number | null) => void;
+  onRename?: (name: string) => Promise<boolean>;
   onRemove?: (playerId: string) => void;
 };
 
-export function LobbyPlayerColors({ members, playerId, hostId, busy, onColorChange, onRemove }: LobbyPlayerColorsProps) {
+function selectName(input: HTMLInputElement | null) {
+  input?.focus();
+  input?.select();
+}
+
+export function LobbyPlayerColors({ members, playerId, hostId, busy, onColorChange, onRename, onRemove }: LobbyPlayerColorsProps) {
   const colorId = useId();
   const preferredColor = members.find((member) => member.id === playerId)?.preferredColor;
+  const [draft, setDraft] = useState<string | null>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const finishEdit = () => {
+    setDraft(null);
+    requestAnimationFrame(() => editButton.current?.focus());
+  };
 
   return <>
     <div className="catan-lobby-select catan-lobby-color-wish">
@@ -37,6 +50,21 @@ export function LobbyPlayerColors({ members, playerId, hostId, busy, onColorChan
     <ul className="catan-lobby-players">
       {members.map((member) => {
         const { id, name, preferredColor } = member;
+        if (id === playerId && onRename && draft !== null) return <li key={id}>
+          <form className="catan-field catan-round-name" onSubmit={async (event) => {
+            event.preventDefault();
+            if (!busy && draft.trim() && (draft.trim() === name || await onRename(draft))) finishEdit();
+          }}>
+            <label htmlFor="catan-round-name">Dein Rundenname</label>
+            <div className="catan-name-field">
+              <Input id="catan-round-name" ref={selectName} value={draft} required maxLength={24}
+                autoComplete="nickname" readOnly={busy} onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => { if (!busy && event.key === "Escape") finishEdit(); }} />
+              <Button type="submit" className="game-accept-action" size="icon" aria-label="Rundennamen speichern" disabled={busy || !draft.trim()}><Check /></Button>
+              <Button type="button" variant="ghost" size="icon" aria-label="Umbenennen abbrechen" disabled={busy} onClick={finishEdit}><X /></Button>
+            </div>
+          </form>
+        </li>;
         return <li key={id}>
           <span aria-hidden="true">{name.slice(0, 1)}</span>
           <div>
@@ -49,6 +77,8 @@ export function LobbyPlayerColors({ members, playerId, hostId, busy, onColorChan
               {id === hostId && <small>Spielleitung</small>}
             </div>
           </div>
+          {onRename && id === playerId && <Button ref={editButton} type="button" variant="ghost" size="icon" disabled={busy}
+            onClick={() => setDraft(name)} aria-label="Rundennamen ändern" title="Rundennamen ändern"><Pencil /></Button>}
           {onRemove && id !== playerId && <Button type="button" variant="ghost" size="icon" disabled={busy} onClick={() => onRemove(id)} aria-label={`${name} aus der Lobby entfernen`}><X /></Button>}
         </li>;
       })}

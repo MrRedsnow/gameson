@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Bug, CircleDot, Crosshair, Hexagon, PencilLine } from "lucide-react";
+import { useGamesonAccount } from "@/components/gameson-account";
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -9,6 +10,7 @@ type InstallPromptEvent = Event & {
 };
 
 export default function GamesonHome() {
+  const { profileButton, loginButton, accountDialog } = useGamesonAccount();
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [installHelpOpen, setInstallHelpOpen] = useState(false);
   const [installed, setInstalled] = useState(false);
@@ -84,7 +86,7 @@ export default function GamesonHome() {
       <div className="gameson-glow gameson-glow-two" aria-hidden="true" />
       <header className="gameson-header">
         <div className="gameson-wordmark"><span>G</span>GAMESON</div>
-        <p>Spieleabend. Sofort.</p>
+        {profileButton ?? <p>Spieleabend. Sofort.</p>}
       </header>
 
       <section className="gameson-intro" aria-labelledby="gameson-title">
@@ -167,7 +169,7 @@ export default function GamesonHome() {
       </section>
 
       <footer className="gameson-footer">
-        <div className="gameson-footer-copy"><span />Keine Konten. Keine Vorbereitung. Einfach spielen.</div>
+        {loginButton}
         {!installed && (
           <button
             ref={installButtonRef}
@@ -182,6 +184,7 @@ export default function GamesonHome() {
         )}
       </footer>
 
+      {accountDialog}
       {installHelpOpen && (
         <div className="sheet-backdrop gameson-install-backdrop">
           <button className="sheet-dismiss" type="button" tabIndex={-1} aria-label="Installationshinweise schließen" onClick={() => setInstallHelpOpen(false)} />
