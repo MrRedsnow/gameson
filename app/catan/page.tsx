@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { CatanGameUI, CatanRules, TargetPoints } from "@/components/catan/game-ui";
 import { CatanDiceOverlay } from "@/components/catan/dice";
 import { LobbyPlayerColors } from "@/components/catan/lobby-player-colors";
+import { CatanPatchNotes } from "@/components/catan/patch-notes";
 import { useBuildHandoff } from "@/components/catan/use-build-handoff";
 import { useLocalCheatTimer } from "@/components/catan/use-local-cheat-timer";
 import { useLocalGameVibration } from "@/components/catan/interactions";
@@ -564,6 +565,7 @@ function CatanEntry() {
       </section>}
       <CatanRules />
     </>}
+    {playing && active?.phase === "map_vote" && (localGame || state?.game?.me) && <CatanPatchNotes />}
     <CatanDiceOverlay game={active} animationBaseline={animationBaseline} defaultMapTheme={gameMapTheme} />
     {storedSession && !returningToMenu && <ResumeSessionDialog theme="catan" lobby={storedLobby} onResume={resumeStoredSession} onDiscard={discardStoredSession} />}
     {confirmNew && <ConfirmDialog theme="catan" title="Neue lokale Partie starten?" description="Die bisher auf diesem Gerät gespeicherte Catan-Partie wird ersetzt." confirmLabel="Neue Partie starten" cancelLabel="Gespeicherte Partie behalten" onCancel={() => setConfirmNew(false)} onConfirm={() => { setConfirmNew(false); startLocal(); }} />}

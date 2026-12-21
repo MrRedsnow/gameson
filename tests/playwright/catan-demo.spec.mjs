@@ -245,9 +245,13 @@ test("sichtbare Catan-Partie mit echter Zufallskarte und hörbaren Sounds", asyn
       seat.session = await seat.page.evaluate(() => JSON.parse(localStorage.getItem("gameson-catan-session-v1")));
     }
     await host.page.bringToFront();
+    const patchNotes = (page) => page.getByRole("dialog", { name: "Neu in Catan" });
+    for (const seat of seats) await expect(patchNotes(seat.page)).toHaveCount(0);
     await host.page.getByRole("button", { name: "Partie starten", exact: true }).click();
     reference = seats.find((seat) => seat.name === viewerName);
     for (const seat of seats) {
+      await patchNotes(seat.page).getByRole("button", { name: "Zur Kartenabstimmung" }).click();
+      await expect(patchNotes(seat.page)).toHaveCount(0);
       const mute = button(seat.page, "Soundeffekte ausschalten");
       await expect(mute).toHaveAttribute("aria-pressed", "true");
       if (seat === reference) continue;
@@ -286,6 +290,7 @@ test("sichtbare Catan-Partie mit echter Zufallskarte und hörbaren Sounds", asyn
       await seats[1].context.setOffline(false);
       await seats[1].page.reload();
       await expect(seats[1].page.locator("[data-catan-view]")).toHaveAttribute("data-catan-view", "simple");
+      await expect(patchNotes(seats[1].page)).toHaveCount(0);
     }
 
     let actions = 0;

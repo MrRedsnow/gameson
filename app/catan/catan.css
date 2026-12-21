@@ -306,6 +306,12 @@
 /* Shape and position come from the shared .game-dialog; the island only adds its own colours. */
 .catan-dialog { min-height:0; color:#f4f0e5; border-color:#54707c; background:#1b313e; }
 .catan-dialog [data-slot=dialog-description] { color:#bdcbd0; font-size:1rem; }
+/* Keep the bottom navigation below the portaled patch notes and their backdrop. */
+.catan-play.is-map-vote { isolation:isolate; }
+.catan-patch-notes { display:grid; gap:14px; margin:0; padding:0; list-style:none; line-height:1.4; }
+.catan-patch-notes li { display:grid; grid-template-columns:20px 1fr; gap:12px; }
+.catan-patch-notes svg { width:20px; height:20px; margin-top:1px; color:var(--primary); }
+.catan-patch-notes p { color:var(--muted-foreground); font-size:.9375rem; hyphens:manual; }
 @media(max-width:1000px) {
   .catan-shell-wide { max-width:780px; }
 }

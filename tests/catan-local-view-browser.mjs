@@ -23,6 +23,7 @@ page.on("request", request => {
 const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("gameson-catan-local-v1")));
 const view = tab => tab.locator("[data-catan-view]");
 const button = (tab, name) => tab.getByRole("button", { name, exact: true });
+const patchNotes = tab => tab.getByRole("dialog", { name: "Neu in Catan" });
 
 async function start(participants, replace = false) {
   await page.getByRole("button", { name: /^Ein Gerät für alle/ }).click();
@@ -44,6 +45,7 @@ async function start(participants, replace = false) {
 async function locked(tab, name) {
   await expect(tab.locator(".catan-handoff h1 span")).toHaveText(name);
   await expect(button(tab, "Ich bin " + name)).toBeVisible();
+  await expect(patchNotes(tab)).toHaveCount(0);
   // Hidden controls and accessible hand summaries must be unmounted as well.
   await expect(tab.locator(".catan-play, .catan-hand-bar, .catan-scene canvas, .catan-board, [aria-label^='Deine Rohstoffe']")).toHaveCount(0);
 }
@@ -83,11 +85,16 @@ try {
   await start(names);
   const initial = await saved();
   await unlock(page, names[0], "detailed");
+  await expect(patchNotes(page)).toBeVisible();
+  await expect(patchNotes(page)).toContainText("Zug beenden");
+  await button(page, "Zur Kartenabstimmung").click();
+  await expect(patchNotes(page)).toHaveCount(0);
   assert.ok(downloads.some(url => url.includes("/ground/")));
   assert.ok(downloads.some(url => url.includes("/scene-")));
   assert.deepEqual(await saved(), initial, "Loading 3D must not write to the saved game.");
   await button(page, "Akzeptieren").click();
   await unlock(page, names[1], "detailed");
+  await expect(patchNotes(page)).toHaveCount(0);
   await selectView(page, "simple");
   await ready(page, "simple");
   await button(page, "Akzeptieren").click();
@@ -151,6 +158,7 @@ try {
   assert.notEqual((await saved()).id, initial.id);
   assert.equal((await saved()).players.length, 2);
   await unlock(page, names[0], "map");
+  await expect(patchNotes(page)).toHaveCount(0);
   // A missing model bundle must not prevent a local map vote. Block service
   // workers here so a prior offline cache cannot hide the simulated failure.
   const missing = await browser.newPage({ baseURL, serviceWorkers:"block" });
@@ -160,6 +168,9 @@ try {
   await missing.goto("/catan?local=1");
   await locked(missing, names[0]);
   await button(missing, "Ich bin " + names[0]).click();
+  await expect(patchNotes(missing)).toBeVisible();
+  await missing.keyboard.press("Escape");
+  await expect(patchNotes(missing)).toHaveCount(0);
   await expect(missing.getByText(/3D ist gerade nicht verfügbar/)).toBeVisible({timeout:15000});
   await ready(missing, "map");
   await expect(button(missing, "Akzeptieren")).toBeEnabled();
