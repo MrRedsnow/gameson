@@ -529,7 +529,7 @@ async function winterCityPreview(page) {
   await page.locator('[data-catan-menu-trigger="bauen"]').click();
   const build = page.locator('[data-catan-menu-panel="bauen"]');
   await build.locator(".catan-build-choice").filter({ has: page.getByText("Stadt", { exact: true }) }).click();
-  await build.getByRole("button", { name: "Auswählen", exact: true }).click();
+  await build.getByRole("button", { name: "Stadt ausbauen", exact: true }).click();
   const targets = page.getByRole("button", { name: /^Stadt auf Kreuzung/ });
   const placement = await targets.evaluateAll((elements) => {
     for (const target of elements) {

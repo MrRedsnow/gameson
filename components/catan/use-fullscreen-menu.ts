@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
-export type FullscreenMenu = "karten" | "bauen" | "handel" | "uebersicht" | "einstellungen" | "cheat";
+export type FullscreenMenu = "karten" | "bauen" | "handel" | "uebersicht" | "einstellungen" | "cheat" | "rohstoff";
 
 /** Click-only menus keep their contents mounted while the island is explored. */
 export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: FullscreenMenu | null) => void, expanded: boolean, task: string | null) {
@@ -39,6 +39,7 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
     if (!active) return;
     const outside = (event: globalThis.PointerEvent) => {
       const target = event.target;
+      if (target instanceof Element && target.closest('.catan-hand-resource[aria-haspopup]')) return;
       if (target instanceof Node && !nav.current?.contains(target) && !panel(active)?.contains(target)) close();
     };
     document.addEventListener("pointerdown", outside);
@@ -55,7 +56,7 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
     const toolbar = island.querySelector<HTMLElement>(".catan-island-toolbar");
     const screen = active ? panel(active)?.querySelector<HTMLElement>(":scope > .catan-screen") : null;
     const heading = screen?.querySelector<HTMLElement>(":scope > .catan-screen-heading");
-    const footer = screen?.querySelector<HTMLElement>(":scope > .catan-screen-actions");
+    const body = screen?.querySelector<HTMLElement>(":scope > .catan-screen-body");
     const measure = () => {
       const bounds = island.getBoundingClientRect();
       const container = play.getBoundingClientRect();
@@ -85,7 +86,9 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
       island.dataset.catanShortStage = String(menuHeight < 340);
       // Enlarged headings can consume a menu even when the stage itself is tall.
       const style = screen ? getComputedStyle(screen) : null;
-      const chromeHeight = (heading?.getBoundingClientRect().height ?? 0) + (footer?.getBoundingClientRect().height ?? 0)
+      // Submenus can add or remove a footer without changing the open panel.
+      const footer = screen?.querySelector<HTMLElement>(":scope > .catan-screen-actions");
+      const chromeHeight = (heading?.offsetHeight ?? 0) + (footer?.offsetHeight ?? 0)
         + (parseFloat(style?.paddingTop ?? "0") || 0) + (parseFloat(style?.paddingBottom ?? "0") || 0)
         + (parseFloat(style?.rowGap ?? "0") || 0) * (footer ? 2 : 1);
       const availableHeight = Math.min(menuHeight, window.innerHeight * .72);
@@ -96,7 +99,7 @@ export function useFullscreenMenu(active: FullscreenMenu | null, select: (menu: 
     observer.observe(island); observer.observe(play); if (hand) observer.observe(hand);
     if (world) observer.observe(world); if (canvas) observer.observe(canvas);
     if (toolbar) observer.observe(toolbar);
-    if (heading) observer.observe(heading); if (footer) observer.observe(footer);
+    if (heading) observer.observe(heading); if (body) observer.observe(body);
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
   }, [expanded, active, task, panel]);

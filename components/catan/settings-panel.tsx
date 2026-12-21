@@ -5,6 +5,7 @@ import { BatteryCharging, Box, Check, ChevronDown, Map as MapIcon, Pyramid, Sett
 import { CATAN_MAP_THEMES, CATAN_MAP_THEME_LABELS, type CatanMapTheme } from "@/lib/catan-map-theme";
 import { CATAN_TIMES_OF_DAY, CATAN_TIME_OF_DAY_HELP, CATAN_TIME_OF_DAY_LABELS, type CatanTimeOfDay } from "@/lib/catan-time-of-day";
 import type { ViewControls } from "./island-view";
+import type { useCatanInteractions } from "./interactions";
 import { Screen } from "./play-primitives";
 import type { useAmbientPreference } from "./use-ambient-preference";
 import type { useMapThemePreference } from "./use-map-theme-preference";
@@ -39,15 +40,17 @@ function PreferencePicker<T extends string>({ title, defaultChoice, choices, lab
   </label>;
 }
 
-export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeOfDay, defaultTimeOfDay, ambient, water, onClose }: {
+export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeOfDay, defaultTimeOfDay, ambient, water, interactions, onClose }: {
   open: boolean; controls: Pick<ViewControls, "view" | "choose" | "no3d" | "notice">;
   mapTheme: ReturnType<typeof useMapThemePreference>; defaultMapTheme: CatanMapTheme;
   timeOfDay: ReturnType<typeof useTimeOfDayPreference>; defaultTimeOfDay: CatanTimeOfDay;
   ambient: ReturnType<typeof useAmbientPreference>; water: ReturnType<typeof useWaterPreference>;
+  interactions?: ReturnType<typeof useCatanInteractions>;
   onClose: () => void;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const timeHelpId = useId();
+  const controlHelpId = useId();
   useLayoutEffect(() => {
     if (!open) return;
     bodyRef.current?.scrollTo(0, 0);
@@ -81,5 +84,16 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
         <label className="catan-ambient-preference"><span><strong>Bewegtes Wasser</strong><small>Wellen und Wasserbewegung</small></span><input type="checkbox" aria-label="Bewegtes Wasser" checked={water.enabled} onChange={(event) => water.setEnabled(event.target.checked)} /></label>
       </fieldset>
     </>}
+    {interactions && <fieldset className="catan-animation-preferences">
+      <legend>Bedienung auf diesem Gerät</legend>
+      <label className="catan-ambient-preference">
+        <span><strong>Zugende absichern</strong><small id={`${controlHelpId}-hold`}>Halte „Zug beenden“ 0,7&nbsp;Sekunden gedrückt.</small></span>
+        <input type="checkbox" aria-label="Zugende absichern" aria-describedby={`${controlHelpId}-hold`} checked={interactions.hold} onChange={(event) => interactions.setHold(event.target.checked)} />
+      </label>
+      {interactions.vibration !== null && <label className="catan-ambient-preference">
+        <span><strong>Vibration</strong><small id={`${controlHelpId}-vibration`}>Bei Käufen, eingehenden Angeboten und zu Beginn deines Zuges.</small></span>
+        <input type="checkbox" aria-label="Vibration" aria-describedby={`${controlHelpId}-vibration`} checked={interactions.vibration} onChange={(event) => interactions.setVibration(event.target.checked)} />
+      </label>}
+    </fieldset>}
   </Screen>;
 }

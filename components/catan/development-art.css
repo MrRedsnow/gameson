@@ -1,0 +1,59 @@
+.catan-theme .catan-world .catan-development-choice {
+  min-width:0;
+  min-height:76px;
+  padding:8px 14px 8px 10px;
+  overflow-wrap:anywhere;
+}
+.catan-theme .catan-development-choice>svg.catan-development-art {
+  width:clamp(48px,15vw,64px);
+  height:auto;
+  flex:none;
+}
+.catan-development-choice>b { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.catan-development-choice.is-unavailable .catan-development-art { filter:saturate(.6); }
+.catan-theme .catan-world .catan-development-choice.is-playable {
+  background:linear-gradient(100deg,#43c1911c,transparent 90%),var(--catan-glass-inner);
+  border-color:#83dab448;
+}
+.catan-world .is-game-menu .catan-development-choice.is-playable small,
+.catan-world .is-game-menu .catan-development-card.is-playable .catan-inline-hint {
+  color:var(--catan-ready);
+}
+.catan-development-choice.is-playable small::before {
+  content:"";
+  display:inline-block;
+  width:.5em; height:.5em;
+  margin-right:.45em;
+  border-radius:50%;
+  vertical-align:.1em;
+  background:currentColor;
+}
+.catan-development-card { overflow-wrap:anywhere; text-align:center; text-wrap:balance; hyphens:manual; }
+.catan-development-card header { display:grid; justify-items:center; gap:8px; }
+.catan-development-card .catan-development-art { width:clamp(88px,14dvh,124px); height:auto; }
+.catan-development-card h3 { line-height:1.25; }
+.catan-theme .catan-development-card .catan-inline-hint {
+  border-top:1px solid var(--catan-glass-inner-edge);
+  padding-top:10px;
+  font-size:.875rem;
+  line-height:1.4;
+}
+@media (max-height:680px) {
+  .catan-development-card { text-align:left; }
+  .catan-development-card header { display:flex; align-items:center; gap:12px; }
+  .catan-development-card .catan-development-art { width:56px; flex:none; }
+}
+@media (max-width:359px) {
+  .catan-cards-screen>.catan-screen-heading>svg { display:none; }
+}
+@media (max-height:500px) {
+  .catan-menu-stage[data-catan-short-stage=true]>.is-game-menu>.catan-card-detail {
+    overflow:auto;
+    overscroll-behavior:contain;
+    scroll-padding-block:8px;
+  }
+  .catan-menu-stage[data-catan-short-stage=true]>.is-game-menu>.catan-card-detail>.catan-screen-body {
+    flex:1 0 auto;
+    overflow:visible;
+  }
+}

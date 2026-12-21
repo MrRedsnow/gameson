@@ -72,7 +72,7 @@ async function perform(page, game, action) {
       if (game.phase === "main") {
         await tab(page, "Bauen");
         await page.locator(".catan-build-choice").filter({ has: page.locator("strong", { hasText: new RegExp(`^${labels[action.building]}$`) }) }).click();
-        await button(page, "Auswählen").click();
+        await button(page, action.building === "city" ? "Stadt ausbauen" : `${labels[action.building]} platzieren`).click();
       } else await tab(page, "Insel");
       const name = action.building === "road" ? `Straße auf Weg ${action.position + 1} bauen` : `${labels[action.building]} auf Kreuzung ${action.position + 1} bauen`;
       const place = page.getByRole("button", { name, exact: true });
@@ -92,7 +92,7 @@ async function perform(page, game, action) {
     case "buy_development":
       await tab(page, "Bauen");
       await page.locator(".catan-build-choice").filter({ hasText: "Entwicklungskarte kaufen" }).click();
-      await button(page, "Auswählen").click();
+      await button(page, "Entwicklungskarte kaufen").click();
       break;
     case "bank_trade": {
       await tab(page, "Handel");

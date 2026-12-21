@@ -6,6 +6,8 @@ import "@/components/catan/event-notice.css";
 import "@/components/catan/cheat-notice.css";
 import "@/components/catan/board-effects.css";
 import "@/components/catan/ambient-island.css";
+import "@/components/catan/interactions.css";
+import "@/components/catan/development-art.css";
 
 export const metadata: Metadata = {
   title: "Die Siedler von Catan – Gameson",

@@ -210,15 +210,20 @@ incoming offers open the relevant area.
 <details>
 <summary>More Catan interface details</summary>
 
-- Fullscreen keeps status and resources above the map and provides Cards, Build,
-  Trade and Overview in a right-hand menu, with hover previews and pinned menus.
+- Tap a resource in the hand to see its exchange rate, offer it, request it,
+  or prepare a bank trade. Build shows exactly what is missing and can fill
+  in a request for those quantities. Choose a recipient and review before sending.
+- The gear menu has two optional device preferences under **Bedienung**.
+  **Zugende absichern** requires a 0.7-second hold on **Zug beenden**.
+  **Vibration** gives short pulses for purchases, incoming offers and your
+  turn on supported devices. Both settings start off.
 - A three-step setup guide explains placement and production probabilities. It
   can be skipped or reopened during setup.
 - Development cards are grouped by type and availability; an older playable
   copy is preferred. Required discards replace the card list with quantity rows.
 - Bank trades preview both resources, the harbor rate and affected stocks.
-  Player offers use four steps; incoming offers expose accept, decline and
-  counteroffer actions.
+  Player offers use signed quantities. Closing the menu clears unsent input.
+  Incoming offers expose accept, decline and counteroffer actions.
 - Resource gains and payments appear in a private activity history. Trade
   changes are grouped, and unread receipts remain available on the next visit.
 - Confirmed roads unroll over 700 ms; settlements and city upgrades rise over

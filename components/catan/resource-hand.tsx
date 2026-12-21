@@ -158,7 +158,10 @@ export function playResourceLoss(hand: HTMLElement, batch: ResourceLossBatch) {
   return { dispose };
 }
 
-export function CatanResourceHand({ game, animationBaseline = 0, interactive = false }: { game: CatanView; animationBaseline?: number; interactive?: boolean }) {
+export function CatanResourceHand({ game, animationBaseline = 0, interactive = false, onResource, selectedResource, resourceMenuId, menuOpen }: {
+  game: CatanView; animationBaseline?: number; interactive?: boolean;
+  onResource?: (resource: Resource) => void; selectedResource?: Resource; resourceMenuId?: string; menuOpen?: boolean;
+}) {
   const hand = useRef<HTMLDivElement>(null);
   const seen = useRef(game);
   const playback = useRef<ReturnType<typeof playResourceGain> | null>(null);
@@ -197,7 +200,10 @@ export function CatanResourceHand({ game, animationBaseline = 0, interactive = f
     if (event.pointerType === "touch") event.preventDefault();
   }}>
     <div className="catan-hand-strip" role="group" aria-label={`Deine Rohstoffe: ${RESOURCES.map((resource) => `${resources[resource]} ${RESOURCE_INFO[resource].label}`).join(", ")}`}>
-      {RESOURCES.map((resource) => <button key={resource} type="button" disabled={!interactive} className="catan-hand-resource" data-catan-resource={resource}>
+      {RESOURCES.map((resource) => <button key={resource} type="button" disabled={!onResource} className="catan-hand-resource" data-catan-resource={resource}
+        data-catan-menu-trigger={resource === selectedResource ? "rohstoff" : undefined}
+        aria-haspopup={onResource ? "dialog" : undefined} aria-expanded={onResource ? menuOpen && resource === selectedResource : undefined}
+        aria-controls={menuOpen && resource === selectedResource ? resourceMenuId : undefined} onClick={() => onResource?.(resource)}>
         <ResourceIcon resource={resource} /><b className="catan-hand-count">{resources[resource]}</b><small>{RESOURCE_INFO[resource].label}</small>
         <span className="catan-hand-feedback"><em className="catan-hand-gain" hidden aria-hidden="true" /><em className="catan-hand-loss" hidden aria-hidden="true" /></span>
       </button>)}

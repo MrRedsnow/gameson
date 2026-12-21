@@ -133,7 +133,7 @@ async function play(width,height,tier,theme) {
     await page.locator('[data-catan-menu-trigger="bauen"]').click();
     const menu = page.locator('[data-catan-menu-panel="bauen"]');
     await menu.locator(".catan-build-choice").filter({has:page.locator("strong",{hasText:/^Stadt$/})}).click();
-    await menu.getByRole("button",{name:"Auswählen",exact:true}).click();
+    await menu.getByRole("button",{name:"Stadt ausbauen",exact:true}).click();
     const city = page.getByRole("button",{name:/^Stadt auf Kreuzung/}).first();
     // The projected roof extends above the circular construction marker.
     const roof = await city.locator(".catan-vertex-target").evaluate(circle => {

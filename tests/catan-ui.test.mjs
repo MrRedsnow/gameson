@@ -685,7 +685,7 @@ test("das Baumenü erklärt allgemeine Einschränkungen einmal und behält jede 
   assert.equal((build.match(/aria-disabled="true"/g) ?? []).length, 4);
   assert.equal((build.match(/aria-pressed="false"/g) ?? []).length, 4);
   assert.match(build, /<h2>Bauen<\/h2>/);
-  assert.match(build, /disabled=""[^>]*>[\s\S]*?Auswählen<\/button>/);
+  assert.match(build, /disabled=""[^>]*>[\s\S]*?Bauoption wählen<\/button>/);
   assert.doesNotMatch(build, /Dir fehlen|Fehlende Rohstoffe ertauschen/);
   const island = html.slice(html.indexOf('class="catan-tab-panel catan-tab-insel"'), html.indexOf('data-catan-menu-panel="karten"'));
   assert.match(island, /class="catan-screen-actions"[\s\S]*?Würfeln/);
@@ -712,7 +712,9 @@ test("Baukosten markieren nur unzureichende Rohstoffe und zeigen benötigte Gesa
   assert.match(development, /aria-disabled="false"/);
   for (const resource of ["wool", "grain", "ore"]) assert.deepEqual(costNumber(development, resource), { count: 1, missing: false });
   assert.match(road, /<span class="sr-only"> Lehm benötigt, 0 vorhanden<\/span>/);
-  assert.match(menu(html, "bauen"), /disabled=""[^>]*>[\s\S]*?Auswählen<\/button>/, "Verfügbare Bauoptionen allein dürfen keine Aktion bestätigen.");
+  assert.match(menu(html, "bauen"), /Noch 1 Lehm[\s\S]*?aria-label="1 Lehm für Straße anfragen"/);
+  assert.match(menu(html, "bauen"), /Noch 1 Getreide, 1 Erz[\s\S]*?aria-label="1 Getreide, 1 Erz für Stadt anfragen"/);
+  assert.match(menu(html, "bauen"), /disabled=""[^>]*>[\s\S]*?Bauoption wählen<\/button>/, "Verfügbare Bauoptionen allein dürfen keine Aktion bestätigen.");
 });
 
 test("exakt erfüllte Kosten bleiben neutral; Phase und Beschäftigung sperren unabhängig vom Bestand", () => {
@@ -909,7 +911,12 @@ test("Entw. öffnet die gruppierten Entwicklungskarten und der Badge zählt nur 
   ];
   const cards = render(CardsPanel, { game: catanView(game, me), busy: false, send });
   assert.match(cards, /<h2>Entwicklungskarten<\/h2>/);
-  assert.equal((cards.match(/class="catan-development-choice\b/g) ?? []).length, 2);
+  const choices = [...cards.matchAll(/<button[^>]*class="catan-development-choice[\s\S]*?<\/button>/g)].map(([button]) => button);
+  assert.equal(choices.length, 2);
+  assert.match(choices.find((button) => button.includes("Ritter")), /is-playable[\s\S]*catan-development-art" data-art="knight"[^>]*aria-hidden="true"/);
+  assert.match(choices.find((button) => button.includes("Siegpunkt")), /is-unavailable[\s\S]*catan-development-art" data-art="victory"[^>]*aria-hidden="true"/);
+  const afterPlay = render(CardsPanel, { game: catanView({ ...game, playedDevelopment: true }, me), busy: false, send });
+  assert.doesNotMatch(afterPlay, /is-playable/);
   assert.match(cards, /Spielbar · 1 neu gekauft/);
   assert.match(cards, /aria-label="2 Karten">2×/);
   assert.doesNotMatch(cards, /Deine Rohstoffe|catan-resource-hand|catan-card-links|Bankbestand|Rohstoffkarten|Einen Schritt zurück/);

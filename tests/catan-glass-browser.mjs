@@ -214,12 +214,16 @@ try {
   await trade.getByRole("button",{name:"Holz: Minus",exact:true}).click();
   await trade.getByRole("button",{name:"Erz: Plus",exact:true}).click();
   await trigger(page,"karten").click(); await trigger(page,"handel").click();
-  // Reopening Handel returns to the choices. Reopen the same draft to check its amounts.
+  // Closing Handel clears unsent amounts, even when choosing the same recipient.
   await trade.getByRole("button",{name:/^Mitspielende/}).click();
   await trade.getByRole("button",{name:/^An alle schicken/}).click();
   await expect(trade.getByRole("heading",{name:"Angebot an alle",exact:true})).toBeVisible();
   const loss = trade.getByLabel("Holz: Tauschmenge",{exact:true});
   const gain = trade.getByLabel("Erz: Tauschmenge",{exact:true});
+  await expect(loss).toHaveText("0");
+  await expect(gain).toHaveText("0");
+  await trade.getByRole("button",{name:"Holz: Minus",exact:true}).click();
+  await trade.getByRole("button",{name:"Erz: Plus",exact:true}).click();
   await expect(loss).toHaveText("−1");
   await expect(gain).toHaveText("+1");
   assert.ok(Number(await loss.evaluate((element) => getComputedStyle(element).fontWeight)) >= 700, "Trade loss is bold");

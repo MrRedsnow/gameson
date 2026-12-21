@@ -180,7 +180,7 @@ async function building(page, width, height, expanded) {
   await page.locator('[data-catan-menu-trigger="bauen"]').click();
   const menu = page.locator('[data-catan-menu-panel="bauen"]');
   await menu.locator(".catan-build-choice").filter({ has: page.locator("strong", { hasText: /^Straße$/ }) }).click();
-  await menu.getByRole("button", { name: "Auswählen", exact: true }).click();
+  await menu.getByRole("button", { name: "Straße platzieren", exact: true }).click();
   await expect(menu).toBeHidden();
   await expect(page.locator(".catan-placement-actions button")).toHaveCount(2);
   await layout(page, width, height);

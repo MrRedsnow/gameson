@@ -22,9 +22,18 @@ export function developmentGroups(game: CatanView) {
   });
 }
 
-export function missingResources(resources: Resources, cost: Partial<Resources>): string | undefined {
+function resourceShortfall(resources: Resources, cost: Partial<Resources>) {
   const missing = RESOURCES.filter((r) => resources[r] < (cost[r] ?? 0));
-  return missing.length ? `Dir fehlen ${missing.map((r) => `${(cost[r] ?? 0) - resources[r]} ${RESOURCE_INFO[r].label}`).join(", ")}.` : undefined;
+  if (!missing.length) return;
+  const wanted: Partial<Resources> = {};
+  for (const resource of missing) wanted[resource] = cost[resource]! - resources[resource];
+  const summary = missing.map((r) => `${wanted[r]} ${RESOURCE_INFO[r].label}`).join(", ");
+  return { missing, wanted, summary };
+}
+
+export function missingResources(resources: Resources, cost: Partial<Resources>): string | undefined {
+  const shortage = resourceShortfall(resources, cost);
+  return shortage && `Dir fehlen ${shortage.summary}.`;
 }
 
 export function buildPhaseUnavailable(game: CatanView): string | undefined {
@@ -35,17 +44,22 @@ export function buildPhaseUnavailable(game: CatanView): string | undefined {
 }
 
 /** The reason is shared by the build list and placement validation. */
-export function buildUnavailable(game: CatanView, kind: BuildKind): string | undefined {
+export function buildAvailability(game: CatanView, kind: BuildKind): { reason?: string; shortage?: ReturnType<typeof resourceShortfall> } {
   const phaseReason = buildPhaseUnavailable(game);
-  if (phaseReason) return phaseReason;
+  if (phaseReason) return { reason: phaseReason };
   const me = game.me!;
   const pieces = game.players.find((p) => p.id === me.id)!.pieces;
-  if (kind === "development" && !game.deckCount) return "Der Kartenstapel ist leer.";
-  if (kind !== "development" && pieces[kind] >= { road: 15, settlement: 5, city: 4 }[kind]) return `Keine ${kind === "road" ? "Straßen" : kind === "city" ? "Städte" : "Siedlungen"} mehr im Vorrat.`;
-  const missing = missingResources(me.resources, COSTS[kind]);
-  if (missing) return missing;
+  if (kind === "development" && !game.deckCount) return { reason: "Der Kartenstapel ist leer." };
+  if (kind !== "development" && pieces[kind] >= { road: 15, settlement: 5, city: 4 }[kind]) return { reason: `Keine ${kind === "road" ? "Straßen" : kind === "city" ? "Städte" : "Siedlungen"} mehr im Vorrat.` };
+  const shortage = resourceShortfall(me.resources, COSTS[kind]);
+  if (shortage) return { reason: `Dir fehlen ${shortage.summary}.`, shortage };
   const positions = kind === "road" ? legalRoads(game, me.id) : kind === "settlement" ? legalSettlements(game, me.id) : kind === "city" ? legalCities(game, me.id) : null;
-  if (positions && !positions.length) return kind === "city" ? "Du brauchst eine eigene Siedlung zum Ausbauen." : "Kein gültiger Bauplatz. Erweitere zuerst dein Straßennetz.";
+  if (positions && !positions.length) return { reason: kind === "city" ? "Du brauchst eine eigene Siedlung zum Ausbauen." : "Kein gültiger Bauplatz. Erweitere zuerst dein Straßennetz." };
+  return {};
+}
+
+export function buildUnavailable(game: CatanView, kind: BuildKind): string | undefined {
+  return buildAvailability(game, kind).reason;
 }
 
 export function hasBuildOption(game: CatanView) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, type ReactNode, type Ref } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, Minus, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RESOURCES, RESOURCE_INFO, type Resource, type Resources } from "@/lib/catan";
@@ -8,11 +8,35 @@ import { ResourceIcon } from "./board";
 
 export type Send = (action: import("@/lib/catan").CatanAction) => Promise<boolean>;
 
-export function Screen({ title, eyebrow, subtitle, headingIcon, back, children, actions, headingAction, headingRef, bodyRef, onClose, className = "" }: {
+export function Screen({ title, eyebrow, subtitle, headingIcon, back, children, actions, headingAction, headingRef, bodyRef, onClose, className = "", motionKey }: {
+  motionKey?: string;
   title: string; eyebrow?: string; subtitle?: string; headingIcon?: ReactNode; back?: () => void; children: ReactNode; actions?: ReactNode; headingAction?: ReactNode; headingRef?: Ref<HTMLHeadingElement>; bodyRef?: Ref<HTMLDivElement>; onClose?: () => void; className?: string;
 }) {
-  return <section className={`catan-screen ${className}`}>
-    <header className="catan-screen-heading">{back && <Button variant="ghost" size="icon" aria-label="Einen Schritt zurück" onClick={back}><ArrowLeft /></Button>}{headingIcon}<div className="catan-screen-title">{eyebrow && <span className="catan-eyebrow">{eyebrow}</span>}<h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h2>{subtitle && <p className="catan-screen-subtitle">{subtitle}</p>}</div>{headingAction}{onClose && <Button type="button" variant="ghost" size="icon" className="catan-menu-close" data-catan-sound="cancel" aria-label="Menü schließen" onClick={onClose}><X /></Button>}</header>
+  const screen = useRef<HTMLElement>(null);
+  const previous = useRef(motionKey);
+  const backwards = useRef(false);
+  useLayoutEffect(() => {
+    if (previous.current === motionKey) return;
+    previous.current = motionKey;
+    const distance = backwards.current ? "-12%" : "12%";
+    if (!backwards.current) {
+      screen.current?.scrollTo(0, 0);
+      screen.current?.querySelector(".catan-screen-body")?.scrollTo(0, 0);
+    }
+    backwards.current = false;
+    const panel = screen.current?.closest<HTMLElement>('[role="dialog"][data-state="active"]');
+    if (!panel || !screen.current) return;
+    // When the previous control disappears, keep Escape and keyboard navigation in the menu.
+    if (document.activeElement === document.body) panel.focus({ preventScroll: true });
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Keep controls mounted and focusable throughout the transition.
+    const animations = Array.from(screen.current.querySelectorAll(".catan-screen-body, .catan-screen-title"), (part) =>
+      part.animate?.([{ transform: `translateX(${distance})`, opacity: .4 }, { transform: "translateX(0)", opacity: 1 }],
+        { duration: 190, easing: "cubic-bezier(.2,.8,.25,1)" }));
+    return () => animations.forEach((animation) => animation?.cancel());
+  }, [motionKey]);
+  return <section ref={screen} className={`catan-screen ${className}`}>
+    <header className="catan-screen-heading">{back && <Button variant="ghost" size="icon" aria-label="Einen Schritt zurück" onClick={() => { backwards.current = true; back(); }}><ArrowLeft /></Button>}{headingIcon}<div className="catan-screen-title">{eyebrow && <span className="catan-eyebrow">{eyebrow}</span>}<h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h2>{subtitle && <p className="catan-screen-subtitle">{subtitle}</p>}</div>{headingAction}{onClose && <Button type="button" variant="ghost" size="icon" className="catan-menu-close" data-catan-sound="cancel" aria-label="Menü schließen" onClick={onClose}><X /></Button>}</header>
     <div className="catan-screen-body" ref={bodyRef}>{children}</div>
     {actions && <footer className="catan-screen-actions">{actions}</footer>}
   </section>;

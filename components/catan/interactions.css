@@ -1,0 +1,24 @@
+.catan-end-turn.catan-hold-end {
+  position:relative;
+  overflow:hidden;
+  user-select:none;
+  -webkit-user-select:none;
+  -webkit-touch-callout:none;
+  touch-action:manipulation;
+}
+.catan-hold-end span { display:grid; line-height:1.15; gap:2px; pointer-events:none; }
+.catan-hold-end strong { display:flex; align-items:center; justify-content:center; gap:6px; font-weight:inherit; }
+.catan-hold-end small { font-size:.75rem; font-weight:500; }
+.catan-hold-end[data-holding]::after {
+  content:"";
+  position:absolute;
+  inset:auto 0 0;
+  height:4px;
+  background:currentColor;
+  transform-origin:left;
+  pointer-events:none;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .catan-hold-end[data-holding]::after { animation:catan-hold-progress var(--hold-duration) linear both; }
+}
+@keyframes catan-hold-progress { from { transform:scaleX(0); } to { transform:scaleX(1); } }

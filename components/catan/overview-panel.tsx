@@ -70,7 +70,7 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
     nextFocus.current = destination;
     setPage(winner && page !== "scores" ? "scores" : "menu");
   };
-  const screenProps = { className: "catan-overview-screen", onClose, headingRef: destination ? headingRef : undefined, bodyRef };
+  const screenProps = { className: "catan-overview-screen", motionKey: page, onClose, headingRef: destination ? headingRef : undefined, bodyRef };
 
   if (winner && page === "menu") return <VictoryScreen
     game={game} winner={winner} busy={busy} onClose={onClose} onRematch={onRematch} lobbyHref={lobbyHref}

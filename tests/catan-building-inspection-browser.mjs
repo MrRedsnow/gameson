@@ -146,7 +146,7 @@ async function buildMode(page, kind) {
   await page.locator('[data-catan-menu-trigger="bauen"]').click();
   const menu = page.locator('[data-catan-menu-panel="bauen"]');
   await menu.locator(".catan-build-choice").filter({ has: page.locator("strong", { hasText: new RegExp(`^${kind}$`) }) }).click();
-  await menu.getByRole("button", { name: "Auswählen", exact: true }).click();
+  await menu.getByRole("button", { name: kind === "Stadt" ? "Stadt ausbauen" : `${kind} platzieren`, exact: true }).click();
   await expect(menu).toBeHidden();
 }
 
