@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { isCatanTimeOfDay, type CatanTimeOfDay } from "@/lib/catan-time-of-day";
+import { storePreference } from "./store-preference";
 
 // Missing = inherit the lobby. An explicit "auto" follows the clock even
 // when the host has picked a fixed time.
@@ -27,12 +28,9 @@ function subscribe(listener: () => void) {
 
 function setOverride(value: CatanTimeOfDay | null) {
   memory = value;
-  try {
-    if (value === null) window.localStorage.removeItem(KEY);
-    else window.localStorage.setItem(KEY, value);
-    storageUnavailable = false;
-  } catch { storageUnavailable = true; }
+  storageUnavailable = !storePreference(KEY, value);
   window.dispatchEvent(new Event(EVENT));
+  return !storageUnavailable;
 }
 
 export function useTimeOfDayPreference() {

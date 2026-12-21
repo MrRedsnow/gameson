@@ -44,7 +44,7 @@ function PreferenceEnvironment(t) {
     blocked = false; ambient.setEnabled(true); water.setEnabled(true); mapTheme.setOverride(null); time.setOverride(null);
     if (previous) Object.defineProperty(globalThis, "window", previous); else delete globalThis.window;
   });
-  return { stored, window, ambient, water, mapTheme, time, ambientStore, waterStore, mapThemeStore, timeStore, blockStorage(value) { blocked = value; } };
+  return { stored, window, stores, ambient, water, mapTheme, time, ambientStore, waterStore, mapThemeStore, timeStore, blockStorage(value) { blocked = value; } };
 }
 
 test("only explicit view choices become the default for later matches", (t) => {
@@ -71,6 +71,33 @@ test("only explicit view choices become the default for later matches", (t) => {
   first.choose("detailed");
   assert.equal(useIslandView("fourth").view, "detailed");
   assert.equal(env.stored.get(key), "detailed");
+});
+
+test("reset clears manual choices and restores defaults even when storage is blocked", (t) => {
+  const env = PreferenceEnvironment(t);
+  t.mock.method(React, "useState", (value) => [value, () => {}]);
+  t.mock.method(React, "useEffect", () => {});
+  const view = useIslandView("match");
+  const viewStore = env.stores.at(-1);
+  env.stored.set("other", "keep");
+  view.choose("simple");
+  view.fallback(false);
+  env.ambient.setEnabled(false);
+  env.water.setEnabled(false);
+  env.mapTheme.setOverride("classic");
+  env.time.setOverride("night");
+  for (const blocked of [true, false]) {
+    env.blockStorage(blocked);
+    for (const reset of [view.choose, env.ambient.setEnabled, env.water.setEnabled, env.mapTheme.setOverride, env.time.setOverride]) {
+      assert.equal(reset(null), !blocked);
+    }
+    assert.equal(viewStore.snapshot(), "detailed");
+    assert.equal(env.ambientStore.snapshot(), true);
+    assert.equal(env.waterStore.snapshot(), true);
+    assert.equal(env.mapThemeStore.snapshot(), null);
+    assert.equal(env.timeStore.snapshot(), null);
+  }
+  assert.deepEqual([...env.stored], [["other", "keep"]]);
 });
 
 test("3D time distinguishes an explicit clock from inheritance and survives disabled storage", (t) => {

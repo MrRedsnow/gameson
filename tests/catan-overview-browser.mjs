@@ -339,6 +339,43 @@ async function preferences(page) {
   await mapDesign(page).selectOption("");
 }
 
+async function resetPreferences() {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => Object.defineProperty(navigator, "vibrate", { value: () => true }));
+  // Leave initialView unset so the fixture cannot overwrite the reset on reload.
+  await page.goto(new URL("?defaultMapTheme=winter&defaultTimeOfDay=morning", baseURL).href);
+  const retained = { "gameson-catan-local-v1": "saved", "gameson-catan-session-v1": "session", "other-game": "keep" };
+  await page.evaluate((items) => { Object.assign(localStorage, items); }, retained);
+  await selectView(page, "battery");
+  const sound = page.locator(".catan-sound-toggle");
+  await sound.click();
+  await expect(sound).toHaveAttribute("aria-pressed", "false");
+  const panel = await openSettings(page);
+  const time = panel.getByRole("combobox", { name: "Tageszeit in 3D" });
+  const toggles = [["Lebendige Insel", true], ["Bewegtes Wasser", true], ["Zugende absichern", false], ["Vibration", false]];
+  const checkbox = (name) => panel.getByRole("checkbox", { name, exact: true });
+  await mapDesign(page).selectOption("classic");
+  await time.selectOption("night");
+  for (const [name, checked] of toggles) await checkbox(name).setChecked(!checked);
+  const assertDefaults = async () => {
+    await expect(viewButton(page)).toHaveAttribute("data-catan-view", "detailed");
+    await expect(sound).toHaveAttribute("aria-pressed", "true");
+    await expect(mapDesign(page)).toHaveValue("");
+    await expect(time).toHaveValue("");
+    await expect(winterPlay(page)).toHaveCount(1);
+    for (const [name, checked] of toggles) await expect(checkbox(name)).toBeChecked({ checked });
+    assert.deepEqual(await page.evaluate(() => ({ ...localStorage })), retained);
+  };
+  await panel.getByRole("button", { name: "Auf Standard zurücksetzen", exact: true }).click();
+  await expect(panel.getByRole("status")).toHaveText(/zurückgesetzt/i);
+  await assertDefaults();
+  await page.reload();
+  await openSettings(page);
+  await assertDefaults();
+  await page.close();
+}
+
 async function winterAppearance(page, width, height) {
   const panel = settingsPanel(page);
   const snow = page.locator(".catan-winter-snow");
@@ -617,6 +654,7 @@ async function themedRoll(page, theme) {
 }
 
 try {
+  await resetPreferences();
   for (const [width, height] of sizes) {
     const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "no-preference" });
     const page = await context.newPage();

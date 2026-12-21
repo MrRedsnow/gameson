@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { storePreference } from "./store-preference";
 
 const views = ["map", "battery", "detailed", "simple"] as const;
 export type IslandView = typeof views[number];
@@ -56,12 +57,13 @@ export function useIslandView(game: string) {
   const [no3d, setNo3d] = useState(unavailable);
   const requested = useSyncExternalStore(subscribe, () => readView(game), () => DEFAULT_VIEW);
   const view = no3d && (requested === "detailed" || requested === "simple") ? "map" : requested;
-  const choose = useCallback((view: IslandView) => {
+  const choose = useCallback((view: IslandView | null) => {
     setNotice("");
     fallbackGame = undefined;
-    try { window.localStorage.setItem(VIEW_KEY, view); unsavedView = undefined; }
-    catch { unsavedView = view; }
+    const saved = storePreference(VIEW_KEY, view);
+    unsavedView = saved ? undefined : view ?? DEFAULT_VIEW;
     window.dispatchEvent(new Event(VIEW_KEY));
+    return saved;
   }, []);
   const disable3D = useCallback(() => {
     unavailable = true;

@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef } from "react";
-import { BatteryCharging, Box, Check, ChevronDown, Map as MapIcon, Pyramid, Settings } from "lucide-react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { BatteryCharging, Box, Check, ChevronDown, Map as MapIcon, Pyramid, RotateCcw, Settings } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { CATAN_MAP_THEMES, CATAN_MAP_THEME_LABELS, type CatanMapTheme } from "@/lib/catan-map-theme";
 import { CATAN_TIMES_OF_DAY, CATAN_TIME_OF_DAY_HELP, CATAN_TIME_OF_DAY_LABELS, type CatanTimeOfDay } from "@/lib/catan-time-of-day";
 import type { ViewControls } from "./island-view";
@@ -40,13 +41,34 @@ function PreferencePicker<T extends string>({ title, defaultChoice, choices, lab
   </label>;
 }
 
-export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeOfDay, defaultTimeOfDay, ambient, water, interactions, onClose }: {
+function ResetSettings({ onReset }: { onReset: () => boolean }) {
+  const statusId = useId();
+  const area = useRef<HTMLDivElement>(null);
+  const [result, setResult] = useState<{ saved: boolean } | null>(null);
+  useLayoutEffect(() => {
+    if (!result) return;
+    area.current?.scrollIntoView({ block: "end" });
+    const timer = window.setTimeout(() => setResult(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [result]);
+  const message = !result ? "Gilt nur für Catan in diesem Browser."
+    : result.saved ? "Einstellungen zurückgesetzt." : "Zurückgesetzt. Der Browser konnte die Änderung nicht dauerhaft speichern.";
+  return <div className="catan-settings-reset" ref={area}>
+    <Button type="button" variant="outline" aria-describedby={statusId} onClick={() => setResult({ saved: onReset() })}>
+      <RotateCcw aria-hidden="true" /><span>Auf Standard zurücksetzen</span>
+    </Button>
+    <small role="status" id={statusId}>{message}</small>
+  </div>;
+}
+
+export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeOfDay, defaultTimeOfDay, ambient, water, interactions, onClose, onReset }: {
   open: boolean; controls: Pick<ViewControls, "view" | "choose" | "no3d" | "notice">;
   mapTheme: ReturnType<typeof useMapThemePreference>; defaultMapTheme: CatanMapTheme;
   timeOfDay: ReturnType<typeof useTimeOfDayPreference>; defaultTimeOfDay: CatanTimeOfDay;
   ambient: ReturnType<typeof useAmbientPreference>; water: ReturnType<typeof useWaterPreference>;
   interactions?: ReturnType<typeof useCatanInteractions>;
   onClose: () => void;
+  onReset: () => boolean;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const timeHelpId = useId();
@@ -95,5 +117,6 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
         <input type="checkbox" aria-label="Vibration" aria-describedby={`${controlHelpId}-vibration`} checked={interactions.vibration} onChange={(event) => interactions.setVibration(event.target.checked)} />
       </label>}
     </fieldset>}
+    {open && <ResetSettings onReset={onReset} />}
   </Screen>;
 }

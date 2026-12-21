@@ -2,6 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import type { CatanMapTheme } from "@/lib/catan-map-theme";
+import { storePreference } from "./store-preference";
 
 // Keep the previous boolean values as explicit choices. No value follows the lobby.
 const KEY = "catan-winter-enabled";
@@ -30,12 +31,9 @@ export function useMapThemePreference() {
   const override = useSyncExternalStore(subscribe, snapshot, () => null);
   const setOverride = useCallback((value: CatanMapTheme | null) => {
     memory = value;
-    try {
-      if (value === null) window.localStorage.removeItem(KEY);
-      else window.localStorage.setItem(KEY, String(value === "winter"));
-      storageUnavailable = false;
-    } catch { storageUnavailable = true; }
+    storageUnavailable = !storePreference(KEY, value === null ? null : value === "winter");
     window.dispatchEvent(new Event(EVENT));
+    return !storageUnavailable;
   }, []);
   return { override, setOverride };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
+import { storePreference } from "./store-preference";
 
 const KEY = "catan-ambient-enabled";
 const EVENT = "catan-ambient-preference";
@@ -18,10 +19,11 @@ function subscribe(listener: () => void) {
 }
 export function useAmbientPreference() {
   const enabled = useSyncExternalStore(subscribe, snapshot, () => true);
-  const setEnabled = useCallback((value: boolean) => {
-    memory = value;
-    try { window.localStorage.setItem(KEY, String(value)); storageUnavailable = false; } catch { storageUnavailable = true; }
+  const setEnabled = useCallback((value: boolean | null) => {
+    memory = value ?? true;
+    storageUnavailable = !storePreference(KEY, value);
     window.dispatchEvent(new Event(EVENT));
+    return !storageUnavailable;
   }, []);
   return { enabled, setEnabled };
 }

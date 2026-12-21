@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { catanSoundEvents } from "@/lib/catan-sound-events";
 import { CatanSoundPlayer, RESOURCE_SOUNDS, type CatanSoundId } from "@/lib/catan-sounds";
 import type { CatanView, Resource } from "@/lib/catan";
+import { storePreference } from "./store-preference";
 
 const SOUND_KEY = "catan-sound-enabled";
 const SOUND_PREFERENCE_EVENT = "catan-sound-preference";
@@ -26,10 +27,11 @@ function subscribeSoundPreference(listener: () => void) {
   };
 }
 
-function setSoundPreference(enabled: boolean) {
-  soundEnabledInMemory = enabled;
-  try { window.localStorage.setItem(SOUND_KEY, String(enabled)); storageUnavailable = false; } catch { storageUnavailable = true; }
+function setSoundPreference(enabled: boolean | null) {
+  soundEnabledInMemory = enabled ?? true;
+  storageUnavailable = !storePreference(SOUND_KEY, enabled);
   window.dispatchEvent(new Event(SOUND_PREFERENCE_EVENT));
+  return !storageUnavailable;
 }
 
 export function useCatanSounds(game: CatanView, animationBaseline = 0) {
@@ -127,5 +129,5 @@ export function useCatanSounds(game: CatanView, animationBaseline = 0) {
   const preview = (resource: Resource) => {
     if (enabled && !document.hidden) void player.current?.play([RESOURCE_SOUNDS[resource]], "preview");
   };
-  return { enabled, toggle, preview, cue };
+  return { enabled, toggle, preview, cue, reset: () => setSoundPreference(null) };
 }

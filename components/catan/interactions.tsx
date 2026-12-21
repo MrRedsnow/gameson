@@ -5,23 +5,26 @@ import { Check, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { isTradeRecipient, localActorId, type CatanGame, type CatanView } from "@/lib/catan";
 import { constructionBatch } from "@/lib/catan-construction";
+import { storePreference } from "./store-preference";
 
 const coarsePointer = typeof window !== "undefined" ? window.matchMedia?.("(pointer: coarse)") : undefined;
 
 function deviceOption(key: string) {
-  let unsaved: boolean | undefined;
+  let unsaved: boolean | null | undefined;
   const read = () => {
-    if (unsaved !== undefined) return unsaved;
+    const deviceDefault = coarsePointer?.matches ?? false;
+    if (unsaved !== undefined) return unsaved ?? deviceDefault;
     try {
       const saved = window.localStorage.getItem(key);
       if (saved === "true" || saved === "false") return saved === "true";
     } catch { /* Use the device default when storage is blocked. */ }
-    return coarsePointer?.matches ?? false;
+    return deviceDefault;
   };
-  const write = (value: boolean) => {
-    try { window.localStorage.setItem(key, String(value)); unsaved = undefined; }
-    catch { unsaved = value; }
+  const write = (value: boolean | null) => {
+    const saved = storePreference(key, value);
+    unsaved = saved ? undefined : value;
     window.dispatchEvent(new Event(key));
+    return saved;
   };
   const subscribe = (listener: () => void) => {
     const storage = (event: StorageEvent) => { if (!event.key || event.key === key) listener(); };

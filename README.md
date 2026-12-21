@@ -97,8 +97,12 @@ matches, including local games. A check mark identifies the current view.
 
 The browser also remembers your map design, 3D time of day, animation, sound
 and interaction preferences. Choose **Automatisch** for the design or time to
-follow each lobby's defaults again. **Lebendige Insel** and **Bewegtes Wasser**
-control the two 3D animations independently. The sea stays frozen in winter.
+follow each lobby's defaults again. **Auf Standard zurücksetzen** at the bottom
+of **Einstellungen** restores all eight personal settings in this browser.
+Saved games, sessions and lobby rules stay intact.
+
+**Lebendige Insel** and **Bewegtes Wasser** control the two 3D animations
+independently. The sea stays frozen in winter.
 In detailed 3D, wind waves reflect the sky and sunlight. The shallows show
 refracted light on the sand and shadows from boats and piers. Simplified 3D
 keeps the faceted waves. Both views follow the island's actual coastline.

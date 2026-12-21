@@ -272,6 +272,12 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const timeOfDay = useTimeOfDayPreference();
   const winterEnabled = (mapTheme.override ?? defaultMapTheme) === "winter";
   const viewControls = useIslandView(game.id);
+  // Apply every default even if the browser blocks storage or hides a device-specific option.
+  const resetSettings = () => [
+    viewControls.choose(null), mapTheme.setOverride(null), timeOfDay.setOverride(null),
+    ambient.setEnabled(null), water.setEnabled(null), sounds.reset(),
+    interactions.setHold(null), interactions.setVibration(null),
+  ].every(Boolean);
   const send: Send = async (action) => {
     if (!me || !sendAction || submitting || pending.current) return false;
     if ((attempt && action.type !== "catch_cheat") || (game.cheatPenalty && action.type !== "pay_cheat_penalty")) return false;
@@ -520,7 +526,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     </div>}</>}
     <div className="catan-tab-panel is-game-menu" {...panelProps("uebersicht")}><OverviewPanel onClose={() => closeMenu(true)} game={game} page={overviewPage} setPage={setOverviewPage} activity={activity.all} unreadActivity={activity.unread} unread={activity.unread.length} onRead={activity.read} local={local} onHide={onHide ? hideHand : undefined} onRematch={onRematch} lobbyHref={lobbyHref} busy={busy} /></div>
     <div className="catan-tab-panel is-game-menu" {...panelProps("einstellungen")}>
-      <SettingsPanel interactions={me ? interactions : undefined} open={activeMenu === "einstellungen"} onClose={() => closeMenu(true)} controls={viewControls} ambient={ambient} water={water}
+      <SettingsPanel interactions={me ? interactions : undefined} open={activeMenu === "einstellungen"} onClose={() => closeMenu(true)} onReset={resetSettings} controls={viewControls} ambient={ambient} water={water}
         mapTheme={mapTheme} defaultMapTheme={defaultMapTheme} timeOfDay={timeOfDay} defaultTimeOfDay={defaultTimeOfDay} />
     </div>
     </div>
