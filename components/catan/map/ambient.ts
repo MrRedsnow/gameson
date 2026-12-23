@@ -8,6 +8,7 @@ import {
 } from "@/lib/catan-atmosphere";
 import { cell, drawActor } from "./ambient-actors";
 import { loadArt, type AmbientArt } from "./ambient-art";
+import { MapCargo } from "./cargo";
 import type { Painter, MapFrame, MapState, Sprite } from "./types";
 
 // Offsets centre the painted alpha footprints within the four cloud atlas cells.
@@ -44,7 +45,9 @@ export class MapAmbient {
   private previewed = false;
   private sheep: ReturnType<typeof ambientSheep> = [];
 
-  constructor(private p: Painter) {}
+  private cargo: MapCargo;
+
+  constructor(private p: Painter) { this.cargo = new MapCargo(p); }
 
   async prepare(state: MapState) {
     const revision = ++this.revision;
@@ -62,6 +65,7 @@ export class MapAmbient {
   dispose() {
     this.revision++;
     this.schedule?.dispose();
+    this.cargo.dispose();
     for (const sheet of Object.values(this.art)) this.p.release(sheet);
     this.art = {};
     this.liveArt = undefined;
@@ -168,6 +172,7 @@ export class MapAmbient {
       this.p.land(null);
     }
     if (weather && state.water && !state.winter) this.surf(weather);
+    if (weather) this.cargo.draw(state, now / 1000);
     if (ambient) {
       const moving = this.scenes.find(scene => scene.kind === "sheep");
       const crop = cell(ambient, 4, 3, 8);

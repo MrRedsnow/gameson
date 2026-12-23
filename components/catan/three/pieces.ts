@@ -1,7 +1,9 @@
 import { Color, Group, InstancedMesh, Mesh, MeshStandardMaterial, ShaderMaterial, Vector3, type BufferGeometry, type Vector4 } from "three";
 import { PLAYER_COLORS, type CatanView } from "@/lib/catan";
 import { robberMarkerOffset } from "@/lib/catan-presentation";
+import type { CatanBuildingStyle, CatanShipStyle } from "@/lib/catan-rewards";
 import { buildingScale, facade, towerWindow } from "./building-layout";
+import { addCitySquares } from "./pieces-cities";
 import { harborGeometry } from "./pieces-harbors";
 import { Miniature, type Outline, type Point } from "./pieces-model";
 
@@ -113,7 +115,40 @@ function tower(model: Miniature, color: Color, winter: boolean, detailed: boolea
   model.cloth(color.clone().multiplyScalar(.78), [x-6, 42.8, z+5], [x-6, 34.8, z+5], [x-13, 38, z+6]);
 }
 
-function buildingGeometry(kind: Building, playerColor: string, winter: boolean, detailed: boolean) {
+// Add the selected design to the facade. The player's roof, plinth and
+// pennant stay intact, and the same silhouette is used for the preview.
+function decorateFacade(model: Miniature, style: CatanBuildingStyle, x: number, half: number, detailed: boolean) {
+  if (style === "market") {
+    const width = (half + .5) * 2;
+    for (let i = 0; i < 7; i++) {
+      const a = x + width * (i / 7 - .5), b = a + width / 7;
+      const color = i % 2 ? "#fff6df" : "#df2637";
+      model.cloth(color, [a, 11.9, 7.3], [a, 9.9, 12.6], [b, 9.9, 12.6], [b, 11.9, 7.3]);
+      model.cloth(color, [a, 9.9, 12.6], [a, 8.7, 12.6], [b, 8.7, 12.6], [b, 9.9, 12.6]);
+      if (detailed) model.cloth(color, [a, 8.7, 12.6], [(a+b)/2, 8, 12.6], [b, 8.7, 12.6]);
+    }
+    for (const side of [-1, 1]) {
+      const post = x + side * half;
+      model.beam(timber, [post, 7.2, 7], [post, 9.9, 12.4], .45);
+    }
+  } else if (style === "palace") {
+    const u = x + half + 1, z = 4;
+    const gold = "#ffc459", blue = "#2454ac";
+    const sides = detailed ? 10 : 6;
+    model.round(plaster, u, z, 2.4, 16, 2.85, 2.5, sides);
+    model.round(gold, u, z, 15.6, 16.7, 3.35, 3.85, sides);
+    model.round(blue, u, z, 16.7, 23.8, 3.85, .24, sides);
+    model.round(gold, u, z, 23.3, 24.7, .95, .48, 6);
+    if (detailed) {
+      model.round(gold, u, z, 8.5, 9, 2.86, 2.86, sides);
+      model.box(timber, [u, 12.4, z+2.55], [2, 3.7, .4]);
+      model.box(glow, [u, 12.4, z+2.8], [1.1, 2.7, .3]);
+      model.round("#3678d4", u, z, 18.6, 20.1, 3.15, 2.15, sides);
+    }
+  }
+}
+
+function buildingGeometry(kind: Building, playerColor: string, winter: boolean, detailed: boolean, style: CatanBuildingStyle) {
   const city = kind === "city";
   const model = new Miniature();
   model.setFrame(0, 0, 0, 0, buildingScale[kind]);
@@ -181,6 +216,7 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
   }
   model.box(winter ? snow : trim, [x, peak + 1.8, 0], [1.85, 1.8, 18.8]);
   if (winter && detailed) christmasGable(model, x, half, peak, eave);
+  decorateFacade(model, style, x, half, detailed);
   const [cx, cy, cz] = chimney[kind];
   model.box("#b3422b", [cx, cy - 5.5, cz], [3.25, 10.4, 3.25]);
   model.box(timber, [cx, cy - 1, cz], [4.1, 1.65, 4.1]);
@@ -357,16 +393,18 @@ function buildingMaterials(outlineOffsets: Vector4, twilight: { value: number })
   return { body, outlineFor: (color: string | undefined) => color === whitePlayerColor ? dark : cream };
 }
 
-export function makeBuildingPreview(game: CatanView, vertexId: number, kind: Building, winter: boolean, detailed: boolean, outlineOffsets: Vector4, twilight = { value: 0 }): Group {
+export function makeBuildingPreview(game: CatanView, vertexId: number, kind: Building, winter: boolean, detailed: boolean,
+  outlineOffsets: Vector4, twilight = { value: 0 }, buildingStyle: CatanBuildingStyle = "classic"): Group {
   const vertex = game.board.vertices[vertexId];
   if (!vertex || !game.me) return new Group();
   const color = PLAYER_COLORS[game.me.color];
-  const geometry = buildingGeometry(kind, color, winter, detailed);
+  const geometry = buildingGeometry(kind, color, winter, detailed, buildingStyle);
   const { body, outlineFor } = buildingMaterials(outlineOffsets, twilight);
   return anchor("building-preview", geometry, body, vertex.x, vertex.y, yaw, outlineFor(color));
 }
 
-export function makePieces(game: CatanView, winter: boolean, detailed: boolean, outlineOffsets: Vector4, twilight = { value: 0 }) {
+export function makePieces(game: CatanView, winter: boolean, detailed: boolean, outlineOffsets: Vector4,
+  twilight = { value: 0 }, buildingStyle: CatanBuildingStyle = "classic", shipStyle: CatanShipStyle = "classic") {
   const { board, players } = game;
   const pieces = new Group();
   const material = paint(twilight);
@@ -379,7 +417,7 @@ export function makePieces(game: CatanView, winter: boolean, detailed: boolean, 
     let geometry = templates.get(key);
     if (!geometry) {
       const color = colors.get(owner) ?? plaster;
-      geometry = kind === "road" ? roadGeometry(color, detailed) : buildingGeometry(kind, color, winter, detailed);
+      geometry = kind === "road" ? roadGeometry(color, detailed) : buildingGeometry(kind, color, winter, detailed, buildingStyle);
       templates.set(key, geometry);
     }
     return geometry;
@@ -395,11 +433,12 @@ export function makePieces(game: CatanView, winter: boolean, detailed: boolean, 
     const outline = houses.outlineFor(colors.get(vertex.owner));
     pieces.add(anchor(`vertex-${vertex.id}`, template(vertex.building, vertex.owner), houses.body, vertex.x, vertex.y, yaw, outline));
   }
+  const updateCities = addCitySquares(pieces, game, houses.body, yaw, glow, winter, detailed);
   const robber = board.hexes[game.robberHex];
   pieces.add(anchor("robber", robberGeometry(winter, detailed), material, robber.x, robber.y + robberMarkerOffset(robber.number), -.25));
   let swell: number[] | undefined;
   if (board.harbors.length) {
-    const harbors = new Mesh(harborGeometry(board, winter, detailed), material);
+    const harbors = new Mesh(harborGeometry(board, winter, detailed, shipStyle), material);
     harbors.name = "harbors";
     harbors.castShadow = harbors.receiveShadow = true;
     swell = harbors.morphTargetInfluences;
@@ -410,5 +449,5 @@ export function makePieces(game: CatanView, winter: boolean, detailed: boolean, 
     swell[0] = seconds === null ? 0 : Math.sin(seconds * 1.06);
     swell[1] = seconds === null ? 0 : Math.cos(seconds * 1.06);
   }
-  return Object.assign(pieces, { updateHarbors });
+  return Object.assign(pieces, { updateHarbors, updateCities });
 }

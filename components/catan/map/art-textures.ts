@@ -3,6 +3,7 @@ import { RESOURCES, type Harbor, type Hex } from "@/lib/catan";
 import {
   BLUE_ROOF_COLUMN, BUILDING_ATLAS_COLUMNS, BUILDING_WALLS, ROOF_SNOW, ROOF_TINTS, TERRAIN_CELLS, WALL_LIGHTNESS,
 } from "../landscape";
+import { cargoVessel } from "../cargo-art";
 import { numberBackdropCanvas } from "../number-backdrop";
 import { numberBaseline } from "../number-label";
 import { resourceIconArtwork } from "../resource-icon";
@@ -160,6 +161,14 @@ export function mapSymbols(p: Painter, images: Images) {
     const w = images.boats.naturalWidth / 3, h = images.boats.naturalHeight / 2;
     ctx.drawImage(images.boats, index % 3 * w, Math.floor(index / 3) * h, w, h, -22, -22, 44, 44);
   }, 8));
+  const vessel = (style: "merchant" | "royal") => sheet.add(44, 44, ctx => {
+    ctx.scale(1.15, 1.15);
+    for (const [fill, d] of cargoVessel(style, false)) {
+      ctx.fillStyle = fill;
+      ctx.fill(new Path2D(d));
+    }
+  });
+  const specialBoats = { merchant: vessel("merchant"), royal: vessel("royal") };
   const pier = sheet.add(44, 44, ctx => ctx.drawImage(images.pier, 0, 0, images.pier.naturalWidth / 2, images.pier.naturalHeight, -22, -22, 44, 44), 8);
   const robber = sheet.add(32, 32, ctx => ctx.drawImage(images.robber, -16, -16, 32, 32), 10);
   const lock = sheet.add(18, 18, ctx => {
@@ -196,7 +205,7 @@ export function mapSymbols(p: Painter, images: Images) {
     ctx.translate(0, -5);
     label(ctx, "✓", 13);
   });
-  return { sprite: sheet.upload(p), digits, discs, plaques, courses, anchor, glow, boats, pier, robber, lock, blocked, choice, plus, check, previewCheck };
+  return { sprite: sheet.upload(p), digits, discs, plaques, courses, anchor, glow, boats, specialBoats, pier, robber, lock, blocked, choice, plus, check, previewCheck };
 }
 
 // Match landscape.tsx's sRGB component transfer and roof mask once for the

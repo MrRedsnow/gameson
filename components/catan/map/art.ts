@@ -227,7 +227,11 @@ export class MapArt {
       const motion = this.sway[i] ??= { angle: 0, lift: 0 };
       motion.angle = frozen ? 0 : (-5 + 10 * t) * Math.PI / 180;
       motion.lift = frozen ? 0 : -1.5 + 4 * t;
-      p.sprite(symbols.sprite, boat.x, boat.y + motion.lift, HARBOR_BOAT_SIZE, HARBOR_BOAT_SIZE, motion.angle, 1, symbols.boats[heading]);
+      const { shipStyle = "classic" } = state;
+      const { pierAnchor } = ports[i];
+      const yaw = shipStyle === "classic" ? 0 : Math.atan2(pierAnchor.y - boat.y, pierAnchor.x - boat.x);
+      const sprite = shipStyle === "classic" ? symbols.boats[heading] : symbols.specialBoats[shipStyle];
+      p.sprite(symbols.sprite, boat.x, boat.y + motion.lift, HARBOR_BOAT_SIZE, HARBOR_BOAT_SIZE, motion.angle + yaw, 1, sprite);
     }
     p.land(false);
     for (let i = 0; i < ports.length; i++) mooring(p, ports[i], this.sway[i].angle, this.sway[i].lift, frame.scale);

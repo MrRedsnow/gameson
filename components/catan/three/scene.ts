@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { CatanBuildingStyle, CatanShipStyle } from "@/lib/catan-rewards";
 import type { CatanView } from "@/lib/catan";
 import type { IslandTime } from "@/lib/catan-time-of-day";
 import { lightIsland } from "./daylight";
@@ -22,6 +23,9 @@ export type SceneState = {
   game: CatanView;
   time: IslandTime;
   baseline: number;
+  shipStyle?: CatanShipStyle;
+  buildingStyle?: CatanBuildingStyle;
+  menuOpen?: boolean;
   preview: { id: number; kind: "city" | "settlement" } | null;
   ambient: boolean;
   water: boolean;
@@ -159,7 +163,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     if (animated) {
       elapsed += delta;
       if (snapshot.ambient) {
-        life?.update(elapsed, effects.length > 0, viewport);
+        life?.update(elapsed, effects.length > 0, viewport, snapshot.menuOpen);
         mines.update(elapsed);
         if (fields.group.visible) fields.update(elapsed);
         if (oasis?.group.visible) oasis.update(elapsed, snapshot.water);
@@ -167,6 +171,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
       }
       if (snapshot.water) sea.phase.value += delta * 1.3;
     }
+    parts?.updateCities(animated && snapshot.ambient && !snapshot.menuOpen ? elapsed : null);
     parts?.updateHarbors(animated && snapshot.ambient && snapshot.water ? elapsed : null);
     const refreshShadows = effects.length > 0 || (animated && snapshot.ambient && now - shadowTime > (detailed ? 200 : 400));
     if (refreshShadows) {
@@ -190,7 +195,8 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
   function sync(state: SceneState, motionChanged = false) {
     const before = snapshot;
     snapshot = state;
-    const key = !before || before.game !== state.game ? pieceKey(state.game) : signature;
+    const key = !before || before.game !== state.game || state.shipStyle !== before.shipStyle || state.buildingStyle !== before.buildingStyle
+      ? [pieceKey(state.game), state.buildingStyle, state.shipStyle].join("/") : signature;
     const changed = key !== signature;
     const previewChanged = before?.preview?.id !== state.preview?.id || before?.preview?.kind !== state.preview?.kind;
     if (changed || before?.time !== state.time || (previewChanged && (state.time === "evening" || state.time === "night"))) {
@@ -213,7 +219,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
       effects.length = 0;
       ground.setRobber(state.game.robberHex);
       if (parts) release(parts);
-      parts = makePieces(state.game,winter,detailed,outlineOffsets,twilight);
+      parts = makePieces(state.game,winter,detailed,outlineOffsets,twilight,state.buildingStyle,state.shipStyle);
       world.add(parts);
       signature = key;
       if (before && before.baseline === state.baseline) animateMove(before.game,state.game);
@@ -228,16 +234,16 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
       if (state.preview) {
         const old = parts?.getObjectByName("vertex-" + state.preview.id);
         if (old) old.visible = false;
-        preview = makeBuildingPreview(state.game,state.preview.id,state.preview.kind,winter,detailed,outlineOffsets,twilight);
+        preview = makeBuildingPreview(state.game,state.preview.id,state.preview.kind,winter,detailed,outlineOffsets,twilight,state.buildingStyle);
         world.add(preview);
       }
       renderer.shadowMap.needsUpdate = detailed;
       dirty = true;
     }
-    if (motionChanged || !before || state.ambient !== before.ambient ||
+    if (motionChanged || !before || state.ambient !== before.ambient || state.shipStyle !== before.shipStyle ||
       state.previewKind !== before.previewKind || state.previewAtmosphere !== before.previewAtmosphere) {
       if (life) { life.dispose(); release(life.group); }
-      life = makeAmbient(state.game,winter,detailed,state.ambient && !motion.matches,state.previewKind,state.previewAtmosphere,state.water,ground.weather,sea.wake);
+      life = makeAmbient(state.game,winter,detailed,state.ambient && !motion.matches,state.previewKind,state.previewAtmosphere,state.water,ground.weather,sea.wake,state.shipStyle);
       world.add(life.group);
       elapsed = 0;
       mines.update(0);

@@ -49,6 +49,15 @@ function fixture(name: string) {
   }
   game.phase = name === "roll" ? "roll" : "main"; game.dice = name === "roll" ? null : [3, 3];
   let viewer = game.players[0].id;
+  if (name === "island-designs") {
+    const { board } = game;
+    const ring = board.hexes.find(hex => hex.q === 0 && hex.r === 0)!.vertices;
+    for (const v of board.vertices) { v.owner = null; v.building = null; }
+    for (const edge of board.edges) edge.owner = ring.includes(edge.a) && ring.includes(edge.b) ? viewer : null;
+    const port = board.edges[board.harbors[0].edge];
+    for (const id of [ring[0], ring[3], port.a]) Object.assign(board.vertices[id], { owner: viewer, building: "city" });
+    game.longestRoad = viewer;
+  }
   if (name === "build-settlement") {
     while (!legalSettlements(game, viewer).length) {
       const position = legalRoads(game, viewer)[0];
@@ -140,7 +149,7 @@ function Preview() {
     catch (e) { setError((e as Error).message); return false; }
   }
   return <><style>{`html { font-size:${largeText ? 32 : 16}px; } .qa-controls { max-height:calc(100dvh - 8px); overflow-y:auto; }`}</style><details className="qa-controls"><summary>QA</summary>
-    <label>Prüfsituation<select value={scenario} onChange={(e) => { setScenario(e.target.value); setState(fixture(e.target.value)); setError(""); }}>{["map-vote", "map-waiting", "map-tie", "map-tie-guest", "rich", "overview-stats", "scoreboard", "poor", "build-settlement", "setup", "setup-road", "roll", "discard", "robber", "robber-after-seven", "robber-after-knight", "steal", "steal-single", "free-roads", "cards", "empty-bank", "incoming", "outgoing", "waiting", "finished", "history"].map((name) => <option key={name}>{name}</option>)}</select></label>
+    <label>Prüfsituation<select value={scenario} onChange={(e) => { setScenario(e.target.value); setState(fixture(e.target.value)); setError(""); }}>{["map-vote", "map-waiting", "map-tie", "map-tie-guest", "rich", "island-designs", "overview-stats", "scoreboard", "poor", "build-settlement", "setup", "setup-road", "roll", "discard", "robber", "robber-after-seven", "robber-after-knight", "steal", "steal-single", "free-roads", "cards", "empty-bank", "incoming", "outgoing", "waiting", "finished", "history"].map((name) => <option key={name}>{name}</option>)}</select></label>
     <label>Perspektive<select value={state.viewer} onChange={(e) => { setState({ ...state, viewer: e.target.value }); setError(""); }}>{state.game.players.map((player) => <option key={player.id} value={player.id}>{player.name}</option>)}</select></label>
     <label>Kartendesign der Lobby<select aria-label="Kartendesign der Lobby" value={defaultMapTheme ?? DEFAULT_CATAN_MAP_THEME} onChange={(event) => {
       const theme = event.target.value;
@@ -151,6 +160,12 @@ function Preview() {
     <label><input type="checkbox" checked={busy} onChange={(e) => setBusy(e.target.checked)} />Aktion blockieren</label>
     <label><input type="checkbox" checked={local} onChange={(e) => setLocal(e.target.checked)} />Lokales Spiel</label>
     <label><input type="checkbox" checked={offline} onChange={(e) => setOffline(e.target.checked)} />Verbindung unterbrochen</label>
+    {scenario === "island-designs" && <button type="button" onClick={event => {
+      event.currentTarget.closest("details")!.open = false;
+      setState(current => ({
+        ...current, game: { ...current.game, phase: "finished", winner: current.viewer, sequence: current.game.sequence + 1 },
+      }));
+    }}>Sieg auslösen</button>}
     <output aria-label="Verdeckte Handkarten">{hideCount}</output>
     <button type="button" onClick={() => setState((current) => ({ ...current, game: { ...current.game, victims: current.game.victims.slice(1) } }))}>Erste Opferauswahl entfernen</button>
     <button type="button" onClick={() => setState((current) => {

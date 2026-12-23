@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { GameLayout } from "@/components/gameson-footer";
 import "./catan.css";
+import "@/components/catan/island-designs.css";
+import "@/components/catan/island-weather.css";
+import "@/components/catan/longest-route.css";
 import "@/components/catan/scoreboard.css";
 import "@/components/catan/online-status.css";
 import "@/components/catan/resource-feedback.css";

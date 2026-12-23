@@ -353,7 +353,10 @@ async function resetPreferences() {
   await expect(sound).toHaveAttribute("aria-pressed", "false");
   const panel = await openSettings(page);
   const time = panel.getByRole("combobox", { name: "Tageszeit in 3D" });
-  const toggles = [["Lebendige Insel", true], ["Bewegtes Wasser", true], ["Zugende absichern", false], ["Vibration", false]];
+  // Keep the automatically earned harbor design alongside unrelated data.
+  const earned = await page.evaluate(() => localStorage.getItem("catan-island-designs"));
+  if (earned) retained["catan-island-designs"] = earned;
+  const toggles = [["Wetterwechsel", true], ["Lebendige Insel", true], ["Bewegtes Wasser", true], ["Zugende absichern", false], ["Vibration", false]];
   const checkbox = (name) => panel.getByRole("checkbox", { name, exact: true });
   await mapDesign(page).selectOption("classic");
   await time.selectOption("night");

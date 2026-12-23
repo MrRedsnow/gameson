@@ -1,5 +1,6 @@
 import { BufferAttribute, Color } from "three";
 import type { Board, Resource } from "@/lib/catan";
+import type { CatanShipStyle } from "@/lib/catan-rewards";
 import { harborLayouts, type HarborLayout } from "@/lib/catan-harbor";
 import { Miniature, type Outline, type Point } from "./pieces-model";
 
@@ -75,12 +76,24 @@ function pier(model: Miniature, winter: boolean, detailed: boolean) {
   }
 }
 
-function ship(model: Miniature, stripe: string, facing: number, winter: boolean, detailed: boolean) {
+const gold = "#ffc448";
+const copper = "#c3542a";
+
+function cargo(model: Miniature, detailed: boolean) {
+  // Keep the forward crates below the jib and clear of the two casks.
+  for (const z of [-1.4, 1.4]) {
+    model.box(z < 0 ? "#eea256" : "#b86231", [8.8, 7.4, z], [3.3, 2.2, 2.65]);
+    model.box(rope, [8.8, 7.43, z], [.56, 2.32, 2.76]);
+    if (detailed) model.box(timber, [8.8, 7.46, z], [3.4, 2.36, .44]);
+  }
+}
+
+function ship(model: Miniature, stripe: string, facing: number, winter: boolean, detailed: boolean, style: CatanShipStyle) {
   const hull: Outline = [[-13, -3], [-8, -5], [5, -5], [10, -3.4], [15, 0], [10, 3.4], [5, 5], [-8, 5], [-13, 3]];
   model.prism(timber, hull.map(([x, z]) => [x * .81, z * .81]), -2.35, 5.15, 1 / .81);
   model.prism(stripe, hull.map(([x, z]) => [x * .96, z * .96]), 2.25, 4.65, 1.085);
-  model.prism("#ffcf66", hull, 4.65, 5.55, 1.045);
-  model.prism("#753326", hull, 5.55, 6.2);
+  model.prism(style === "royal" ? gold : "#ffcf66", hull, 4.65, 5.55, 1.045);
+  model.prism(style === "royal" ? "#183574" : "#753326", hull, 5.55, 6.2);
   model.prism("#df9045", hull.map(([x, z]) => [x * .88, z * .84]), 6.2, 6.3);
   model.round(timber, 1, 0, 6.2, 30, .88, .6, 6);
   model.beam(timber, [-13, 7.6, 0], [1, 7.6, 0], .94);
@@ -95,12 +108,39 @@ function ship(model: Miniature, stripe: string, facing: number, winter: boolean,
     facing * (Math.sin(Math.PI * t) * (luff ? .85 : 2.4) + (1 - t) * (luff ? .6 : 4)),
   ];
   const bands = detailed ? 6 : 3;
+  const canvas = style === "merchant" ? ["#a82921", "#ffe4a8", copper, "#ffce7e"]
+    : style === "royal" ? ["#173b92", "#2156ba"] : [stripe, "#fff9db"];
   for (let i = 0; i < bands; i++) {
     const a = i / bands;
     const b = (i + 1) / bands;
-    model.cloth(i % 2 === 0 ? stripe : "#fff9db", sail(a, false), sail(a, true), sail(b, true), sail(b, false));
+    model.cloth(canvas[i % canvas.length], sail(a, false), sail(a, true), sail(b, true), sail(b, false));
   }
-  model.cloth("#fff8d5", [2, 23.4, 0], [2, 9.2, 0], [12.9, 8.2, 3 * facing]);
+  if (style === "royal") {
+    // A four-point compass star follows the curved sail on either tack.
+    const star = (t: number, u: number): Point => {
+      const [x, y, z] = sail(t, false);
+      const mast = sail(t, true);
+      return [x + (mast[0] - x) * u, y, z + (mast[2] - z) * u + .55 * facing];
+    };
+    const center = star(.5, .5);
+    const points = [
+      star(.85, .5), star(.58, .6), star(.5, .88), star(.42, .6),
+      star(.15, .5), star(.42, .4), star(.5, .12), star(.58, .4),
+    ];
+    for (let i = 0; i < points.length; i++) model.cloth(gold, center, points[i], points[(i + 1) % points.length]);
+    model.beam(gold, sail(0, false), sail(0, true), .98);
+    model.beam(gold, sail(1, false), sail(1, true), .95);
+  } else if (style === "merchant") {
+    cargo(model, detailed);
+  }
+  // The colored pennant, hull stripe and jib identify the harbor resource.
+  const tip: Point = [2, 23.4, 0], foot: Point = [2, 9.2, 0], clew: Point = [12.9, 8.2, 3 * facing];
+  if (style === "classic") model.cloth("#fff8d5", tip, foot, clew);
+  else {
+    const left: Point = [2, 11.6, 0], right: Point = [11.2, 10.6, 2.53 * facing];
+    model.cloth(stripe, tip, left, right);
+    model.cloth(style === "royal" ? gold : "#fff2c9", left, foot, clew, right);
+  }
   if (detailed) {
     model.beam(timber, [1, 24.75, 0], [14, 6.3, 0], .32);
     model.box("#935334", [-9, 7, 0], [5.1, 1.9, 6.4]);
@@ -114,7 +154,7 @@ function ship(model: Miniature, stripe: string, facing: number, winter: boolean,
 }
 
 /** Project the shared collision-free harbor layout onto the island and sea levels. */
-export function harborGeometry(board: Board, winter: boolean, detailed: boolean) {
+export function harborGeometry(board: Board, winter: boolean, detailed: boolean, shipStyle: CatanShipStyle = "classic") {
   const model = new Miniature();
   const vessels = harborLayouts(board, "3d").map((layout, index) => {
     const { coast, angle, boat } = layout;
@@ -126,7 +166,7 @@ export function harborGeometry(board: Board, winter: boolean, detailed: boolean)
     const heading = boatHeading(layout);
     model.setFrame(boat.x, -4, boat.y, heading, [1.55, 1.46, 1.69]);
     const hull = model.vertexCount;
-    ship(model, stripes[resource], Math.sign(Math.cos(heading)), winter, detailed);
+    ship(model, stripes[resource], Math.sign(Math.cos(heading)), winter, detailed, shipStyle);
 
     const bow = model.world([14, 6.2, 0]);
     model.setFrame();

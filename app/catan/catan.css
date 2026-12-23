@@ -1445,6 +1445,7 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
   line-height:1.4;
 }
 .catan-overview-link-copy small>b { color:#f5d58d; }
+.catan-settings-screen .gameson-legal-links a { min-width:0; max-width:100%; overflow-wrap:anywhere; text-align:center; }
 .catan-settings-screen fieldset { min-width:0; margin:0; padding:0; border:0; }
 .catan-settings-screen legend { margin-bottom:8px; }
 .catan-settings-screen .catan-ambient-preference>span { min-width:0; overflow-wrap:anywhere; }

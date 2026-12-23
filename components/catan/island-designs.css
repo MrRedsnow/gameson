@@ -1,0 +1,62 @@
+.catan-designs { container-type:inline-size; }
+.catan-designs p { color:var(--catan-glass-muted); font-size:.8125rem; line-height:1.45; }
+.catan-designs>div {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:6px;
+  margin-top:12px;
+}
+.catan-designs>div>strong { grid-column:1/-1; font-size:.875rem; }
+.catan-designs button {
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:3px;
+  min-width:0;
+  padding:8px 3px;
+  background:var(--catan-glass-bg);
+  border:1px solid var(--catan-glass-inner-edge);
+  border-radius:var(--catan-glass-inner-radius);
+  font-size:.8125rem;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+  cursor:pointer;
+}
+.catan-designs button>* { max-width:100%; }
+@container (max-width:16.5rem) {
+  .catan-designs button { font-size:.75rem; padding-inline:1px; }
+}
+@container (max-width:12rem) {
+  .catan-designs>div { grid-template-columns:1fr; }
+}
+.catan-settings-button .catan-unlock {
+  position:absolute;
+  right:1px;
+  top:1px;
+  display:grid;
+  place-items:center;
+  width:16px;
+  height:16px;
+  color:#653213;
+  background:#ffdc7f;
+  border:1px solid #502f1a;
+  border-radius:50%;
+}
+.catan-settings-button .catan-unlock svg { width:11px; height:11px; }
+.catan-designs button small { color:var(--catan-glass-muted); font-size:.75rem; }
+.catan-designs button:disabled { cursor:default; }
+.catan-designs button:disabled .catan-design-art { opacity:.76; filter:saturate(.6); }
+.catan-designs button:enabled:hover { background:var(--catan-glass-hover); }
+.catan-designs button[aria-pressed=true] { border-color:#efcb7d; background:var(--catan-glass-selected); color:#fff1ce; }
+.catan-designs .catan-design-art { width:56px; height:40px; }
+.catan-designs button svg+svg { position:absolute; top:4px; right:4px; width:14px; height:14px; color:#ffe4a8; }
+@media (prefers-reduced-motion:no-preference) {
+  .catan-town-life[data-active=true] .catan-town-walker { animation:catan-town-walk 4s ease-in-out infinite alternate; }
+  .catan-town-life[data-active=true] .catan-town-lights { animation:catan-town-lights 2.3s ease-in-out infinite alternate; }
+}
+@keyframes catan-town-walk {
+  from { transform:translateX(-7px); }
+  to { transform:translateX(7px); }
+}
+@keyframes catan-town-lights { from { opacity:.55; } to { opacity:1; } }

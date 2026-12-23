@@ -1,0 +1,107 @@
+/* The camera can move independently of the sky. All layers are decorative. */
+.catan-weather, .catan-weather-sky {
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  overflow:hidden;
+}
+.catan-weather {
+  contain:strict;
+  animation:catan-weather-entry 1.4s ease-out both;
+}
+.catan-weather[data-mirror] { transform:scaleX(-1); }
+.catan-weather-sky {
+  animation:catan-weather-front var(--weather-period) ease-in-out var(--weather-delay) both;
+}
+@keyframes catan-weather-entry { from { opacity:0; } }
+@keyframes catan-weather-front {
+  0%,100% { opacity:0; }
+  18%,76% { opacity:1; }
+}
+
+/* A soft fan of light recedes before reaching the opposite coast. */
+.catan-weather:is([data-weather=sun],[data-weather=moon]) {
+  --beam:255 226 153;
+  --mist:255 239 203;
+}
+.catan-weather[data-weather=moon] {
+  --beam:175 211 255;
+  --mist:207 230 255;
+}
+.catan-weather-rays {
+  position:absolute;
+  inset:-1% -10% -12% -10%;
+  background:
+    radial-gradient(ellipse 42% 52% at 75% -5%,rgb(var(--mist) / .31),transparent),
+    conic-gradient(from 180deg at 83% -22%,
+      transparent 3deg,rgb(var(--beam) / .12) 7deg,transparent 11deg,
+      rgb(var(--mist) / .26) 13deg,rgb(var(--beam) / .11) 16deg,transparent 20deg,
+      rgb(var(--beam) / .08) 22deg,transparent 23deg,
+      rgb(var(--mist) / .18) 27deg,rgb(var(--beam) / .22) 29deg,transparent 32deg,
+      rgb(var(--beam) / .09) 37deg,transparent 43deg,
+      rgb(var(--mist) / .19) 45deg,transparent 51deg);
+  mask-image:radial-gradient(ellipse 75% 90% at 83% -14%,#000 24%,transparent);
+  transform-origin:83% -22%;
+  animation:catan-weather-shift 14s ease-in-out alternate infinite;
+}
+.catan-weather[data-weather=moon] .catan-weather-rays { opacity:.67; }
+@keyframes catan-weather-shift {
+  from { transform:translateX(-4%) rotate(-4deg); }
+  to { transform:translateX(4%) rotate(5deg); }
+}
+
+/* The free space around the streaks covers the skew, even in portrait. */
+.catan-weather:has(.catan-weather-rain) .catan-weather-sky {
+  --wind:-10deg;
+  --fall-near:.85s;
+  --fall-far:1.2s;
+  --cloud:.23;
+  background:linear-gradient(to bottom,rgb(12 30 55 / var(--cloud)),#112c480f 53%,#122b4008);
+}
+.catan-weather:is([data-weather=storm],[data-weather=blizzard]) .catan-weather-sky {
+  --wind:-18deg;
+  --fall-near:.6s;
+  --fall-far:.86s;
+  --cloud:.38;
+  background:
+    radial-gradient(ellipse 52% 32% at 65% -10%,#111f3d54,transparent),
+    radial-gradient(ellipse 48% 45% at 17% -8%,#1d334c55,transparent),
+    linear-gradient(to bottom,rgb(11 22 51 / var(--cloud)),#0e214221 54%,#142b4312);
+}
+.catan-weather[data-night] .catan-weather-sky { --cloud:.18; }
+.catan-weather[data-weather=snow] .catan-weather-sky { --wind:-6deg; --fall-near:6.7s; --fall-far:10s; }
+.catan-weather[data-weather=blizzard] .catan-weather-sky { --fall-near:3.1s; --fall-far:5.8s; }
+.catan-weather-rain {
+  position:absolute;
+  inset:0 -17vh;
+  transform:skewX(var(--wind));
+}
+.catan-weather-rain svg {
+  display:block;
+  position:absolute;
+  top:calc(-1 * var(--tile-height));
+  width:100%;
+  height:calc(100% + var(--tile-height));
+  animation:catan-weather-fall var(--fall-far) linear infinite;
+}
+.catan-weather-rain .is-near { animation-duration:var(--fall-near); }
+@keyframes catan-weather-fall { to { transform:translateY(var(--tile-height)); } }
+
+/* Only the upper cloud bank lights up. Each glow fades over several seconds. */
+.catan-weather-glow {
+  position:absolute;
+  inset:0 0 46%;
+  background:
+    radial-gradient(ellipse 32% 58% at 30% 11%,#dbd5ff42,transparent),
+    radial-gradient(ellipse 42% 46% at 51% -3%,#89c6ff2e,transparent);
+  animation:catan-cloud-glow var(--weather-period) ease-in-out var(--weather-delay) both;
+}
+@keyframes catan-cloud-glow {
+  0%,19%,42%,58%,82%,100% { opacity:0; }
+  28%,68% { opacity:1; }
+  0%,42% { transform:translateX(-6%); }
+  58%,100% { transform:translateX(28%); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .catan-weather { display:none; }
+}

@@ -62,13 +62,14 @@ function ResetSettings({ onReset }: { onReset: () => boolean }) {
   </div>;
 }
 
-export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeOfDay, defaultTimeOfDay, ambient, water, interactions, spectatorSetting, onClose, onReset }: {
+export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeOfDay, defaultTimeOfDay, ambient, water, interactions, spectatorSetting, designs, onClose, onReset }: {
   open: boolean; controls: Pick<ViewControls, "view" | "choose" | "no3d" | "notice">;
   mapTheme: ReturnType<typeof useMapThemePreference>; defaultMapTheme: CatanMapTheme;
   timeOfDay: ReturnType<typeof useTimeOfDayPreference>; defaultTimeOfDay: CatanTimeOfDay;
   ambient: ReturnType<typeof useAmbientPreference>; water: ReturnType<typeof useWaterPreference>;
   interactions?: ReturnType<typeof useCatanInteractions>;
   spectatorSetting?: ReactNode;
+  designs?: ReactNode;
   onClose: () => void;
   onReset: () => boolean;
 }) {
@@ -120,6 +121,7 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
       </label>}
     </fieldset>}
     {spectatorSetting}
+    {designs}
     {open && <ResetSettings onReset={onReset} />}
     {open && <GameFooter />}
   </Screen>;

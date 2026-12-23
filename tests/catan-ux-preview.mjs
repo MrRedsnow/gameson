@@ -8,7 +8,7 @@ const fixture = process.env.CATAN_QA_FIXTURE ?? "catan-ux.tsx";
 const port = Number(process.env.CATAN_QA_PORT ?? 3002);
 const outputDir = resolve(root, `.wrangler/ux-preview-${port}`);
 const output = resolve(outputDir, "app.js");
-const detailStyles = ["scoreboard.css", "resource-feedback.css", "event-notice.css", "cheat-notice.css", "board-effects.css", "ambient-island.css", "interactions.css", "development-art.css"];
+const detailStyles = ["island-designs.css", "island-weather.css", "longest-route.css", "scoreboard.css", "resource-feedback.css", "event-notice.css", "cheat-notice.css", "board-effects.css", "ambient-island.css", "interactions.css", "development-art.css"];
 const artwork = new Set([
   "terrain-atlas-v4.jpg", "sea-v4.jpg", "buildings-v4.png", "harbor-atlas-v3.png", "boats-directions-v1.png",
   "robber-v2.png", "ambient-atlas-v1.png", "wildlife-atlas-v1.png", "field-forest-wildlife-v1.png",
@@ -19,7 +19,14 @@ const artwork = new Set([
 ]);
 // Keep the shared stylesheet stable if another check rebuilds dist while QA is open.
 const cssDir = resolve(root, "dist/client/_next/static/css");
-const globalCssName = (await readdir(cssDir)).find((file) => file.startsWith("index."));
+const stylesheets = (await readdir(cssDir)).filter(file => file.endsWith(".css"));
+let globalCssName = stylesheets.find(file => file.startsWith("index."));
+if (!globalCssName) {
+  // Production builds can emit content hashes without a route prefix.
+  for (const file of stylesheets) {
+    if ((await readFile(resolve(cssDir, file), "utf8")).includes("tailwindcss")) { globalCssName = file; break; }
+  }
+}
 if (!globalCssName) throw new Error("Build the application before starting Catan QA.");
 const globalCss = await readFile(resolve(cssDir, globalCssName));
 await mkdir(outputDir, { recursive: true });

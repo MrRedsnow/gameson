@@ -1,0 +1,35 @@
+/* The WebGL canvas paints the board. Only these SVG decorations are visible,
+   and only when its input geometry has caught up with the camera. */
+.catan-board-viewport[data-renderer=webgl]:not([data-interacting=true]) .catan-board:has(.catan-longest-route,.catan-town-life) {
+  opacity:1;
+}
+.catan-board[data-catan-input] [data-catan-ground] > :not(.catan-longest-route,.catan-town-life) {
+  opacity:0;
+}
+
+.catan-longest-route {
+  --route-gold:#ffda72;
+  --route-light:#fffae0;
+  --route-ink:#562f11;
+  pointer-events:none;
+}
+.catan-route-border { stroke:var(--route-ink); stroke-width:2.9; stroke-opacity:.58; }
+.catan-route-gold { stroke:var(--route-gold); stroke-width:1.75; stroke-opacity:.94; }
+.catan-route-glint { display:none; }
+
+/* The two subpaths per road have the same dash phase. Counting the junctions
+   in the distance makes one reflection travel along the whole trail. */
+@media (prefers-reduced-motion:no-preference) {
+  .catan-longest-route[data-active=true] .catan-route-glint {
+    display:inline;
+    stroke:var(--route-light);
+    stroke-width:2.4;
+    stroke-dasharray:20px calc(var(--route-length) + 45px);
+    animation:catan-route-glint var(--route-time) linear infinite;
+  }
+  .catan-board-viewport[data-interacting=true] .catan-route-glint { animation-play-state:paused; }
+}
+@keyframes catan-route-glint {
+  from { stroke-dashoffset:calc(var(--route-offset) + 20px); }
+  to { stroke-dashoffset:calc(var(--route-offset) - var(--route-length) - 45px); }
+}

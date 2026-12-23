@@ -1,0 +1,104 @@
+// Run against the local Catan UX preview after building the application.
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { chromium, expect } from "@playwright/test";
+import { fixture } from "./catan-layout-browser.mjs";
+import { openSettings, selectView } from "./catan-settings-helpers.mjs";
+
+const url = new URL("?initialView=map", process.env.CATAN_QA_URL ?? "http://127.0.0.1:3002").href;
+const output = new URL("../.wrangler/catan-island/", import.meta.url).pathname;
+await mkdir(output, { recursive: true });
+const browser = await chromium.launch();
+const errors = [];
+
+async function exercise(view, width, height, reduce = false) {
+  const page = await browser.newPage({ viewport: { width, height }, reducedMotion: reduce ? "reduce" : "no-preference" });
+  page.on("pageerror", error => errors.push(error.message));
+  page.setDefaultTimeout(7500);
+  const shot = name => page.screenshot({ path: output + view + "-" + width + "-" + name + ".png", style: ".qa-controls{visibility:hidden!important}" });
+  if (view === "svg") {
+    await page.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, options) {
+        return type === "webgl2" ? null : original.call(this, type, options);
+      };
+    });
+  }
+  await page.goto(view === "svg" ? url + "&defaultMapTheme=classic" : url);
+  await fixture(page, "island-designs");
+  await expect(page.locator(".catan-unlock")).toHaveCount(1);
+  const panel = await openSettings(page);
+  await expect(page.locator(".catan-unlock")).toHaveCount(0);
+  const design = name => panel.getByRole("button", { name: new RegExp(name) });
+  await expect(design("Königsflotte")).toBeDisabled();
+  await design("Residenz").click();
+  await design("Kaufmann").click();
+  await expect(design("Residenz")).toHaveAttribute("aria-pressed", "true");
+  await panel.locator(".catan-designs").scrollIntoViewIfNeeded();
+  assert.ok(await panel.locator(".catan-screen-body").evaluate(body => body.scrollWidth <= body.clientWidth + 1));
+  await shot("designs");
+  await panel.getByLabel("Wetterwechsel").uncheck();
+  await selectView(page, view === "svg" ? "map" : view);
+  const viewport = page.locator(".catan-board-viewport");
+  await expect(viewport).toHaveAttribute("data-renderer", view === "simple" ? "3d" : view === "svg" ? "svg" : "webgl", { timeout: 15000 });
+  await expect(page.locator("[data-catan-route-edge]")).toHaveCount(6);
+  const motion = reduce || view === "battery" ? "none" : "catan-route-glint";
+  await expect(page.locator(".catan-route-glint").first()).toHaveCSS("animation-name", motion);
+  if (view === "svg") {
+    const vessel = page.locator('[data-catan-cargo="merchant"] > g').first();
+    await expect(vessel).toHaveAttribute("transform", /translate/);
+    const start = await vessel.getAttribute("transform");
+    await expect(vessel).not.toHaveAttribute("transform", start);
+  }
+  if (view !== "simple") {
+    await expect(page.locator('.catan-town-life[data-design="palace"] [data-city-level="3"]')).toHaveCount(3);
+  }
+  await expect(page.locator(".catan-weather")).toHaveCount(0);
+  const svg = page.locator(".catan-board");
+  // Opening the result frees space occupied by turn actions. The viewport
+  // height can change while the center and zoom stay the same.
+  const camera = () => svg.evaluate(node => {
+    const { x, y, width, height } = node.viewBox.baseVal;
+    return [x + width / 2, y + height / 2, Number(node.dataset.zoom)].map(n => n.toFixed(3));
+  });
+  const before = await camera();
+  await shot("board");
+  await page.locator(".qa-controls summary").click();
+  await page.getByRole("button", { name: "Sieg auslösen" }).click();
+  const skip = page.getByRole("button", { name: "Zum Ergebnis" });
+  if (reduce || view === "battery") {
+    await expect(skip).toHaveCount(0);
+  } else {
+    await expect(skip).toBeVisible();
+    await expect.poll(camera).not.toEqual(before);
+    await page.waitForTimeout(1450);
+    await shot("tour");
+    if (view === "simple") await skip.click();
+  }
+  await expect(page.locator('[data-catan-menu-panel="uebersicht"]')).toBeVisible();
+  await expect.poll(camera).toEqual(before);
+  await page.reload();
+  await openSettings(page);
+  await expect(design("Residenz")).toHaveAttribute("aria-pressed", "true");
+  await expect(design("Kaufmann")).toHaveAttribute("aria-pressed", "true");
+  await expect(design("Königsflotte")).toBeEnabled();
+  await expect(panel.getByLabel("Wetterwechsel")).not.toBeChecked();
+  await panel.getByRole("button", { name: "Auf Standard zurücksetzen" }).click();
+  await expect(design("Königsflotte")).toBeEnabled();
+  await expect(design("Residenz")).toHaveAttribute("aria-pressed", "false");
+  await expect(panel.getByLabel("Wetterwechsel")).toBeChecked();
+  await page.close();
+  console.log(view, width, height, reduce ? "reduced motion" : "normal", "passed");
+}
+
+try {
+  await exercise("map", 1280, 900);
+  await exercise("simple", 390, 844);
+  await exercise("map", 320, 568, true);
+  await exercise("battery", 390, 844);
+  await exercise("svg", 960, 720);
+  assert.deepEqual(errors, []);
+} finally {
+  if (errors.length) console.error(errors);
+  await browser.close();
+}

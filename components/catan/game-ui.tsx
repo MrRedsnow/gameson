@@ -23,6 +23,8 @@ import type { CatanOnlineState } from "@/lib/catan-live";
 import { ScoreCup, ScoreLaurel, VictoryTrim } from "./score-art";
 import { NavigationHammer, NavigationMap, NavigationPlayers } from "./navigation-art";
 import { CardsPanel } from "./cards-panel";
+import { useVictoryTour } from "./victory-tour";
+import { DesignSettings, useIslandDesigns } from "./island-designs";
 import { SettingsPanel } from "./settings-panel";
 import { OverviewPanel, type OverviewPage } from "./overview-panel";
 import { ResourceAmounts, Screen, type Send } from "./play-primitives";
@@ -221,9 +223,11 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   if (victimChoice && selectedVictim === null) setVictimChoice(null);
   const chosenBuild = me && buildChoice?.context === buildContext && !buildUnavailable(game, buildChoice.kind) ? buildChoice.kind : null;
   if (buildChoice && chosenBuild === null) setBuildChoice(null);
+  const viewControls = useIslandView(game.id);
+  const endTour = useVictoryTour(game, animationBaseline, viewControls.view !== "battery");
   const navigation = resolveNavigation(game, choice);
   if (navigation !== choice) setChoice(navigation);
-  const tab = navigation.tab === "cheat" || navigation.tab === "einstellungen" || navigation.tab === "rohstoff" ? "insel" : navigation.tab;
+  const tab = endTour || navigation.tab === "cheat" || navigation.tab === "einstellungen" || navigation.tab === "rohstoff" ? "insel" : navigation.tab;
   const collapseMenu = useCallback(() => setChoice((current) => ({ ...current, tab: "insel" })), []);
   const fullscreen = useIslandFullscreen(collapseMenu);
   const { expanded } = fullscreen;
@@ -244,7 +248,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
       selectTab("cheat");
     }
   }
-  const activeMenu = navigation.tab === "insel" ? null : navigation.tab;
+  const activeMenu = endTour || navigation.tab === "insel" ? null : navigation.tab;
   if (shortcut && activeMenu !== "handel") setShortcut(null);
   if (scoreboardOpen && (activeMenu || voting)) setScoreboardOpen(false);
   const selectMenu = useCallback((next: FullscreenMenu | null) => selectTab(next ?? "insel"), [selectTab]);
@@ -274,16 +278,16 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const activity = useCatanActivity(game, afterNotificationSequence, onActivityRead);
   const sounds = useCatanSounds(game, animationBaseline);
   const interactions = useCatanInteractions(local ? null : game, animationBaseline);
+  const designs = useIslandDesigns(game, activeMenu === "einstellungen");
   const ambient = useAmbientPreference();
   const water = useWaterPreference();
   const mapTheme = useMapThemePreference();
   const timeOfDay = useTimeOfDayPreference();
   const winterEnabled = (mapTheme.override ?? defaultMapTheme) === "winter";
-  const viewControls = useIslandView(game.id);
   // Apply every default even if the browser blocks storage or hides a device-specific option.
   const resetSettings = () => [
     viewControls.choose(null), mapTheme.setOverride(null), timeOfDay.setOverride(null),
-    ambient.setEnabled(null), water.setEnabled(null), sounds.reset(),
+    ambient.setEnabled(null), water.setEnabled(null), sounds.reset(), designs.reset(),
     interactions.setHold(null), interactions.setVibration(null),
   ].every(Boolean);
   const send: Send = async (action) => {
@@ -364,7 +368,8 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   else if (outgoingTrade || (own && game.phase === "main" && game.trade)) turnActions = go("handel", "Offenen Handel ansehen");
 
   let islandActions = canEndTurn ? endTurn : turnActions;
-  if (mode) islandActions = <>{game.phase === "main" && <Button variant="outline" data-catan-sound="cancel" disabled={busy} onClick={cancelBuild}>Abbrechen</Button>}<Button className="catan-primary" disabled={busy || selected === null || !canBuild} onClick={() => void commit()}>{mode === "robber" ? "Räuber versetzen" : expanded ? "Bauen" : "Bauen bestätigen"}</Button></>;
+  if (endTour) islandActions = <Button className="catan-primary" onClick={endTour}><Trophy />Zum Ergebnis</Button>;
+  else if (mode) islandActions = <>{game.phase === "main" && <Button variant="outline" data-catan-sound="cancel" disabled={busy} onClick={cancelBuild}>Abbrechen</Button>}<Button className="catan-primary" disabled={busy || selected === null || !canBuild} onClick={() => void commit()}>{mode === "robber" ? "Räuber versetzen" : expanded ? "Bauen" : "Bauen bestätigen"}</Button></>;
   else if (own && game.phase === "steal" && !payingPenalty) islandActions = <Button className="catan-primary" disabled={busy || selectedVictim === null} onClick={async () => { if (selectedVictim && await send({ type: "steal", victimId: selectedVictim })) setVictimChoice(null); }}>Karte stehlen</Button>;
   const islandTitle = !me ? "Insel" : voting ? "Eure Karte prüfen" : mode === "settlement" && game.phase === "setup_settlement" ? `${game.setupIndex < game.players.length ? "Erste" : "Zweite"} Siedlung setzen`
     : mode ? `${mode === "robber" ? "Räuber" : BUILDING_NAMES[mode]} platzieren` : own && game.phase === "steal" ? "Wen möchtest du bestehlen?" : "Eure Insel";
@@ -409,6 +414,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   return <div ref={playRef} role="region" aria-label="Catan-Spiel" data-catan-spectator={!me || undefined} data-catan-sequence={game.sequence} data-catan-theme={winterEnabled ? "winter" : undefined} className={`catan-play${voting ? " is-map-vote" : ""}${expanded ? " is-board-expanded" : ""}${activeMenu ? " is-menu-open" : ""}`} onPointerUpCapture={(event) => {
     if (event.button === 0) tapHandField(event.target);
   }} onClickCapture={(event) => {
+    endTour?.();
     // Touch browsers can suppress click after pointerup. Only count keyboard and legacy clicks here.
     if (event.detail === 0 || !window.PointerEvent) tapHandField(event.target);
     const control = event.target instanceof Element ? event.target.closest("button, [role='button']") : null;
@@ -489,6 +495,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
       <section className="catan-screen catan-island-screen" inert={activeMenu !== null}>
         <div className="catan-island-canvas">
           <CatanBoard key={game.mapVote?.id ?? "accepted"} game={game} mode={mode} choices={choices} selected={selected} onSelect={selectPlace} disabled={busy} onInspect={sounds.preview} menuOpen={activeMenu !== null} islandVisible animationBaseline={animationBaseline} ambientEnabled={ambient.enabled} waterEnabled={water.enabled} winterEnabled={winterEnabled} timeOfDay={timeOfDay.override ?? defaultTimeOfDay} serverOffsetMs={serverOffsetMs} seaTarget={seaTarget} controlsTarget={controlsTarget} fullscreen={expanded}
+            endTour={endTour} newDesign={designs.unseen} buildingStyle={designs.building} shipStyle={designs.ship} weatherEnabled={designs.weather}
             viewControls={{ ...viewControls, settingsId: `${menuId}-einstellungen`, settingsOpen: activeMenu === "einstellungen",
               openSettings: () => { viewControls.checkSupport(); selectTab("einstellungen"); } }}
           />
@@ -539,7 +546,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     </div>}</>}
     <div className="catan-tab-panel is-game-menu" {...panelProps("uebersicht")}><OverviewPanel onClose={() => closeMenu(true)} game={game} page={overviewPage} setPage={setOverviewPage} activity={activity.all} unreadActivity={activity.unread} unread={activity.unread.length} onRead={activity.read} local={local} onHide={onHide ? hideHand : undefined} onRematch={onRematch} lobbyHref={lobbyHref} busy={busy} /></div>
     <div className="catan-tab-panel is-game-menu" {...panelProps("einstellungen")}>
-      <SettingsPanel spectatorSetting={spectatorSetting} interactions={me ? interactions : undefined} open={activeMenu === "einstellungen"} onClose={() => closeMenu(true)} onReset={resetSettings} controls={viewControls} ambient={ambient} water={water}
+      <SettingsPanel designs={activeMenu === "einstellungen" && <DesignSettings designs={designs} />} spectatorSetting={spectatorSetting} interactions={me ? interactions : undefined} open={activeMenu === "einstellungen"} onClose={() => closeMenu(true)} onReset={resetSettings} controls={viewControls} ambient={ambient} water={water}
         mapTheme={mapTheme} defaultMapTheme={defaultMapTheme} timeOfDay={timeOfDay} defaultTimeOfDay={defaultTimeOfDay} />
     </div>
     </div>

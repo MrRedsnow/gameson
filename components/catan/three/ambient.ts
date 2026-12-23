@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { CatanView } from "@/lib/catan";
+import type { CatanShipStyle } from "@/lib/catan-rewards";
 import type { BoardCameraFrame, islandProjection } from "@/lib/catan-camera";
 import {
   AMBIENT_WALK_REST, AmbientSchedule, ambientPathPoint, ambientRandom, ambientSceneValid, createAmbientScene,
@@ -16,6 +17,7 @@ import { dolphinSurface, marine, monsterSurface, traveler } from "./ambient-trav
 import { seaTurtle, turtleSurface } from "./ambient-turtle";
 import { fieldEffect, weather, type TerrainWeather } from "./ambient-weather";
 import type { OceanWake } from "./sea";
+import { cargoVoyages } from "./cargo";
 import { SAILBOAT_SCALE, swim, voyage } from "./voyages";
 
 const turn = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -124,7 +126,8 @@ export function visibleIsland({ camera, width, height }: BoardCameraFrame, { fit
 /** The caller supplies active time. No timers, animation loops or DOM
  * listeners outlive the board, and a paused scene never needs to catch up. */
 export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean, enabled: boolean,
-  previewKind?: AmbientKind, previewAtmosphere = false, waterEnabled = true, terrainWeather?: TerrainWeather, wake?: OceanWake) {
+  previewKind?: AmbientKind, previewAtmosphere = false, waterEnabled = true, terrainWeather?: TerrainWeather, wake?: OceanWake,
+  shipStyle: CatanShipStyle = "classic") {
   const group = new THREE.Group();
   group.name = "living-island";
   const { board } = game;
@@ -156,6 +159,7 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
   });
   const sky = weather(group, game, bounds, detailed, previewAtmosphere, terrainWeather, winter);
   const residents = fieldResidents(group, game, detailed, winter);
+  const cargo = cargoVoyages(group, board, shipStyle, winter, detailed);
   const create = (kind: AmbientKind, area: AmbientBounds) => {
     // The permanent 3D flock moves independently of the transient wildlife queue.
     if (kind === "sheep") return null;
@@ -210,7 +214,7 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
     nextCheck = -1;
   }
 
-  function update(seconds: number, blocked = false, viewport?: ReturnType<typeof visibleIsland>) {
+  function update(seconds: number, blocked = false, viewport?: ReturnType<typeof visibleIsland>, menuOpen = false) {
     const ms = seconds * 1000;
     if (ms >= nextCheck) {
       state.mobile = compact?.matches ?? false;
@@ -230,6 +234,7 @@ export function makeAmbient(game: CatanView, winter: boolean, detailed: boolean,
       residents.choose(seconds, blocked, state.mobile, viewport?.() ?? bounds, scenes);
     }
     residents.pose(seconds);
+    cargo?.(seconds, menuOpen || blocked, waterEnabled);
     herd.update(seconds, blocked, viewport?.());
     sky(ms, state.mobile, blocked, waterEnabled, game.robberHex);
     terrainWeather?.clearWind();
