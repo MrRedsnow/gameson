@@ -67,24 +67,29 @@ test("each player summary exposes resource, knight and road symbols with exact a
   });
 });
 
-test("settings mark only the selected mode and omit 3D features without WebGL", () => {
+test("settings only offer controls supported by the selected view, with and without WebGL", () => {
   const modes = ["detailed", "simple", "map", "battery"];
+  const designs = { weather: true, building: "classic", ship: "classic", earned: [], unseen: false };
   for (const no3d of [false, true]) {
     const available = no3d ? modes.slice(2) : modes;
     for (const view of available) {
-      const html = settings({ controls: { view, no3d, choose() {} } });
+      const html = settings({ controls: { view, no3d, choose() {} }, defaultMapTheme: "classic", designs });
       const buttons = [...html.matchAll(/data-catan-view-option="(\w+)" aria-pressed="(true|false)"/g)];
       assert.deepEqual(buttons.map(match => match[1]), available);
       assert.deepEqual(buttons.filter(match => match[2] === "true").map(match => match[1]), [view]);
-      assert.match(html, /Kartendesign/);
-      if (no3d) assert.doesNotMatch(html, /Tageszeit in 3D|Lebendige Insel|Bewegtes Wasser/);
+      assert.match(html, /Kartendesign[\s\S]*Inseldesigns[\s\S]*Gebäude[\s\S]*Schiffe/);
+      for (const label of ["Tageszeit in 3D", "Berliner Zeit", "Animationen in 3D", "Lebendige Insel", "Bewegtes Wasser"]) {
+        assert.equal(html.includes(label), view === "detailed" || view === "simple", `${view}: ${label}`);
+      }
+      assert.equal(html.includes("Wetterwechsel"), view !== "battery");
+      assert.equal(html.includes("Inselwetter"), view !== "battery");
     }
   }
 });
 
 test("island life and moving water have independent checked states", () => {
   for (const ambientEnabled of [false, true]) for (const waterEnabled of [false, true]) {
-    const html = settings({ ambient: { enabled: ambientEnabled }, water: { enabled: waterEnabled } });
+    const html = settings({ defaultMapTheme: "classic", ambient: { enabled: ambientEnabled }, water: { enabled: waterEnabled } });
     for (const [label, enabled] of [["Lebendige Insel", ambientEnabled], ["Bewegtes Wasser", waterEnabled]]) {
       const checkbox = html.match(new RegExp(`<input\\b[^>]*type="checkbox"[^>]*aria-label="${label}"[^>]*>`))?.[0];
       assert.ok(checkbox);
@@ -96,11 +101,14 @@ test("island life and moving water have independent checked states", () => {
 test("the map design picker shows the lobby theme and offers both personal choices", () => {
   const html = settings();
   assert.match(html, /Standard der Runde · Winter/);
+  assert.doesNotMatch(html, /Bewegtes Wasser/);
+  assert.match(settings({ mapTheme: { override: "classic" } }), /Bewegtes Wasser/);
   const picker = html.match(/<select\b[^>]*>[\s\S]*?<\/select>/)?.[0];
   assert.match(picker, /<option value="" selected="">Automatisch<\/option>/);
   assert.match(picker, /<option value="classic">Klassisch<\/option>/);
   assert.match(picker, /<option value="winter">Winter<\/option>/);
   const personal = settings({ defaultMapTheme: "classic", mapTheme: { override: "winter" } });
+  assert.doesNotMatch(personal, /Bewegtes Wasser/);
   assert.match(personal, /Standard der Runde · Klassisch/);
   assert.match(personal, /<option value="winter" selected="">Winter<\/option>/);
 });

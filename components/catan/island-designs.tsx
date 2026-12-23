@@ -71,12 +71,12 @@ function DesignArt({ ship, id }: { ship: boolean; id: Reward | "classic" }) {
   </svg>;
 }
 
-export function DesignSettings({ designs }: { designs: IslandDesigns }) {
+export function DesignSettings({ designs, showWeather }: { designs: IslandDesigns; showWeather: boolean }) {
   return <>
-    <fieldset className="catan-animation-preferences">
+    {showWeather && <fieldset className="catan-animation-preferences">
       <legend>Inselwetter</legend>
       <label className="catan-ambient-preference"><span><strong>Wetterwechsel</strong><small>Regen, Gewitter, Sonnenstrahlen und im Winter Schnee</small></span><input type="checkbox" aria-label="Wetterwechsel" checked={designs.weather} onChange={event => save({ weather: event.target.checked })} /></label>
-    </fieldset>
+    </fieldset>}
     <fieldset className="catan-designs">
       <legend>Inseldesigns · {designs.earned.length}/4 freigeschaltet</legend>
       <p>Deine Auswahl gilt für die ganze Insel in diesem Browser. Freigeschaltete Designs bleiben beim Zurücksetzen erhalten.</p>

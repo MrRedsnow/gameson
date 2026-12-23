@@ -82,6 +82,10 @@ async function exercise(view, width, height, reduce = false) {
   await expect(design("Residenz")).toHaveAttribute("aria-pressed", "true");
   await expect(design("Kaufmann")).toHaveAttribute("aria-pressed", "true");
   await expect(design("Königsflotte")).toBeEnabled();
+  if (view === "battery") {
+    await expect(panel.getByLabel("Wetterwechsel")).toHaveCount(0);
+    await panel.locator('[data-catan-view-option="map"]').click();
+  }
   await expect(panel.getByLabel("Wetterwechsel")).not.toBeChecked();
   await panel.getByRole("button", { name: "Auf Standard zurücksetzen" }).click();
   await expect(design("Königsflotte")).toBeEnabled();

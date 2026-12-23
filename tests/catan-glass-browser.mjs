@@ -257,6 +257,8 @@ try {
   await fixture(page,"history");
   const settings = await openSettings(page);
   const ambient = settings.getByLabel("Lebendige Insel",{exact:true});
+  await expect(ambient).toHaveCount(0);
+  await settings.locator('[data-catan-view-option="simple"]').click();
   await expect(ambient).toBeChecked();
   const ambientSequence = await page.locator(".catan-play").getAttribute("data-catan-sequence");
   await ambient.uncheck(); await expect(ambient).not.toBeChecked();
@@ -266,6 +268,8 @@ try {
   await ambientCard.scrollIntoViewIfNeeded();
   assert.equal(await ambientCard.evaluate((element) => getComputedStyle(element).borderRadius),"16px","Ambient preference shares the inner glass card material");
   await capture(page,"390x844-settings-ambient-preference");
+  await settings.locator('[data-catan-view-option="map"]').click();
+  await expect(ambient).toHaveCount(0);
   await trigger(page,"uebersicht").click();
   await expect(settings).toBeHidden();
   const overview = panel(page,"uebersicht");

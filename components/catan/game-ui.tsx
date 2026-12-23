@@ -24,7 +24,7 @@ import { ScoreCup, ScoreLaurel, VictoryTrim } from "./score-art";
 import { NavigationHammer, NavigationMap, NavigationPlayers } from "./navigation-art";
 import { CardsPanel } from "./cards-panel";
 import { useVictoryTour } from "./victory-tour";
-import { DesignSettings, useIslandDesigns } from "./island-designs";
+import { useIslandDesigns } from "./island-designs";
 import { SettingsPanel } from "./settings-panel";
 import { OverviewPanel, type OverviewPage } from "./overview-panel";
 import { ResourceAmounts, Screen, type Send } from "./play-primitives";
@@ -548,7 +548,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     </div>}</>}
     <div className="catan-tab-panel is-game-menu" {...panelProps("uebersicht")}><OverviewPanel onClose={() => closeMenu(true)} game={game} page={overviewPage} setPage={setOverviewPage} activity={activity.all} unreadActivity={activity.unread} unread={activity.unread.length} onRead={activity.read} local={local} onHide={onHide ? hideHand : undefined} onRematch={onRematch} lobbyHref={lobbyHref} busy={busy} /></div>
     <div className="catan-tab-panel is-game-menu" {...panelProps("einstellungen")}>
-      <SettingsPanel designs={activeMenu === "einstellungen" && <DesignSettings designs={designs} />} spectatorSetting={spectatorSetting} interactions={me ? interactions : undefined} open={activeMenu === "einstellungen"} onClose={() => closeMenu(true)} onReset={resetSettings} controls={viewControls} ambient={ambient} water={water}
+      <SettingsPanel designs={designs} spectatorSetting={spectatorSetting} interactions={me ? interactions : undefined} open={activeMenu === "einstellungen"} onClose={() => closeMenu(true)} onReset={resetSettings} controls={viewControls} ambient={ambient} water={water}
         mapTheme={mapTheme} defaultMapTheme={defaultMapTheme} timeOfDay={timeOfDay} defaultTimeOfDay={defaultTimeOfDay} />
     </div>
     </div>

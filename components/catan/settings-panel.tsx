@@ -5,7 +5,9 @@ import { BatteryCharging, Box, Check, ChevronDown, Map as MapIcon, Pyramid, Rota
 import { Button } from "@/components/ui/button";
 import { GameFooter } from "@/components/gameson-footer";
 import { CATAN_MAP_THEMES, CATAN_MAP_THEME_LABELS, type CatanMapTheme } from "@/lib/catan-map-theme";
+import type { IslandDesigns } from "@/lib/catan-rewards";
 import { CATAN_TIMES_OF_DAY, CATAN_TIME_OF_DAY_HELP, CATAN_TIME_OF_DAY_LABELS, type CatanTimeOfDay } from "@/lib/catan-time-of-day";
+import { DesignSettings } from "./island-designs";
 import type { ViewControls } from "./island-view";
 import type { useCatanInteractions } from "./interactions";
 import { Screen } from "./play-primitives";
@@ -69,7 +71,7 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
   ambient: ReturnType<typeof useAmbientPreference>; water: ReturnType<typeof useWaterPreference>;
   interactions?: ReturnType<typeof useCatanInteractions>;
   spectatorSetting?: ReactNode;
-  designs?: ReactNode;
+  designs?: IslandDesigns;
   onClose: () => void;
   onReset: () => boolean;
 }) {
@@ -81,6 +83,8 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
     bodyRef.current?.scrollTo(0, 0);
     bodyRef.current?.parentElement?.scrollTo(0, 0);
   }, [open]);
+  const is3d = !controls.no3d && (controls.view === "detailed" || controls.view === "simple");
+  const winter = (mapTheme.override ?? defaultMapTheme) === "winter";
   const automaticTime = (timeOfDay.override ?? defaultTimeOfDay) === "auto";
   return <Screen title="Einstellungen" headingIcon={<Settings aria-hidden="true" />} onClose={onClose} bodyRef={bodyRef} className="catan-settings-screen">
     <fieldset className="catan-view-options">
@@ -98,15 +102,15 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
     <div className="catan-appearance-pickers">
       <PreferencePicker title="Kartendesign" defaultChoice={defaultMapTheme}
         choices={CATAN_MAP_THEMES} labels={CATAN_MAP_THEME_LABELS} preference={mapTheme} />
-      {!controls.no3d && <PreferencePicker title="Tageszeit in 3D" defaultChoice={defaultTimeOfDay}
+      {is3d && <PreferencePicker title="Tageszeit in 3D" defaultChoice={defaultTimeOfDay}
         choices={CATAN_TIMES_OF_DAY} labels={CATAN_TIME_OF_DAY_LABELS} preference={timeOfDay} helpId={automaticTime ? timeHelpId : undefined} />}
     </div>
-    {!controls.no3d && <>
+    {is3d && <>
       {automaticTime && <p id={timeHelpId} className="catan-inline-hint">{CATAN_TIME_OF_DAY_HELP}</p>}
       <fieldset className="catan-animation-preferences">
         <legend>Animationen in 3D</legend>
         <label className="catan-ambient-preference"><span><strong>Lebendige Insel</strong><small>Tiere, Boote und kleine Bewegungen</small></span><input type="checkbox" aria-label="Lebendige Insel" checked={ambient.enabled} onChange={(event) => ambient.setEnabled(event.target.checked)} /></label>
-        <label className="catan-ambient-preference"><span><strong>Bewegtes Wasser</strong><small>Wellen und Wasserbewegung</small></span><input type="checkbox" aria-label="Bewegtes Wasser" checked={water.enabled} onChange={(event) => water.setEnabled(event.target.checked)} /></label>
+        {!winter && <label className="catan-ambient-preference"><span><strong>Bewegtes Wasser</strong><small>Wellen und Wasserbewegung</small></span><input type="checkbox" aria-label="Bewegtes Wasser" checked={water.enabled} onChange={(event) => water.setEnabled(event.target.checked)} /></label>}
       </fieldset>
     </>}
     {interactions && <fieldset className="catan-animation-preferences">
@@ -121,7 +125,7 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
       </label>}
     </fieldset>}
     {spectatorSetting}
-    {designs}
+    {open && designs && <DesignSettings designs={designs} showWeather={controls.view !== "battery"} />}
     {open && <ResetSettings onReset={onReset} />}
     {open && <GameFooter />}
   </Screen>;
