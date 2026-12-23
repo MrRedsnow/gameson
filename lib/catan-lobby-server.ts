@@ -9,7 +9,7 @@ export type CatanSeatOwner = { accountId: string } | { guestHash: string };
 export type CatanLobbyMember = CatanLobbyPlayer & { tokenHash: string; owner?: CatanSeatOwner };
 export type CatanLobby = {
   id: string; name: string; normalized_name: string; host_player_id: string; target_points: number;
-  members: string; game: string | null; discoverable: number; network_hash: string;
+  members: string; game: string | null; discoverable: number;
   spectators_allowed?: number;
   revision: number; created_at: number; updated_at: number;
   player_mode?: CatanPlayerMode;

@@ -108,7 +108,7 @@ def expire(db, now):
     for table in ("catan_lobbies", "hive_lobbies", "core_ball_lobbies", "slf_lobbies"):
         if table in present:
             db.execute(f"DELETE FROM {table} WHERE updated_at < ?", (now - 7 * DAY,))
-            # Discovery uses only the last two 15-minute buckets. A fresh
+            # Clear obsolete network hashes from older deployments. A fresh
             # installation may only have the columns from drizzle/0007.
             if any(row[1] == "network_hash" for row in db.execute(f"PRAGMA table_info({table})")):
                 db.execute(f"""UPDATE {table} SET network_hash = ''

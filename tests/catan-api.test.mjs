@@ -358,7 +358,7 @@ test("automatic lobbies follow the current roster and keep up to eight places op
     assert.equal(guest.state.lobby.playerTier, tier);
     assert.equal(guest.state.lobby.capacity, 8);
     assert.equal(publications.at(-1).revision, guest.state.lobby.revision);
-    const waiting = confirmed(await nearby(wlan)).lobbies;
+    const waiting = confirmed(await nearby(wlan)).lobbies.filter(lobby => lobby.id === code);
     assert.deepEqual(waiting, index === 6 ? [] : [{ id: code, name: "Automatische Größe", player_count: index + 2, capacity: 8 }]);
   }
   assert.equal((await join(code, "Neunte Person", wlan)).status, 409);
@@ -970,30 +970,33 @@ test("API lehnt ungültige JSON-Anfragen, Zielwerte und nicht authentifizierte �
   assert.equal((await post({ action: "settings", lobbyId: a.session.lobbyId, targetPoints: 8 }, a.session)).status, 409);
 });
 
-test("Catan lists waiting lobbies locally and running rounds across networks, even at capacity", async () => {
+test("Catan lists open lobbies across networks and only shares live rounds with spectator permission", async () => {
   const wlan = "203.0.113.7"; const elsewhere = "198.51.100.9";
   const a = await create("Nachbarschaft", 12, wlan);
+  const code = a.session.lobbyId;
+  const waiting = async (ip) => confirmed(await nearby(ip)).lobbies.find(lobby => lobby.id === code);
   assert.equal(a.state.lobby.discoverable, true);
-  assert.deepEqual((await nearby(wlan)).body.lobbies, [{ id: a.session.lobbyId, name: "Nachbarschaft", player_count: 1, capacity: 8 }]);
-  assert.deepEqual((await nearby(elsewhere)).body.lobbies, []);
+  const open = { id: code, name: "Nachbarschaft", player_count: 1, capacity: 8 };
+  assert.deepEqual(await waiting(wlan), open);
+  assert.deepEqual(await waiting(elsewhere), open);
   const hidden = await command(a.session, "settings", { discoverable: false }, wlan);
   assert.equal(hidden.status, 200); assert.equal(hidden.body.state.lobby.discoverable, false);
-  assert.deepEqual((await nearby(wlan)).body.lobbies, []);
+  assert.equal(await waiting(wlan), undefined);
+  assert.equal(await waiting(elsewhere), undefined);
   assert.equal((await command(a.session, "settings", { discoverable: true }, wlan)).body.state.lobby.discoverable, true);
-  // The host's polls carry a waiting lobby along to the network the host is on now; guests do not move it.
+  const b = confirmed(await join((await waiting(elsewhere)).id, "Ben", elsewhere));
+  assert.deepEqual(await waiting(wlan), { ...open, player_count: 2 });
+  assert.deepEqual(await waiting(elsewhere), { ...open, player_count: 2 });
+  // Inactive rooms drop out of discovery and reappear when a player reconnects.
+  db.prepare("UPDATE catan_lobbies SET updated_at = ? WHERE id = ?").run(Date.now() - 3600000, code);
+  assert.equal(await waiting(elsewhere), undefined);
   assert.equal((await get(a.session, elsewhere)).status, 200);
-  assert.deepEqual((await nearby(elsewhere)).body.lobbies.map((lobby) => lobby.id), [a.session.lobbyId]);
-  assert.deepEqual((await nearby(wlan)).body.lobbies, []);
-  const b = (await join(a.session.lobbyId, "Ben", wlan)).body;
-  assert.equal((await get(b.session, wlan)).status, 200);
-  assert.equal((await nearby(elsewhere)).body.lobbies[0].player_count, 2);
-  assert.deepEqual((await nearby(wlan)).body.lobbies, []);
+  assert.deepEqual(await waiting(wlan), { ...open, player_count: 2 });
   assert.equal((await command(a.session, "settings", { playerMode: "3-4", spectatorsAllowed: true }, elsewhere)).status, 200);
   for (const name of ["Clara", "David"]) assert.equal((await join(a.session.lobbyId, name, wlan)).status, 200);
-  assert.deepEqual((await nearby(elsewhere)).body.lobbies, []);
+  assert.equal(await waiting(elsewhere), undefined);
   const full = confirmed(await command(a.session, "start", {}, elsewhere)).state;
-  const code = a.session.lobbyId;
-  db.prepare("UPDATE catan_lobbies SET network_hash = 'expired', updated_at = ? WHERE id = ?").run(Date.now() - 4 * 86400000, code);
+  db.prepare("UPDATE catan_lobbies SET updated_at = ? WHERE id = ?").run(Date.now() - 4 * 86400000, code);
   const fullRound = { lobbyId: code, name: "Nachbarschaft", id: full.game.id, phase: "map_vote", turn: 0, playerCount: 4 };
   assert.equal(confirmed(await nearby(wlan)).rounds.some(round => round.lobbyId === code), false);
   const socket = connectedPlayer(b.session);
@@ -1001,14 +1004,14 @@ test("Catan lists waiting lobbies locally and running rounds across networks, ev
   const c = await create("Startbereit", 10, wlan);
   confirmed(await command(c.session, "settings", { spectatorsAllowed: true }, wlan));
   for (const name of ["Ben", "Clara"]) assert.equal((await join(c.session.lobbyId, name, wlan)).status, 200);
-  assert.deepEqual((await nearby(wlan)).body.lobbies.map((lobby) => lobby.player_count), [3]);
+  assert.equal(confirmed(await nearby(elsewhere)).lobbies.find(lobby => lobby.id === c.session.lobbyId).player_count, 3);
   assert.equal(confirmed(await nearby(elsewhere)).rounds.some((round) => round.lobbyId === c.session.lobbyId), false);
   const started = confirmed(await command(c.session, "start", {}, wlan)).state;
   connectedPlayer(c.session);
   const active = { lobbyId: c.session.lobbyId, name: "Startbereit", id: started.game.id, phase: "map_vote", turn: 0, playerCount: 3 };
   for (const ip of [wlan, elsewhere]) {
     const listing = confirmed(await nearby(ip));
-    assert.deepEqual(listing.lobbies, []);
+    assert.equal(listing.lobbies.some(lobby => [code, c.session.lobbyId].includes(lobby.id)), false);
     assert.deepEqual(listing.rounds.filter((round) => [code, c.session.lobbyId].includes(round.lobbyId)), [active, fullRound]);
   }
   socket.ping = new Date(Date.now() - 120000);

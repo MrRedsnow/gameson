@@ -48,20 +48,22 @@ const move = (session, roundId, action) => command(session, "move", { move: { ..
 const gameInDB = (id) => JSON.parse(db.prepare("SELECT game FROM slf_lobbies WHERE id = ?").get(id).game);
 const replaceGame = (id, game) => db.prepare("UPDATE slf_lobbies SET game = ? WHERE id = ?").run(JSON.stringify(game), id);
 
-test("freie Lobby-Einstellungen, Authentifizierung, Nähe, Hostwechsel und Entfernen", async () => {
+test("freie Lobby-Einstellungen, Authentifizierung, weltweite Lobbyliste, Hostwechsel und Entfernen", async () => {
   const wlan = "203.0.113.9"; const a = await create("Wortakrobaten", undefined, wlan);
+  const elsewhere = "198.51.100.9";
   assert.equal(a.state.lobby.settings.timerSeconds, 120); assert.deepEqual(a.state.lobby.settings.columns, ["Stadt", "Land", "Fluss", "Tier", "Beruf"]);
   assert.equal((await command(a.session, "start")).status, 400);
   assert.equal((await join("WORTAKROBATEN", " anna ")).status, 409);
-  const b = (await join(a.session.lobbyId.toLowerCase(), "Ben")).body;
+  const b = (await join(a.session.lobbyId.toLowerCase(), "Ben", elsewhere)).body;
   assert.equal((await get({ ...a.session, token: "invalid" })).status, 401);
   assert.equal((await post({ action: "start", lobbyId: a.session.lobbyId })).status, 401);
   for (const action of ["settings", "start", "timer", "remove", "reset"]) assert.equal((await command(b.session, action)).status, 403, action);
   assert.equal((await command(a.session, "settings", { settings: { columns: ["Essen", "Beruf"], timerSeconds: null, rounds: 3 } })).status, 200);
   assert.deepEqual((await get(b.session)).body.lobby.settings, { columns: ["Essen", "Beruf"], timerSeconds: null, rounds: 3 });
   assert.deepEqual((await nearby(wlan)).body.lobbies.map((lobby) => lobby.id), [a.session.lobbyId]);
-  assert.deepEqual((await nearby("elsewhere")).body.lobbies, []);
+  assert.deepEqual((await nearby(elsewhere)).body.lobbies, [{ id: a.session.lobbyId, name: "Wortakrobaten", player_count: 2 }]);
   await command(a.session, "settings", { discoverable: false }); assert.deepEqual((await nearby(wlan)).body.lobbies, []);
+  assert.deepEqual((await nearby(elsewhere)).body.lobbies, []);
   assert.equal((await command(a.session, "remove", { playerId: b.state.me.id })).status, 200);
   assert.equal((await get(b.session)).status, 401);
   const c = (await join(a.session.lobbyId, "Clara")).body;
@@ -75,6 +77,7 @@ test("22 parallele Spieler behalten Antworten; verzögerte Saves überschreiben 
   assert.ok(joins.every((r) => r.status === 200), joins.map((r) => r.body.error).join(", "));
   const people = [a, ...joins.map((r) => r.body)];
   assert.equal((await join(a.session.lobbyId, "Zu viel")).status, 409);
+  assert.equal((await nearby("198.51.100.9")).body.lobbies.some(lobby => lobby.id === a.session.lobbyId), false);
   const started = await command(a.session, "start"); assert.equal(started.status, 200);
   const roundId = started.body.state.game.round.id; const letter = started.body.state.game.round.letter;
   const saves = await Promise.all(people.map((person, i) => move(person.session, roundId, { type: "answers", values: [`${letter}stadt ${i}`, `${letter}land ${i}`], sequence: 1 })));

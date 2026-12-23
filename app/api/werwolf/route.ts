@@ -25,7 +25,7 @@ type LobbyRow = {
   wolf_count: number; selected_roles: string; mayor_enabled: number; mayor_player_id: string | null; discoverable: number; audio_mode: "all" | "host"; audio_gap_seconds: number; revision: number; match_number: number;
   night: number; runoff_round: number; pending_wolf_victim_id: string | null; pending_heal_id: string | null; pending_poison_id: string | null;
   pending_hunter_id: string | null; winner: string | null; resolution_source: "night" | "day" | null; reserve_roles: string; phase_started_at: number;
-  network_hash: string; created_at: number; updated_at: number;
+  created_at: number; updated_at: number;
 };
 
 type PlayerRow = {
@@ -76,11 +76,6 @@ function secureIndex(length: number) {
 function networkPrefix(request: Request) {
   const value = (request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0] ?? "local-preview").trim();
   return value.includes(":") ? value.split(":").slice(0, 4).join(":") : value;
-}
-
-async function networkHash(request: Request, offset = 0) {
-  const bucket = Math.floor(Date.now() / DISCOVERY_WINDOW) + offset;
-  return digest(`gameson-werewolf-nearby-v1|${networkPrefix(request)}|${bucket}`);
 }
 
 async function rateLimit(request: Request, action: string, max = 30) {
@@ -337,16 +332,21 @@ export async function GET(request: Request) {
   try {
     await ensureSchema(); const url = new URL(request.url); const action = url.searchParams.get("action") ?? "state"; const db = getD1();
     if (action === "nearby") {
-      await cleanupDatabase(db); const [current, previous] = await Promise.all([networkHash(request), networkHash(request, -1)]);
-      const result = await db.prepare("SELECT l.id, l.name, (SELECT COUNT(*) FROM werewolf_players p WHERE p.lobby_id = l.id AND p.removed = 0) AS player_count FROM werewolf_lobbies l WHERE l.discoverable = 1 AND l.status = 'waiting' AND l.network_hash IN (?, ?) ORDER BY l.updated_at DESC LIMIT 8").bind(current, previous).all();
+      await cleanupDatabase(db);
+      const result = await db.prepare(`
+        SELECT l.id, l.name, COUNT(*) AS player_count
+        FROM werewolf_lobbies l JOIN werewolf_players p ON p.lobby_id = l.id AND p.removed = 0
+        WHERE l.discoverable = 1 AND l.status = 'waiting' AND l.updated_at > ?
+        GROUP BY l.id HAVING COUNT(*) < 22
+        ORDER BY l.created_at DESC, l.id
+      `).bind(Date.now() - DISCOVERY_WINDOW).all();
       return reply({ lobbies: result.results ?? [] });
     }
     const lobbyId = cleanText(url.searchParams.get("lobbyId"), 64); const auth = await authenticate(request, lobbyId); if (!auth) return fail("Deine Werwolf-Sitzung ist nicht mehr gültig.", 401);
     const now = Date.now(); const { player, lobby } = auth;
     if (now - player.last_seen > 12000) {
-      const nextNetwork = player.is_host ? await networkHash(request) : lobby.network_hash;
       const heartbeats = [db.prepare("UPDATE werewolf_players SET last_seen = ? WHERE id = ?").bind(now, player.id)];
-      if (lobby.status !== "results") heartbeats.push(db.prepare("UPDATE werewolf_lobbies SET updated_at = ?, network_hash = CASE WHEN host_player_id = ? THEN ? ELSE network_hash END WHERE id = ?").bind(now, player.id, nextNetwork, lobby.id));
+      if (lobby.status !== "results") heartbeats.push(db.prepare("UPDATE werewolf_lobbies SET updated_at = ? WHERE id = ?").bind(now, lobby.id));
       await db.batch(heartbeats);
     }
     const players = await activePlayers(lobby.id); const actors = await phaseActors(lobby); const isActor = actors.some((item) => item.id === player.id); const candidates = isActor ? await actionCandidates(lobby, player, players) : [];
@@ -386,7 +386,7 @@ export async function POST(request: Request) {
       const lobbyId = crypto.randomUUID(); const playerId = crypto.randomUUID(); const token = makeToken(); const now = Date.now();
       await db.batch([
         // Announcements default to the host's device: in large groups most phones never activate their own sound.
-        db.prepare("INSERT INTO werewolf_lobbies (id, name, normalized_name, status, phase, host_player_id, wolf_count, selected_roles, mayor_enabled, discoverable, audio_mode, revision, match_number, night, runoff_round, reserve_roles, phase_started_at, network_hash, created_at, updated_at) VALUES (?, ?, ?, 'waiting', 'waiting', ?, 1, '[]', 1, 1, 'host', 1, 0, 0, 0, '[]', ?, ?, ?, ?)").bind(lobbyId, name, normalized, playerId, now, await networkHash(request), now, now),
+        db.prepare("INSERT INTO werewolf_lobbies (id, name, normalized_name, status, phase, host_player_id, wolf_count, selected_roles, mayor_enabled, discoverable, audio_mode, revision, match_number, night, runoff_round, reserve_roles, phase_started_at, network_hash, created_at, updated_at) VALUES (?, ?, ?, 'waiting', 'waiting', ?, 1, '[]', 1, 1, 'host', 1, 0, 0, 0, '[]', ?, '', ?, ?)").bind(lobbyId, name, normalized, playerId, now, now, now),
         db.prepare("INSERT INTO werewolf_players (id, lobby_id, name, normalized_name, token_hash, is_host, removed, alive, revealed, charmed, elder_shield, heal_potion, poison_potion, joined_at, last_seen) VALUES (?, ?, ?, ?, ?, 1, 0, 1, 0, 0, 0, 0, 0, ?, ?)").bind(playerId, lobbyId, playerName, normalizeName(playerName), await digest(token), now, now),
       ]);
       return reply({ lobbyId, token }, 201);

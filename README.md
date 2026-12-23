@@ -27,10 +27,9 @@ browser for up to 365 days. Other games and local Catan remain unranked.
 | **Stadt Land Fluss** | 2–22 | One device per player, online | `/stadt-land-fluss` |
 
 Online players join through invitation links, QR codes, lobby codes or group
-names. Games with nearby discovery can list waiting rooms on the same network.
-Baintpall automatically lists open online rooms when joining. Hosts can hide
-their rooms from discovery and use codes or links. The home screen offers
-installation as a PWA.
+names. Public waiting rooms with open seats are listed worldwide. Hosts can
+hide their rooms from discovery and share codes or links instead. The home
+screen offers installation as a PWA.
 Local games work offline after their pages and assets have been loaded online;
 Catan, HIVE and Core Ball also save local progress after every move. Keep local Imposter
 and Werwolf games open: reloading resets the current match. Online games require
@@ -76,7 +75,7 @@ server state.
 
 ### Catan in play
 
-**Lobby beitreten** shows nearby waiting lobbies. Spectating starts disabled,
+**Lobby beitreten** shows public waiting lobbies worldwide. Spectating starts disabled,
 including for existing saves. The host can enable **Zuschauen erlauben** in
 the lobby or during play. Players see a notice when that setting changes.
 A new round or host change resets permission. Revoking permission stops

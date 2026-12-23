@@ -242,8 +242,8 @@ function LobbyJoin({ code, busy, profileName, onCodeChange, onJoin }: {
         <Button type="submit" className="catan-primary" disabled={busy}>{busy ? "Verbindung wird hergestellt …" : "Beitreten"}</Button>
       </>}
     </form>
-    {!normalizedCode && nearby.length > 0 && <section className="nearby-section" aria-label="Lobbys in deiner Nähe">
-      <div className="section-heading"><strong>In deiner Nähe</strong><span>automatisch erkannt</span></div>
+    {!normalizedCode && nearby.length > 0 && <section className="nearby-section" aria-label="Öffentliche Lobbys">
+      <div className="section-heading"><strong>Öffentliche Lobbys</strong><span>weltweit</span></div>
       <div className="nearby-list">{nearby.map((item) => <button type="button" key={item.id} onClick={() => onCodeChange(item.id)}>
         <span className="nearby-pulse" /><span><strong>{item.name}</strong><small>{item.player_count} von {item.capacity} Personen</small></span><b>→</b>
       </button>)}</div>
@@ -545,7 +545,7 @@ function CatanEntry() {
           onRename={(playerName) => post("rename", { playerName })} onColorChange={changePreferredColor}
           onRemove={isHost ? (playerId) => void post("remove", { playerId }) : undefined} />
         <div className="catan-target"><div><strong>Eure Spielregeln</strong><p aria-live="polite">{tierLabel(playerTier)} {playerMode === "auto" ? "· automatisch" : "· manuell gewählt"}</p><p aria-live="polite">{islandLabels[islandTier]}{islandSize === "auto" ? " · automatisch" : ""}</p><p aria-live="polite">Kartendesign · {CATAN_MAP_THEME_LABELS[mapTheme]}</p><p aria-live="polite">Tageszeit in 3D · {CATAN_TIME_OF_DAY_LABELS[timeOfDay]}</p><p>Siegpunktziel {state.lobby.targetPoints}</p>
-          <p aria-live="polite">{state.lobby.discoverable ? "Lobby in der Nähe sichtbar" : "Lobby ausgeblendet"} · {state.lobby.spectatorsAllowed ? `Zuschauen ${audience} erlaubt` : "Zuschauen aus"}</p>
+          <p aria-live="polite">{state.lobby.discoverable ? "Weltweit sichtbar" : "Lobby ausgeblendet"} · {state.lobby.spectatorsAllowed ? `Zuschauen ${audience} erlaubt` : "Zuschauen aus"}</p>
         </div></div>
         {isHost ? <Button className="catan-primary" disabled={busy || missingPlayers > 0 || memberCount > max} onClick={() => void post("start")}><Flag />{missingPlayers > 0 ? waitingFor : "Partie starten"}</Button> : <p className="catan-muted" aria-live="polite">{missingPlayers > 0 ? `${waitingFor}.` : "Die Spielleitung kann die Partie starten."}</p>}
       </section><LobbyLeaveButton busy={busy} onClick={() => setLeaveOpen(true)} /><CatanRules />
@@ -605,8 +605,8 @@ function CatanEntry() {
         </div>
         <TargetPoints value={state.lobby.targetPoints} onChange={(targetPoints) => void post("settings", { targetPoints })} disabled={busy} />
         <div className="catan-target catan-discoverable">
-          <label htmlFor="catan-discoverable"><strong>Lobby in der Nähe anzeigen</strong>
-            <small>Vor dem Start findet euer Netzwerk die Lobby. Ist Zuschauen erlaubt, erscheint die laufende Runde in der weltweiten Liste.</small>
+          <label htmlFor="catan-discoverable"><strong>Lobby weltweit anzeigen</strong>
+            <small>Alle können eure Lobby vor dem Start finden. Die laufende Runde erscheint nur in der Liste, wenn du Zuschauen erlaubst.</small>
           </label>
           <Switch id="catan-discoverable" checked={state.lobby.discoverable} disabled={busy} onCheckedChange={(discoverable) => void post("settings", { discoverable })} />
         </div>
@@ -634,7 +634,7 @@ function CatanEntry() {
           <form onSubmit={(event) => { event.preventDefault(); void enter("create", String(new FormData(event.currentTarget).get("playerName") ?? "")); }}>
             <PlayerNameField profileName={profileName} placeholder="Wie heißt du?" />
             <label className="catan-field" htmlFor="catan-group-name"><span>Gruppenname</span><Input id="catan-group-name" required minLength={2} maxLength={32} autoComplete="off" value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="Zum Beispiel: Inselrunde" /></label>
-            <p className="catan-muted">Euer Netzwerk sieht den Gruppennamen. Zuschauen ist ausgeschaltet. Beides kannst du in den Lobby-Einstellungen ändern.</p>
+            <p className="catan-muted">Euer Gruppenname ist weltweit sichtbar. Du kannst die Lobby in den Einstellungen ausblenden. Zuschauen ist ausgeschaltet.</p>
             <TargetPoints value={target} onChange={setTarget} disabled={busy} />
             <Button type="submit" className="catan-primary" disabled={busy}>{busy ? "Verbindung wird hergestellt …" : "Lobby erstellen"}</Button>
           </form>}

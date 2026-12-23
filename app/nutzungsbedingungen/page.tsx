@@ -26,7 +26,7 @@ export default function Nutzungsbedingungen() {
 
     <h2>Lobbys und Spielregeln</h2>
     <p>Teile den Lobbycode oder Einladungslink nur mit den Personen, die du einladen möchtest.
-      In Catan ist die wartende Lobby standardmäßig im selben Netzwerk sichtbar. Du kannst sie ausblenden.</p>
+      Wartende Online-Lobbys sind standardmäßig weltweit sichtbar. Die Spielleitung kann sie aus der Suche ausblenden.</p>
     <p>Das Zuschauen ist bei Catan zunächst ausgeschaltet. Stimmt euch ab, bevor die Spielleitung
       „Zuschauen erlauben“ aktiviert. In sichtbaren Lobbys können dann alle zuschauen, in ausgeblendeten
       Lobbys Personen mit dem Code oder Link. Sie sehen eure Rundennamen und öffentlichen Spielzüge.

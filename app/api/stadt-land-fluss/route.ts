@@ -2,8 +2,9 @@ import { ensureSchema, getD1 } from "../../../db";
 import { applySlfAction, changeSlfTimer, createSlfGame, DEFAULT_COLUMNS, DEFAULT_TIMER_SECONDS, expireSlfRound, MAX_PLAYERS, randomIndex, slfView, validateSettings, validateTimer, type SlfAction, type SlfGame, type SlfSettings, type SlfState } from "../../../lib/stadt-land-fluss";
 
 export const runtime = "edge";
+const DISCOVERY_WINDOW = 15 * 60 * 1000;
 type Member = { id: string; name: string; tokenHash: string };
-type Lobby = { id: string; name: string; normalized_name: string; host_player_id: string; settings: string; members: string; game: string | null; discoverable: number; network_hash: string; revision: number; created_at: number; updated_at: number };
+type Lobby = { id: string; name: string; normalized_name: string; host_player_id: string; settings: string; members: string; game: string | null; discoverable: number; revision: number; created_at: number; updated_at: number };
 const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const fail = (error: string, status = 400) => reply({ error }, status);
 const clean = (value: unknown, max: number) => typeof value === "string" ? value.normalize("NFKC").trim().replace(/\s+/g, " ").slice(0, max) : "";
@@ -14,11 +15,6 @@ const settingsOf = (lobby: Lobby): SlfSettings => JSON.parse(lobby.settings);
 const readLobby = (id: string) => getD1().prepare("SELECT * FROM slf_lobbies WHERE id = ?").bind(id).first<Lobby>();
 async function digest(value: string) { const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)); return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join(""); }
 function token() { return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join(""); }
-async function networkHash(request: Request, offset = 0) {
-  const ip = (request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0] ?? "local-preview").trim();
-  const prefix = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
-  return digest(`slf-nearby|${prefix}|${Math.floor(Date.now() / 900000) + offset}`);
-}
 async function authenticatedHash(request: Request) {
   const auth = request.headers.get("authorization") ?? "";
   return auth.startsWith("Bearer ") && auth.length < 200 ? digest(auth.slice(7)) : "";
@@ -46,9 +42,13 @@ export async function GET(request: Request) {
   try {
     await ensureSchema(); const url = new URL(request.url);
     if (url.searchParams.get("nearby") === "1") {
-      const hashes = await Promise.all([networkHash(request), networkHash(request, -1)]);
-      const rows = await getD1().prepare("SELECT id, name, members FROM slf_lobbies WHERE discoverable = 1 AND game IS NULL AND network_hash IN (?, ?) ORDER BY updated_at DESC LIMIT 8").bind(...hashes).all<Pick<Lobby, "id" | "name" | "members">>();
-      return reply({ lobbies: (rows.results ?? []).map((row: Pick<Lobby, "id" | "name" | "members">) => ({ id: row.id, name: row.name, player_count: JSON.parse(row.members).length as number })).filter((row: { player_count: number }) => row.player_count < MAX_PLAYERS) });
+      const rows = await getD1().prepare(`
+        SELECT id, name, json_array_length(members) AS player_count
+        FROM slf_lobbies
+        WHERE discoverable = 1 AND game IS NULL AND updated_at > ? AND json_array_length(members) BETWEEN 1 AND ? - 1
+        ORDER BY created_at DESC, id
+      `).bind(Date.now() - DISCOVERY_WINDOW, MAX_PLAYERS).all();
+      return reply({ lobbies: rows.results ?? [] });
     }
     const id = clean(url.searchParams.get("lobby"), 40); if (!id) return fail("Der Lobbycode fehlt.");
     const hash = await authenticatedHash(request);
@@ -58,8 +58,7 @@ export async function GET(request: Request) {
       const game = gameOf(lobby);
       if (game && expireSlfRound(game, Date.now())) { lobby.game = JSON.stringify(game); if (!await save(lobby)) continue; }
       // Presence writes do not invalidate game revisions or compete with answer saves.
-      const network = me.id === lobby.host_player_id && !game ? await networkHash(request) : lobby.network_hash;
-      if (network !== lobby.network_hash || Date.now() - lobby.updated_at > 60000) await getD1().prepare("UPDATE slf_lobbies SET updated_at = ?, network_hash = ? WHERE id = ?").bind(Date.now(), network, id).run();
+      if (Date.now() - lobby.updated_at > 60000) await getD1().prepare("UPDATE slf_lobbies SET updated_at = ? WHERE id = ?").bind(Date.now(), id).run();
       return reply(view(lobby, me));
     }
     return fail("Die Lobby wird gerade aktualisiert. Bitte versuche es gleich noch einmal.", 409);
@@ -84,8 +83,8 @@ export async function POST(request: Request) {
         for (let attempt = 0; attempt < 5; attempt++) {
           const id = Array.from({ length: 6 }, () => alphabet[randomIndex(alphabet.length)]).join("");
           try {
-            await getD1().prepare("INSERT INTO slf_lobbies (id, name, normalized_name, host_player_id, settings, members, discoverable, network_hash, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 1, ?, ?)")
-              .bind(id, lobbyName, normalize(lobbyName), member.id, JSON.stringify(settings), JSON.stringify([member]), await networkHash(request), Date.now(), Date.now()).run();
+            await getD1().prepare("INSERT INTO slf_lobbies (id, name, normalized_name, host_player_id, settings, members, discoverable, network_hash, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, '', 1, ?, ?)")
+              .bind(id, lobbyName, normalize(lobbyName), member.id, JSON.stringify(settings), JSON.stringify([member]), Date.now(), Date.now()).run();
             return reply({ session: { lobbyId: id, token: secret }, state: view((await readLobby(id))!, member) });
           } catch (e) { if (!String(e).includes("UNIQUE")) throw e; if (String(e).includes("normalized_name")) return fail("Dieser Gruppenname ist schon vergeben.", 409); }
         }

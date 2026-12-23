@@ -19,11 +19,6 @@ function canonicalJson(value: unknown): string {
   if (value && typeof value === "object") return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(",")}}`;
   return JSON.stringify(value);
 }
-async function networkHash(request: Request, offset = 0) {
-  const ip = (request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0] ?? "local-preview").trim();
-  const prefix = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
-  return digestCoreBallToken(`core-ball-nearby|${prefix}|${Math.floor(Date.now() / 900000) + offset}`);
-}
 async function authenticatedHash(request: Request) {
   const auth = request.headers.get("authorization") ?? "";
   return /^Bearer [a-f0-9]{64}$/.test(auth) ? digestCoreBallToken(auth.slice(7)) : "";
@@ -56,18 +51,22 @@ export async function GET(request: Request) {
   try {
     await ensureSchema(); const url = new URL(request.url);
     if (url.searchParams.get("nearby") === "1") {
-      const hashes = await Promise.all([networkHash(request), networkHash(request, -1)]);
-      const rows = await getD1().prepare("SELECT id, name, members FROM core_ball_lobbies WHERE discoverable = 1 AND game IS NULL AND network_hash IN (?, ?) AND updated_at > ? ORDER BY updated_at DESC LIMIT 8")
-        .bind(...hashes, Date.now() - 120000).all<Pick<CoreBallLobby, "id" | "name" | "members">>();
-      return reply({ lobbies: (rows.results ?? []).map((row: Pick<CoreBallLobby, "id" | "name" | "members">) => ({ id: row.id, name: row.name, player_count: (JSON.parse(row.members) as CoreBallMember[]).filter((member) => !member.removed).length })).filter((row: { player_count: number }) => row.player_count < 8), serverReceivedAt: receivedAt, serverSentAt: Date.now() });
+      const rows = await getD1().prepare(`
+        SELECT l.id, l.name, COUNT(*) AS player_count
+        FROM core_ball_lobbies l JOIN json_each(l.members) m
+        WHERE l.discoverable = 1 AND l.game IS NULL AND l.updated_at > ?
+          AND COALESCE(json_extract(m.value, '$.removed'), 0) = 0
+        GROUP BY l.id HAVING COUNT(*) < 8
+        ORDER BY l.created_at DESC, l.id
+      `).bind(receivedAt - 120000).all();
+      return reply({ lobbies: rows.results ?? [], serverReceivedAt: receivedAt, serverSentAt: Date.now() });
     }
     const id = clean(url.searchParams.get("lobby"), 40).toUpperCase(); if (!id) return fail("Der Lobbycode fehlt.");
     const lobby = await readCoreBallLobby(id, getD1()); if (!lobby) return fail("Diese Lobby gibt es nicht mehr.", 404);
     const hash = await authenticatedHash(request); const me = coreBallLobbyMembers(lobby).find((member) => member.tokenHash === hash);
     if (!me) return fail("Bitte tritt der Lobby erneut bei.", 401);
-    const network = me.id === lobby.host_player_id && !lobby.game ? await networkHash(request) : lobby.network_hash;
-    if (network !== lobby.network_hash || Date.now() - lobby.updated_at > 60000) {
-      await getD1().prepare("UPDATE core_ball_lobbies SET updated_at = ?, network_hash = ? WHERE id = ? AND revision = ?").bind(Date.now(), network, id, lobby.revision).run();
+    if (Date.now() - lobby.updated_at > 60000) {
+      await getD1().prepare("UPDATE core_ball_lobbies SET updated_at = ? WHERE id = ? AND revision = ?").bind(Date.now(), id, lobby.revision).run();
     }
     return reply(coreBallLobbyView(lobby, me, receivedAt));
   } catch { return unavailable(); }
@@ -89,16 +88,16 @@ export async function POST(request: Request) {
       if (action === "create") {
         const lobbyName = clean(body.name, 32); if (lobbyName.length < 2) return fail("Der Gruppenname braucht mindestens zwei Zeichen.");
         if (body.mode !== undefined && !validMode(body.mode)) return fail("Bitte wähle einen gültigen Spielmodus.");
-        if (body.discoverable !== undefined && typeof body.discoverable !== "boolean") return fail("Ungültige Einstellung für die Netzwerksuche.");
+        if (body.discoverable !== undefined && typeof body.discoverable !== "boolean") return fail("Ungültige Einstellung für die Sichtbarkeit der Lobby.");
         await getD1().prepare("DELETE FROM core_ball_lobbies WHERE updated_at < ?").bind(Date.now() - 7 * 86400000).run();
-        const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; const network = await networkHash(request);
+        const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         for (let attempt = 0; attempt < 5; attempt++) {
           const id = Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) => alphabet[byte % alphabet.length]).join("");
           const now = Date.now();
-          const lobby: CoreBallLobby = { id, name: lobbyName, normalized_name: normalize(lobbyName), host_player_id: member.id, settings: JSON.stringify({ mode: body.mode ?? "coop" }), members: JSON.stringify([member]), game: null, discoverable: body.discoverable === false ? 0 : 1, network_hash: network, revision: 1, created_at: now, updated_at: now };
+          const lobby: CoreBallLobby = { id, name: lobbyName, normalized_name: normalize(lobbyName), host_player_id: member.id, settings: JSON.stringify({ mode: body.mode ?? "coop" }), members: JSON.stringify([member]), game: null, discoverable: body.discoverable === false ? 0 : 1, revision: 1, created_at: now, updated_at: now };
           try {
-            await getD1().prepare("INSERT INTO core_ball_lobbies (id, name, normalized_name, host_player_id, settings, members, game, discoverable, network_hash, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, 1, ?, ?)")
-              .bind(id, lobby.name, lobby.normalized_name, member.id, lobby.settings, lobby.members, lobby.discoverable, network, now, now).run();
+            await getD1().prepare("INSERT INTO core_ball_lobbies (id, name, normalized_name, host_player_id, settings, members, game, discoverable, network_hash, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, '', 1, ?, ?)")
+              .bind(id, lobby.name, lobby.normalized_name, member.id, lobby.settings, lobby.members, lobby.discoverable, now, now).run();
             await publishCoreBallLobby(lobby);
             return reply({ session: { lobbyId: id, token: secret }, state: coreBallLobbyView(lobby, member, receivedAt) });
           } catch (error) {
@@ -145,7 +144,7 @@ export async function POST(request: Request) {
         if (game) return fail("Diese Einstellung kann nur in der wartenden Lobby geändert werden.");
         if (body.mode === undefined && body.discoverable === undefined) return fail("Bitte wähle eine Einstellung.");
         if (body.mode !== undefined && !validMode(body.mode)) return fail("Bitte wähle einen gültigen Spielmodus.");
-        if (body.discoverable !== undefined && typeof body.discoverable !== "boolean") return fail("Ungültige Einstellung für die Netzwerksuche.");
+        if (body.discoverable !== undefined && typeof body.discoverable !== "boolean") return fail("Ungültige Einstellung für die Sichtbarkeit der Lobby.");
         if (body.mode !== undefined) lobby.settings = JSON.stringify({ mode: body.mode });
         if (body.discoverable !== undefined) lobby.discoverable = body.discoverable ? 1 : 0;
       } else if (action === "start") {

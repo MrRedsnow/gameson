@@ -90,17 +90,19 @@ async function shoot(session, collision = false) {
   return move(session, { type: "shoot", firedAt: now });
 }
 
-test("D1 migration is repeatable, private sessions and nearby lobbies follow network and settings", async () => {
+test("D1 migration is repeatable, sessions stay private and public lobbies are visible across networks", async () => {
   const wlan = "203.0.113.42"; const a = await create("Core Ball Discovery", {}, wlan);
+  const elsewhere = "198.51.100.9";
   assert.equal(a.session.token.length, 64); assert.equal(a.state.me.commandSeq, 0);
   assert.equal(a.state.lobby.settings.mode, "coop");
   assert.ok(!JSON.stringify(a.state).includes("tokenHash")); assert.ok(!JSON.stringify(a.state).includes(a.session.token)); assert.ok(!JSON.stringify(a.state).includes("payloadHash"));
   assert.equal((await get({ ...a.session, token: "invalid" })).status, 401);
   assert.deepEqual((await nearby(wlan)).body.lobbies.map((lobby) => lobby.id), [a.session.lobbyId]);
-  assert.deepEqual((await nearby("another-network")).body.lobbies, []);
+  assert.deepEqual((await nearby(elsewhere)).body.lobbies, [{ id: a.session.lobbyId, name: "Core Ball Discovery", player_count: 1 }]);
   assert.equal((await command(a.session, "start")).status, 400);
   assert.equal((await command(a.session, "settings", { discoverable: false, mode: "competitive" })).status, 200);
   assert.deepEqual((await nearby(wlan)).body.lobbies, []);
+  assert.deepEqual((await nearby(elsewhere)).body.lobbies, []);
   assert.equal((await get(a.session)).body.lobby.settings.mode, "competitive");
   assert.equal((await join(a.session.lobbyId, " ANNA ")).status, 409);
   assert.equal((await join("core ball discovery", "Ben")).status, 200);
@@ -113,6 +115,7 @@ test("concurrent joins preserve the eight-seat cap and ordered members", async (
   assert.deepEqual(results.map((result) => result.status).sort(), [200, 409]);
   const state = (await get(a.session)).body;
   assert.equal(state.members.length, 8); assert.equal(state.members[0].id, a.state.me.id);
+  assert.equal((await nearby("198.51.100.9")).body.lobbies.some(lobby => lobby.id === a.session.lobbyId), false);
 });
 
 test("successful commands replay before revision checks, conflicting payloads and sequences never commit", async () => {
@@ -277,6 +280,7 @@ test("a new departure receipt survives eviction of eight older former members", 
   const members = JSON.parse(row.members);
   assert.equal(members.filter((member) => member.removed).length, 8);
   assert.equal(members.filter((member) => !member.removed).length, 1);
+  assert.equal((await nearby("198.51.100.9")).body.lobbies.find(lobby => lobby.id === a.session.lobbyId).player_count, 1);
   assert.equal(members.at(-1).id, newcomer.state.me.id);
   assert.ok(!members.some((member) => member.id === previous[0].state.me.id), "evict the oldest departure, preserving the newest receipt");
 });

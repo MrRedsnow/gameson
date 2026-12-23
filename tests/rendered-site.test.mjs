@@ -327,7 +327,7 @@ test("fragt beim Start aus der Spielauswahl nach einer gespeicherten Online-Rund
   assert.match(css, /\.resume-countdown-bar span \{[^}]*animation:resume-drain 4s linear forwards;/);
 });
 
-test("zeigt wartende Catan-Lobbys im selben Netzwerk und nur freigegebene laufende Runden weltweit", async () => {
+test("zeigt öffentliche Catan-Lobbys und freigegebene laufende Runden weltweit", async () => {
   const [catanSource, routeSource, schemaSource, dbSource, css] = await Promise.all([
     readFile(new URL("../app/catan/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/catan/route.ts", import.meta.url), "utf8"),
@@ -336,15 +336,15 @@ test("zeigt wartende Catan-Lobbys im selben Netzwerk und nur freigegebene laufen
     readFile(new URL("../app/catan/catan.css", import.meta.url), "utf8"),
   ]);
   assert.match(catanSource, /\/api\/catan\?nearby=1/);
-  assert.match(catanSource, /In deiner Nähe/);
-  assert.match(catanSource, /Lobby in der Nähe anzeigen/);
+  assert.match(catanSource, /Öffentliche Lobbys/);
+  assert.match(catanSource, /Lobby weltweit anzeigen/);
   assert.match(catanSource, /Zuschauen erlauben/);
   assert.match(catanSource, /Zuschauen ist ausgeschaltet/);
   assert.match(catanSource, /Laufende Runden/);
   assert.doesNotMatch(catanSource, /Lobbyübersicht öffnen/);
   assert.match(catanSource, /setInterval\(load, 10000\)/);
   assert.match(routeSource, /searchParams\.get\("nearby"\) === "1"/);
-  assert.match(routeSource, /discoverable = 1 AND game IS NULL AND network_hash IN \(\?, \?\)/);
+  assert.match(routeSource, /discoverable = 1 AND game IS NULL AND updated_at > \?/);
   assert.match(routeSource, /discoverable = 1 AND spectators_allowed = 1 AND game IS NOT NULL/);
   assert.match(dbSource, /ALTER TABLE catan_lobbies ADD COLUMN spectators_allowed INTEGER DEFAULT 0 NOT NULL/);
   assert.match(schemaSource, /networkHash: text\("network_hash"\)\.notNull\(\)\.default\(""\)/);

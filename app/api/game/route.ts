@@ -7,7 +7,7 @@ export const runtime = "edge";
 type LobbyRow = {
   id: string; name: string; normalized_name: string; status: "waiting" | "revealing" | "voting" | "results";
   host_player_id: string; content_mode: ContentMode; pool: string; imposter_count: number; imposter_overridden: number;
-  discoverable: number; revision: number; network_hash: string; round_number: number; finished_at: number | null; created_at: number; updated_at: number;
+  discoverable: number; revision: number; round_number: number; finished_at: number | null; created_at: number; updated_at: number;
 };
 type PlayerRow = { id: string; lobby_id: string; name: string; normalized_name: string; token_hash: string; is_host: number; removed: number; joined_at: number; last_seen: number };
 
@@ -36,11 +36,6 @@ function networkPrefix(request: Request) {
   const value = (request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0] ?? "local-preview").trim();
   if (value.includes(":")) return value.split(":").slice(0, 4).join(":");
   return value;
-}
-
-async function networkHash(request: Request, offset = 0) {
-  const bucket = Math.floor(Date.now() / DISCOVERY_WINDOW) + offset;
-  return digest(`imposter-nearby-v1|${networkPrefix(request)}|${bucket}`);
 }
 
 async function rateLimit(request: Request, action: string, max = 30) {
@@ -90,8 +85,13 @@ export async function GET(request: Request) {
 
     if (action === "nearby") {
       await cleanupDatabase(db);
-      const [current, previous] = await Promise.all([networkHash(request), networkHash(request, -1)]);
-      const result = await db.prepare("SELECT l.id, l.name, (SELECT COUNT(*) FROM players p WHERE p.lobby_id = l.id AND p.removed = 0) AS player_count FROM lobbies l WHERE l.discoverable = 1 AND l.status = 'waiting' AND l.network_hash IN (?, ?) ORDER BY l.updated_at DESC LIMIT 8").bind(current, previous).all<{ id: string; name: string; player_count: number }>();
+      const result = await db.prepare(`
+        SELECT l.id, l.name, COUNT(*) AS player_count
+        FROM lobbies l JOIN players p ON p.lobby_id = l.id AND p.removed = 0
+        WHERE l.discoverable = 1 AND l.status = 'waiting' AND l.updated_at > ?
+        GROUP BY l.id HAVING COUNT(*) < 22
+        ORDER BY l.created_at DESC, l.id
+      `).bind(Date.now() - DISCOVERY_WINDOW).all();
       return reply({ lobbies: result.results ?? [] });
     }
 
@@ -109,9 +109,8 @@ export async function GET(request: Request) {
 
     const now = Date.now();
     if (now - player.last_seen > 12000) {
-      const nextNetwork = player.is_host ? await networkHash(request) : lobby.network_hash;
       const heartbeats = [db.prepare("UPDATE players SET last_seen = ? WHERE id = ?").bind(now, player.id)];
-      if (lobby.status !== "results") heartbeats.push(db.prepare("UPDATE lobbies SET updated_at = ?, network_hash = CASE WHEN host_player_id = ? THEN ? ELSE network_hash END WHERE id = ?").bind(now, player.id, nextNetwork, lobby.id));
+      if (lobby.status !== "results") heartbeats.push(db.prepare("UPDATE lobbies SET updated_at = ? WHERE id = ?").bind(now, lobby.id));
       await db.batch(heartbeats);
     }
     const playersResult = await db.prepare("SELECT id, name, is_host, joined_at, last_seen FROM players WHERE lobby_id = ? AND removed = 0 ORDER BY joined_at ASC").bind(lobby.id).all<{ id: string; name: string; is_host: number; joined_at: number; last_seen: number }>();
@@ -195,7 +194,7 @@ export async function POST(request: Request) {
       else if (existing) return fail("Dieser Gruppenname ist gerade schon vergeben.", 409);
       const lobbyId = crypto.randomUUID(); const playerId = crypto.randomUUID(); const token = makeToken(); const tokenHash = await digest(token); const now = Date.now();
       await db.batch([
-        db.prepare("INSERT INTO lobbies (id, name, normalized_name, status, host_player_id, content_mode, pool, imposter_count, imposter_overridden, discoverable, revision, network_hash, round_number, created_at, updated_at) VALUES (?, ?, ?, 'waiting', ?, 'family', 'random', 1, 0, 1, 1, ?, 0, ?, ?)").bind(lobbyId, name, normalized, playerId, await networkHash(request), now, now),
+        db.prepare("INSERT INTO lobbies (id, name, normalized_name, status, host_player_id, content_mode, pool, imposter_count, imposter_overridden, discoverable, revision, network_hash, round_number, created_at, updated_at) VALUES (?, ?, ?, 'waiting', ?, 'family', 'random', 1, 0, 1, 1, '', 0, ?, ?)").bind(lobbyId, name, normalized, playerId, now, now),
         db.prepare("INSERT INTO players (id, lobby_id, name, normalized_name, token_hash, is_host, removed, joined_at, last_seen) VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)").bind(playerId, lobbyId, playerName, normalizeName(playerName), tokenHash, now, now),
       ]);
       return reply({ lobbyId, token }, 201);

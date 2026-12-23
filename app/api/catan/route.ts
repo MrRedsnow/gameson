@@ -19,14 +19,6 @@ const readLobby = (id: string) => readActiveCatanLobby(id, getD1(), publishCatan
 function token() { return Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join(""); }
 const DISCOVERY_WINDOW = 15 * 60 * 1000;
 const LOBBY_RETENTION_MS = 7 * 86400000;
-function networkPrefix(request: Request) {
-  const value = (request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0] ?? "local-preview").trim();
-  return value.includes(":") ? value.split(":").slice(0, 4).join(":") : value;
-}
-// Devices behind the same public address see each other's waiting lobbies; the time bucket lets stale entries fade out.
-async function networkHash(request: Request, offset = 0) {
-  return digest(`catan-nearby-v1|${networkPrefix(request)}|${Math.floor(Date.now() / DISCOVERY_WINDOW) + offset}`);
-}
 type Win = { gameId: string; owner: CatanSeatOwner };
 // A simultaneous profile deletion must not be followed by a stale account link.
 const ACCOUNT_EXISTS = "EXISTS (SELECT 1 FROM accounts WHERE id = ?)";
@@ -90,17 +82,16 @@ export async function GET(request: Request) {
     if (url.searchParams.get("clock") === "1") return reply({ serverNow: Date.now() });
     if (url.searchParams.get("nearby") === "1") {
       await ensureSchema();
-      const [current, previous] = await Promise.all([networkHash(request), networkHash(request, -1)]);
       const db = getD1();
-      const nearby = db.prepare(`
-        WITH nearby AS (
-          SELECT id, name, updated_at, json_array_length(members) AS player_count,
+      const waiting = db.prepare(`
+        WITH waiting AS (
+          SELECT id, name, created_at, json_array_length(members) AS player_count,
             CASE player_mode WHEN 'auto' THEN ? WHEN '5-6' THEN ? WHEN '7-8' THEN ? ELSE ? END AS capacity
-          FROM catan_lobbies WHERE discoverable = 1 AND game IS NULL AND network_hash IN (?, ?)
+          FROM catan_lobbies WHERE discoverable = 1 AND game IS NULL AND updated_at > ?
         )
-        SELECT id, name, player_count, capacity FROM nearby
-        WHERE player_count > 0 AND player_count < capacity ORDER BY updated_at DESC LIMIT 8
-      `).bind(CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS["5-6"].max, CATAN_PLAYER_TIERS["7-8"].max, CATAN_PLAYER_TIERS["3-4"].max, current, previous);
+        SELECT id, name, player_count, capacity FROM waiting
+        WHERE player_count > 0 AND player_count < capacity ORDER BY created_at DESC, id
+      `).bind(CATAN_MAX_PLAYERS, CATAN_PLAYER_TIERS["5-6"].max, CATAN_PLAYER_TIERS["7-8"].max, CATAN_PLAYER_TIERS["3-4"].max, Date.now() - DISCOVERY_WINDOW);
       const running = db.prepare(`
         SELECT id AS lobbyId, name, revision, json_extract(game, '$.id') AS id,
           json_extract(game, '$.winner') AS winner,
@@ -112,7 +103,7 @@ export async function GET(request: Request) {
         ORDER BY updated_at DESC
       `).bind(Date.now() - LOBBY_RETENTION_MS);
       // Read both lists in one transaction so a start moves the lobby between them atomically.
-      const [lobbies, candidates] = await db.batch([nearby, running]);
+      const [lobbies, candidates] = await db.batch([waiting, running]);
       const rounds = await listLiveCatanRounds(candidates.results as CatanRoundCandidate[]);
       return reply({ lobbies: lobbies.results ?? [], rounds });
     }
@@ -139,9 +130,8 @@ export async function GET(request: Request) {
       return reply(catanLobbyOverview(lobby, round));
     }
     const me = await authenticate(request, lobby); if (!me) return fail("Bitte tritt der Lobby erneut bei.", 401);
-    // Read-only polls keep long sessions alive without invalidating turn revisions; the host's polls also keep a waiting lobby discoverable on its current network.
-    const hash = me.id === lobby.host_player_id && !lobby.game ? await networkHash(request) : lobby.network_hash;
-    if (hash !== lobby.network_hash || Date.now() - lobby.updated_at > 60000) await getD1().prepare("UPDATE catan_lobbies SET updated_at = ?, network_hash = ? WHERE id = ?").bind(Date.now(), hash, id).run();
+    // Keep active sessions listed without invalidating turn revisions.
+    if (Date.now() - lobby.updated_at > 60000) await getD1().prepare("UPDATE catan_lobbies SET updated_at = ? WHERE id = ?").bind(Date.now(), id).run();
     return reply(view(lobby, me));
   } catch { return errorResponse(); }
 }
@@ -177,9 +167,9 @@ export async function POST(request: Request) {
         const existing = await getD1().prepare("SELECT id FROM catan_lobbies WHERE normalized_name = ?").bind(normalize(lobbyName)).first();
         if (existing) return fail("Dieser Gruppenname ist schon vergeben.", 409);
         try {
-          const created = await getD1().prepare("INSERT INTO catan_lobbies (id, name, normalized_name, host_player_id, target_points, members, discoverable, network_hash, revision, created_at, updated_at, player_mode, map_theme) SELECT ?, ?, ?, ?, ?, ?, 1, ?, 1, ?, ?, 'auto', ?"
+          const created = await getD1().prepare("INSERT INTO catan_lobbies (id, name, normalized_name, host_player_id, target_points, members, discoverable, revision, created_at, updated_at, player_mode, map_theme) SELECT ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, 'auto', ?"
             + (accountId ? " WHERE " + ACCOUNT_EXISTS : ""))
-            .bind(id, lobbyName, normalize(lobbyName), member.id, points, JSON.stringify([member]), await networkHash(request), Date.now(), Date.now(), DEFAULT_CATAN_MAP_THEME, ...(accountId ? [accountId] : [])).run();
+            .bind(id, lobbyName, normalize(lobbyName), member.id, points, JSON.stringify([member]), Date.now(), Date.now(), DEFAULT_CATAN_MAP_THEME, ...(accountId ? [accountId] : [])).run();
           if (!created.meta.changes) return fail("Dein Konto ist nicht mehr verfügbar. Bitte lade die Seite neu.", 409);
         } catch (e) {
           if (String(e).includes("UNIQUE")) return fail("Dieser Gruppenname ist inzwischen vergeben. Bitte wähle einen anderen.", 409);

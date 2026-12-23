@@ -46,15 +46,17 @@ async function move(session, action) {
   return post({ action: "move", lobbyId: session.lobbyId, revision: current.lobby.revision, move: { gameId: current.game.id, ply: current.game.ply, ...action } }, session);
 }
 
-test("zwei Plätze, private Tokens, Einladungen, Netzwerk-Lobbys und Hostwechsel", async () => {
+test("zwei Plätze, private Tokens, Einladungen, weltweite Lobbyliste und Hostwechsel", async () => {
   const wlan = "203.0.113.42"; const a = await create("Hive Duel", wlan);
+  const elsewhere = "198.51.100.9";
   assert.equal((await command(a.session, "start")).status, 400);
   assert.equal(a.session.token.length, 64); assert.ok(!JSON.stringify(a.state).includes("tokenHash")); assert.ok(!JSON.stringify(a.state).includes(a.session.token));
   assert.equal((await get({ ...a.session, token: "invalid" })).status, 401);
   assert.deepEqual((await nearby(wlan)).body.lobbies.map((l) => l.id), [a.session.lobbyId]);
-  assert.deepEqual((await nearby("another-network")).body.lobbies, []);
+  assert.deepEqual((await nearby(elsewhere)).body.lobbies, [{ id: a.session.lobbyId, name: "Hive Duel", player_count: 1 }]);
   assert.equal((await command(a.session, "settings", { discoverable: false })).status, 200);
   assert.deepEqual((await nearby(wlan)).body.lobbies, []);
+  assert.deepEqual((await nearby(elsewhere)).body.lobbies, []);
   assert.equal((await join(a.session.lobbyId, " ANNA ")).status, 409);
   const joined = await join("hive duel", "Ben"); assert.equal(joined.status, 200); const b = joined.body;
   assert.equal((await join(a.session.lobbyId, "Clara")).status, 409);
@@ -62,6 +64,15 @@ test("zwei Plätze, private Tokens, Einladungen, Netzwerk-Lobbys und Hostwechsel
   assert.equal((await command(a.session, "leave")).status, 200);
   assert.equal((await get(b.session)).body.lobby.hostPlayerId, b.state.me.id); assert.equal((await get(a.session)).status, 401);
   await command(b.session, "leave"); assert.equal((await get(b.session)).status, 404);
+});
+
+test("auch bei mehr als acht öffentlichen Lobbys bleiben alle freien Plätze auffindbar", async () => {
+  const rooms = [];
+  for (let i = 0; i < 10; i++) rooms.push(await create(`Duell ${i}`, "203.0.113.42"));
+  const full = rooms.pop();
+  assert.equal((await join(full.session.lobbyId, "Ben")).status, 200);
+  const listed = (await nearby("2001:db8::1")).body.lobbies;
+  assert.deepEqual(listed.map(room => room.id).sort(), rooms.map(room => room.session.lobbyId).sort());
 });
 
 test("gleichzeitiger Beitritt überschreitet die Zwei-Personen-Grenze nicht", async () => {

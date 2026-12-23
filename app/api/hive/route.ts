@@ -3,7 +3,7 @@ import { applyHiveAction, createHiveGame, type HiveAction, type HiveGame, type H
 
 export const runtime = "edge";
 type Member = { id: string; name: string; tokenHash: string };
-type Lobby = { id: string; name: string; normalized_name: string; host_player_id: string; members: string; game: string | null; discoverable: number; network_hash: string; revision: number; created_at: number; updated_at: number };
+type Lobby = { id: string; name: string; normalized_name: string; host_player_id: string; members: string; game: string | null; discoverable: number; revision: number; created_at: number; updated_at: number };
 const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const fail = (error: string, status = 400) => reply({ error }, status);
 const clean = (value: unknown, max: number) => typeof value === "string" ? value.normalize("NFKC").trim().replace(/\s+/g, " ").slice(0, max) : "";
@@ -13,11 +13,6 @@ const gameOf = (lobby: Lobby): HiveGame | null => lobby.game ? JSON.parse(lobby.
 const readLobby = (id: string) => getD1().prepare("SELECT * FROM hive_lobbies WHERE id = ?").bind(id).first<Lobby>();
 async function digest(value: string) { const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)); return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join(""); }
 function token() { return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join(""); }
-async function networkHash(request: Request, offset = 0) {
-  const ip = (request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0] ?? "local-preview").trim();
-  const prefix = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
-  return digest(`hive-nearby|${prefix}|${Math.floor(Date.now() / 900000) + offset}`);
-}
 async function authenticatedHash(request: Request) {
   const auth = request.headers.get("authorization") ?? "";
   return auth.startsWith("Bearer ") && auth.length < 200 ? digest(auth.slice(7)) : "";
@@ -44,16 +39,19 @@ export async function GET(request: Request) {
   try {
     await ensureSchema(); const url = new URL(request.url);
     if (url.searchParams.get("nearby") === "1") {
-      const hashes = await Promise.all([networkHash(request), networkHash(request, -1)]);
-      const rows = await getD1().prepare("SELECT id, name, members FROM hive_lobbies WHERE discoverable = 1 AND game IS NULL AND network_hash IN (?, ?) AND updated_at > ? ORDER BY updated_at DESC LIMIT 8").bind(...hashes, Date.now() - 120000).all<Pick<Lobby, "id" | "name" | "members">>();
-      return reply({ lobbies: (rows.results ?? []).map((row: Pick<Lobby, "id" | "name" | "members">) => ({ id: row.id, name: row.name, player_count: JSON.parse(row.members).length as number })).filter((row: { player_count: number }) => row.player_count < 2) });
+      const rows = await getD1().prepare(`
+        SELECT id, name, json_array_length(members) AS player_count
+        FROM hive_lobbies
+        WHERE discoverable = 1 AND game IS NULL AND updated_at > ? AND json_array_length(members) = 1
+        ORDER BY created_at DESC, id
+      `).bind(Date.now() - 120000).all();
+      return reply({ lobbies: rows.results ?? [] });
     }
     const id = clean(url.searchParams.get("lobby"), 40); if (!id) return fail("Der Lobbycode fehlt.");
     const lobby = await readLobby(id); if (!lobby) return fail("Diese Lobby gibt es nicht mehr.", 404);
     const hash = await authenticatedHash(request); const me = members(lobby).find((m) => m.tokenHash === hash);
     if (!me) return fail("Bitte tritt der Lobby erneut bei.", 401);
-    const network = me.id === lobby.host_player_id && !lobby.game ? await networkHash(request) : lobby.network_hash;
-    if (network !== lobby.network_hash || Date.now() - lobby.updated_at > 60000) await getD1().prepare("UPDATE hive_lobbies SET updated_at = ?, network_hash = ? WHERE id = ?").bind(Date.now(), network, id).run();
+    if (Date.now() - lobby.updated_at > 60000) await getD1().prepare("UPDATE hive_lobbies SET updated_at = ? WHERE id = ?").bind(Date.now(), id).run();
     return reply(view(lobby, me));
   } catch { return unavailable(); }
 }
@@ -74,8 +72,8 @@ export async function POST(request: Request) {
         for (let attempt = 0; attempt < 5; attempt++) {
           const id = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => alphabet[b % alphabet.length]).join("");
           try {
-            await getD1().prepare("INSERT INTO hive_lobbies (id, name, normalized_name, host_player_id, members, discoverable, network_hash, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, 1, ?, ?)")
-              .bind(id, lobbyName, normalize(lobbyName), member.id, JSON.stringify([member]), await networkHash(request), Date.now(), Date.now()).run();
+            await getD1().prepare("INSERT INTO hive_lobbies (id, name, normalized_name, host_player_id, members, discoverable, network_hash, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, '', 1, ?, ?)")
+              .bind(id, lobbyName, normalize(lobbyName), member.id, JSON.stringify([member]), Date.now(), Date.now()).run();
             return reply({ session: { lobbyId: id, token: secret }, state: view((await readLobby(id))!, member) });
           } catch (e) { if (!String(e).includes("UNIQUE")) throw e; if (String(e).includes("normalized_name")) return fail("Dieser Gruppenname ist schon vergeben.", 409); }
         }

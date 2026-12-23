@@ -16,7 +16,7 @@ export type CoreBallMember = {
 };
 export type CoreBallLobby = {
   id: string; name: string; normalized_name: string; host_player_id: string; settings: string;
-  members: string; game: string | null; discoverable: number; network_hash: string;
+  members: string; game: string | null; discoverable: number;
   revision: number; created_at: number; updated_at: number;
 };
 export type CoreBallLobbyDatabase = { prepare(sql: string): { bind(...values: unknown[]): { first<T>(): Promise<T | null> } } };

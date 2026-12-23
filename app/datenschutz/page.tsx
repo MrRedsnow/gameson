@@ -17,14 +17,14 @@ export default function Datenschutz() {
 
     <h2>Spielen und Zuschauen</h2>
     <p>Bei jedem Seitenaufruf verarbeitet der Server deine IP-Adresse und die angefragte Adresse, um die Seite auszuliefern.
-      Gameson nutzt daraus abgeleitete, zeitlich wechselnde Prüfwerte, um Lobbys im selben Netzwerk zu finden
-      und zu viele Anfragen zu begrenzen. Dafür braucht Gameson keinen GPS-Standort.
+      Um zu viele Anfragen zu begrenzen, nutzt Gameson zeitlich wechselnde Prüfwerte aus deiner IP-Adresse.
+      Die Lobbysuche ist unabhängig von deiner IP-Adresse und benötigt keinen GPS-Standort.
       Die Zugriffsprotokolle des Webservers Nginx sind für Gameson deaktiviert.</p>
     <p>Bei Onlinepartien speichert Gameson den Lobby- und Rundennamen, deinen Platz, eine Sitzungskennung
       und den Spielstand. Je nach Spiel gehören dazu etwa Rollen, Züge, Abstimmungen oder Antworten.
       Die Gruppe sieht die Angaben, die nach den jeweiligen Spielregeln sichtbar sind.</p>
-    <p>Sichtbare Lobbys können in der Spielsuche erscheinen. Bei Catan sieht dein Netzwerk vor dem Start
-      standardmäßig den Gruppennamen. Wer den Code oder Link kennt, kann die Lobby auch dann finden,
+    <p>Öffentliche Lobbys erscheinen vor dem Start weltweit in der Spielsuche. Dort sind der Lobbyname,
+      der Lobbycode und die Spielerzahl sichtbar. Wer den Code oder Link kennt, kann die Lobby auch dann finden,
       wenn die Spielleitung sie aus der Suche ausblendet. Lokale Partien bleiben auf dem Gerät.</p>
     <p><strong>Zuschauen ist bei Catan zunächst ausgeschaltet.</strong> Die Spielleitung kann es für die aktuelle
       Partie erlauben und wieder ausschalten. Bei einer sichtbaren Lobby können dann weltweit auch Außenstehende
