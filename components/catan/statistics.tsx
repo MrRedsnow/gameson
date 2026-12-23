@@ -1,16 +1,16 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
-import { Anchor, ChartColumn, ChevronDown, Handshake, Medal, PackageOpen, TrendingUp, Wheat } from "lucide-react";
+import { useMemo, useState, type CSSProperties } from "react";
+import { Anchor, ChartColumn, ChevronDown, ChevronLeft, ChevronRight, Handshake, Medal, PackageOpen, TrendingUp, Wheat } from "lucide-react";
 import {
-  PLAYER_COLORS, RESOURCE_INFO, RESOURCES, resourceCount,
-  type CatanStatistics, type CatanView, type PublicCatanPlayer,
+  PLAYER_COLORS, RESOURCE_INFO, RESOURCES, catanStatisticsAtTurn, resourceCount,
+  type CatanStatisticsView, type CatanView, type PublicCatanPlayer,
 } from "@/lib/catan";
 import { ResourceIcon } from "./resource-icon";
 import { DiceDistribution, ScoreHistory } from "./statistics-charts";
 import { PlayerPhoto } from "./player-photos";
 
-type Props = { game: CatanView; stats: CatanStatistics };
+type Props = { game: CatanView; stats: CatanStatisticsView };
 
 function PlayerName({ player }: { player: PublicCatanPlayer }) {
   return <span className="catan-stat-name">
@@ -32,6 +32,7 @@ function averageTime(ms: number, turns: number) {
 function ResourcesReport({ game, stats }: Props) {
   const [selected, setSelected] = useState("");
   const players = selected ? stats.players.filter(player => player.id === selected) : stats.players;
+  const hiddenLosses = players.some(player => player.lost === null);
   const measures = ["produced", "lost", "blocked"] as const;
   const labels = { produced: "Ertrag", lost: "Verlust", blocked: "Blockiert" };
   return <section className="catan-report">
@@ -51,13 +52,17 @@ function ResourcesReport({ game, stats }: Props) {
       <tbody>{RESOURCES.map(resource => <tr key={resource}>
         <th scope="row"><span><ResourceIcon resource={resource} />{RESOURCE_INFO[resource].label}</span></th>
         {measures.map(key => <td key={key} data-label={labels[key]}>
-          {players.reduce((sum, player) => sum + player[key][resource], 0)}
+          {key === "lost" && hiddenLosses ? "–" : players.reduce((sum, player) => sum + (player[key]?.[resource] ?? 0), 0)}
         </td>)}
       </tr>)}</tbody>
       <tfoot><tr><th scope="row">Gesamt</th>{measures.map(key => <td key={key} data-label={labels[key]}>
-        {players.reduce((sum, player) => sum + resourceCount(player[key]), 0)}
+        {players.reduce((sum, player) => {
+          const cards = player[key];
+          return sum + (cards ? resourceCount(cards) : player.lostTotal ?? 0);
+        }, 0)}
       </td>)}</tr></tfoot>
     </table>
+    {hiddenLosses && <p>„–“ bedeutet, dass die Verluste anderer bis zum Spielende nur als Summe sichtbar sind.</p>}
     <p>Der Ertrag umfasst alle beim Würfeln erhaltenen Karten. Verluste entstehen durch Abwerfen, Diebstahl, Monopol und Mogelstrafen.</p>
     <p>„Blockiert“ zeigt den möglichen Ertrag am Räuberfeld vor Prüfung des Bankbestands. Eine Siedlung zählt einfach, eine Stadt doppelt.</p>
   </section>;
@@ -85,11 +90,11 @@ function TradeReport({ game, stats }: Props) {
       </tr></tfoot>
     </table>
     <p>{trades + bank === 1 ? "Ein erfolgreicher Tausch." : (trades + bank) + " erfolgreiche Tauschgeschäfte."} Direkthandel zählt für beide Beteiligten und insgesamt einmal. Bankgeschäfte schließen Häfen ein. Geschenke zählen nicht als Handel.</p>
-    <p>Die Zugdauer umfasst auch Übergaben, Wartezeiten und Pausen ab dem Ende der Gründung. „–“ bedeutet, dass noch kein Zug abgeschlossen wurde.</p>
+    <p>Für die Zugdauer zählen nur abgeschlossene Züge, einschließlich Übergaben, Wartezeiten und Pausen. „–“ bedeutet, dass noch kein Zug abgeschlossen wurde.</p>
   </section>;
 }
 
-function Awards({ game, stats }: Props) {
+function Awards({ game, stats, provisional }: Props & { provisional: boolean }) {
   const gains = stats.players.map((_, i) => stats.points.reduce((best, point, index) =>
     index ? Math.max(best, point.scores[i] - stats.points[index - 1].scores[i]) : best, 0));
   const awards = [
@@ -99,7 +104,7 @@ function Awards({ game, stats }: Props) {
     { title: "Größter Punktezuwachs in einem Zug", Icon: TrendingUp, scores: gains, unit: ["Siegpunkt", "Siegpunkte"] },
   ];
   return <section className="catan-honors">
-    <h3>Auszeichnungen</h3>
+    <h3>{provisional ? "Vorläufige Auszeichnungen" : "Auszeichnungen"}</h3>
     {awards.map(({ title, Icon, scores, unit }) => {
       const best = Math.max(...scores);
       if (!best) return null;
@@ -112,7 +117,8 @@ function Awards({ game, stats }: Props) {
         </div>
       </article>;
     })}
-    {awards.every(award => award.scores.every(value => !value)) && <p>In dieser Partie gab es keine Auszeichnungen.</p>}
+    {awards.every(award => award.scores.every(value => !value)) && <p>{provisional ? "Noch keine Auszeichnungen." : "In dieser Partie gab es keine Auszeichnungen."}</p>}
+    {game.phase !== "finished" && <p>Bis zum Spielende zählen nur öffentliche Siegpunkte.</p>}
   </section>;
 }
 
@@ -122,16 +128,48 @@ const sections = [
   { id: "awards", title: "Ehrungen", Icon: Medal },
 ] as const;
 
+function StatisticsTimeline({ game, turn, onChange }: { game: CatanView; turn: number; onChange: (turn: number) => void }) {
+  const live = game.phase !== "finished";
+  const latest = turn === game.turn;
+  const label = turn ? `Zug ${turn} von ${game.turn}` : "Gründung";
+  return <div className="catan-stat-timeline" role="group" aria-label="Stand der Auswertung">
+    <strong>{label}</strong>
+    <div className="catan-stat-seek">
+      <button type="button" aria-label="Vorheriger Zug" disabled={!turn} onClick={() => onChange(turn - 1)}>
+        <ChevronLeft aria-hidden="true" />
+      </button>
+      <input type="range" min={0} max={game.turn} value={turn} disabled={!game.turn}
+        aria-label="Zug auswählen" aria-valuetext={label} onChange={event => onChange(event.target.valueAsNumber)} />
+      <button type="button" aria-label="Nächster Zug" disabled={latest} onClick={() => onChange(turn + 1)}>
+        <ChevronRight aria-hidden="true" />
+      </button>
+    </div>
+    <button className="catan-stat-latest" type="button" data-live={live} disabled={latest} onClick={() => onChange(game.turn)}>
+      {live ? "Live" : "Zum Ende"}
+    </button>
+  </div>;
+}
+
 export function GameStatistics({ game, stats }: Props) {
   const [section, setSection] = useState<typeof sections[number]["id"]>("history");
+  // A null cursor follows live turns. Scrubbing back pins the chosen turn across sections.
+  const [cursor, setCursor] = useState<number | null>(null);
+  const turn = Math.min(cursor ?? game.turn, game.turn);
+  const chooseTurn = (next: number) => setCursor(next >= game.turn ? null : next);
+  const rewind = Boolean(stats.history) && turn < game.turn;
+  const snapshot = useMemo(() => rewind ? catanStatisticsAtTurn(stats, turn) : stats, [rewind, stats, turn]);
   return <div className="catan-statistics">
     <div className="catan-stat-sections" role="group" aria-label="Bereich der Auswertung">
       {sections.map(({ id, title, Icon }) => <button key={id} type="button" aria-pressed={section === id} onClick={() => setSection(id)}>
         <Icon aria-hidden="true" />{title}
       </button>)}
     </div>
-    {section === "history" && <><DiceDistribution game={game} stats={stats} /><ScoreHistory game={game} stats={stats} /></>}
-    {section === "balance" && <div className="catan-stat-balance"><ResourcesReport game={game} stats={stats} /><TradeReport game={game} stats={stats} /></div>}
-    {section === "awards" && <Awards game={game} stats={stats} />}
+    {stats.history && <StatisticsTimeline game={game} turn={turn} onChange={chooseTurn} />}
+    {section === "history" && <>
+      <DiceDistribution game={game} stats={snapshot} />
+      <ScoreHistory game={game} stats={stats} turn={turn} onChange={chooseTurn} />
+    </>}
+    {section === "balance" && <div className="catan-stat-balance"><ResourcesReport game={game} stats={snapshot} /><TradeReport game={game} stats={snapshot} /></div>}
+    {section === "awards" && <Awards game={game} stats={snapshot} provisional={game.phase !== "finished" || rewind} />}
   </div>;
 }

@@ -1020,7 +1020,8 @@ test("Übersicht zeigt sofort alle Punktestände, Listenlinks und nur zusätzlic
   const html = overview(game, me, { local: true, onHide() {}, unread: 2 });
   assert.equal((html.match(/class="catan-player-card"/g) ?? []).length, game.players.length);
   assert.ok(html.indexOf('class="catan-score-list"') < html.indexOf('class="catan-overview-links"'));
-  assert.equal((html.match(/class="catan-overview-link"/g) ?? []).length, 3);
+  assert.equal((html.match(/class="catan-overview-link(?: |")/g) ?? []).length, 4);
+  assert.match(html, /Live-Statistiken/);
   assert.match(html, /Spielverlauf/); assert.match(html, /Deine Meldungen/); assert.match(html, /Spielregeln &amp; Baukosten/);
   assert.match(html, /2 neu/);
   const hide = labelledButton(html, "Handkarten verdecken");
@@ -1050,7 +1051,7 @@ test("Übersicht bietet Verdecken ausschließlich in laufenden lokalen Partien m
     assert.equal(/class="[^"]*\bcatan-hide-button\b/.test(html), expected);
     if (expected) labelledButton(html, game.phase === "map_vote" ? "Gerät weitergeben" : "Handkarten verdecken");
   }
-  for (const page of ["rules", "log", "activity"]) {
+  for (const page of ["rules", "log", "activity", "statistics"]) {
     assert.doesNotMatch(overview(playing, playing.players[0].id, { page, local: true, onHide() {} }), /catan-hide-button/);
   }
 });
@@ -1074,15 +1075,26 @@ test("gegnerische Siegpunktkarten bleiben bis zum Spielende verdeckt, Endpunkte 
   assert.match(scores, /Einen Schritt zurück/);
 });
 
-test("Die interaktive Auswertung steht allen Perspektiven erst nach dem Sieg zur Verfügung", () => {
+test("Die Übersicht zeigt allen Perspektiven Live-Statistiken und nach dem Sieg die Auswertung", () => {
   const game = foundedGame();
   const active = game.players[game.currentPlayer];
+  const live = applyCatanAction(game, active.id, { type: "roll" }, sequence([1, 3]));
   active.development = Array.from({ length: 8 }, (_, i) => ({ id: "point-" + i, type: "victory", boughtOnTurn: 0 }));
   const result = applyCatanAction(game, active.id, { type: "roll" }, sequence([1, 3]));
   for (const id of [null, ...game.players.map(player => player.id)]) {
-    assert.doesNotMatch(overview(game, id, { page: "statistics" }), /Würfelverteilung|Siegpunktverlauf/);
-    assert.match(overview(result, id), /Statistiken &amp; Auszeichnungen/);
+    const play = ui(live, id);
+    labelledButton(play, "Übersicht öffnen");
+    const panel = menu(play, "uebersicht");
+    assert.match(panel, /Live-Statistiken/);
+    assert.doesNotMatch(panel, /Würfelverteilung|Siegpunktverlauf/);
+    const current = overview(live, id, { page: "statistics" });
+    assert.match(current, /Summe 6, 1 Wurf, 100 %/);
+    assert.match(current, /Siegpunktverlauf/);
+    const victory = overview(result, id);
+    assert.doesNotMatch(victory, /Live-Statistiken/);
+    assert.match(victory, /Statistiken &amp; Auszeichnungen/);
     const report = overview(result, id, { page: "statistics" });
+    assert.match(report, /<h2\b[^>]*>Auswertung<\/h2>/);
     assert.equal((report.match(/data-dice-sum=/g) ?? []).length, 11);
     assert.match(report, /Summe 6, 1 Wurf, 100 %/);
     assert.match(report, /Siegpunktverlauf/);

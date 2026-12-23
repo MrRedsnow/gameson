@@ -99,6 +99,24 @@ test("A pending challenge pauses all substitutes, then penalty, simultaneous dis
   game = step(game);
   assert.equal(game.phase, "robber");
   assert.equal(resourceCount(game.players[0].resources), 2);
+  // The penalty and both automatic discards share one frame. Their resources
+  // must be private in the replay as well as in the live totals.
+  for (const viewer of [active.id, other.id, null]) {
+    const stats = catanView(game, viewer).statistics;
+    for (const [seat, resource, amount] of [[0, "wood", 6], [1, "wool", 4]]) {
+      const row = stats.players[seat];
+      const change = stats.history.at(-1).changes.find(change => change.seat === seat);
+      if (viewer === row.id) {
+        assert.equal(row.lost[resource], amount);
+        assert.deepEqual(change.lost, { [resource]: amount });
+      } else {
+        assert.equal(row.lost, null);
+        assert.equal(row.lostTotal, amount);
+        assert.equal(change.lost, undefined);
+        assert.equal(change.lostTotal, amount);
+      }
+    }
+  }
   game = step(game);
   assert.equal(game.phase, "steal");
   assert.equal(step(game).phase, "main");
@@ -137,15 +155,27 @@ test("Different hidden hands and deck orders give the same bot decision and leav
   card(game, me, "monopoly");
   card(game, b, "victory");
   card(game, c, "knight");
-  const original = structuredClone(game);
+  game.turn = 5;
   const changed = structuredClone(game);
-  changed.statistics.points[0].scores[1]++;
   changed.turnStartedAt += 60_000;
   changed.deck.reverse();
   const [, second, third] = changed.players;
   [second.resources, third.resources] = [third.resources, second.resources];
   [second.development, third.development] = [third.development, second.development];
+  // The same two purchases can hide a point in either hand. Only the private
+  // score history changes, on the turn when its holder bought the card.
+  for (const state of [game, changed]) {
+    for (const i of [1, 2]) {
+      const [bought] = state.players[i].development;
+      bought.boughtOnTurn = i + 1;
+      if (bought.type === "victory") {
+        state.statistics.points.push({ turn: i + 1, scores: state.players.map(p => victoryPoints(state, p)) });
+      }
+    }
+  }
+  const original = structuredClone(game);
   assert.deepEqual(catanView(game, me.id), catanView(changed, me.id));
+  assert.deepEqual(catanView(game, null), catanView(changed, null));
   const move = action(game, me.id, "bot");
   assert.deepEqual(move, { type: "play_development", cardId: "monopoly", resource: "wood" });
   assert.deepEqual(action(changed, me.id, "bot"), move);

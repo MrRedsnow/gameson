@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  RESOURCES, applyCatanAction, catanView, createCatanGame, emptyResources, legalCities,
+  RESOURCES, applyCatanAction, catanStatisticsAtTurn, catanView, createCatanGame, emptyResources, legalCities,
   legalRoads, legalSettlements, resourceCount, settleCatanCheat, tradeRatio,
 } from "../lib/catan.ts";
 import { acceptMap } from "./catan-helpers.mjs";
@@ -46,22 +46,36 @@ function card(game, type) {
   game.players[game.currentPlayer].development.push({ type, id: type + game.deck.length, boughtOnTurn: 0 });
 }
 
-function assertPrivate(game) {
+function assertLiveStatistics(game) {
   for (const viewer of [null, ...game.players.map((p) => p.id)]) {
     const view = catanView(game, viewer);
-    assert.ok(!Object.hasOwn(view, "statistics"));
     assert.ok(!Object.hasOwn(view, "turnStartedAt"));
+    const stats = view.statistics;
+    assert.deepEqual(stats.dice, game.statistics.dice);
+    if (game.phase !== "map_vote") assert.deepEqual(stats.points.at(-1)?.scores, view.players.map(p => p.points));
+    for (const [i, row] of stats.players.entries()) {
+      const actual = game.statistics.players[i];
+      if (row.id === viewer) assert.deepEqual(row, actual);
+      else assert.deepEqual(row, { ...actual, lost: null, lostTotal: resourceCount(actual.lost) });
+    }
+    const { history, ...totals } = stats;
+    if (history) {
+      for (const frame of history) for (const change of frame.changes) {
+        if (stats.players[change.seat].id !== viewer) assert.ok(!Object.hasOwn(change, "lost"));
+      }
+      assert.deepEqual(catanStatisticsAtTurn(stats, game.turn), totals);
+    }
   }
 }
 
 test("Setup starts the clock once, preserves seat order and excludes starting resources", () => {
   for (const game of [fresh(), started(11)]) {
-    assertPrivate(game);
+    assertLiveStatistics(game);
     assert.deepEqual(game.statistics.points, []);
     assert.equal(game.turnStartedAt, undefined);
   }
   const game = started();
-  assertPrivate(game);
+  assertLiveStatistics(game);
   assert.equal(game.turnStartedAt, start);
   assert.deepEqual(game.statistics.points, [{ turn: 0, scores: [2, 2, 2] }]);
   assert.deepEqual(game.statistics.dice, Array(11).fill(0));
@@ -82,6 +96,10 @@ test("The robber blocks nominal city and settlement yields, while production cou
   const snapshot = structuredClone(game);
   const paid = roll(game, 3);
   assert.deepEqual(game, snapshot);
+  assertLiveStatistics(paid);
+  const { history, ...atEndOfFirstTurn } = catanView(snapshot, null).statistics;
+  assert.equal(history.length, 1);
+  assert.deepEqual(catanStatisticsAtTurn(catanView(paid, null).statistics, 1), atEndOfFirstTurn);
   assert.deepEqual(rows(paid, "produced"), [bag({ wood: 1 }), bag(), bag({ wood: 1 })]);
   assert.deepEqual(rows(paid, "blocked"), [bag({ wood: 2 }), bag({ wood: 1 }), bag({ wood: 1 })]);
   assert.deepEqual(rows(paid, "lost"), [bag(), bag(), bag()]);
@@ -120,7 +138,7 @@ test("Seven, theft, monopoly and a caught cheat debit the actual losers without 
   assert.deepEqual(rows(game, "produced"), [bag(), bag(), bag()]);
   assert.deepEqual(rows(game, "turnMs"), [9000, 0, 0]);
   assert.deepEqual(game.statistics.dice, [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
-  assertPrivate(game);
+  assertLiveStatistics(game);
 });
 
 test("Paying a penalty during founding records lost cards without starting a turn", () => {
@@ -130,6 +148,7 @@ test("Paying a penalty during founding records lost cards without starting a tur
   game = act(game, { type: "catch_cheat", attemptId }, 100, "c");
   game = act(game, { type: "pay_cheat_penalty", attemptId, resources: { wood: 2 } }, 200);
   assert.deepEqual(rows(game, "lost"), [bag(), bag(), bag({ wood: 2 })]);
+  assertLiveStatistics(game);
   assert.deepEqual(game.statistics.points, []);
   assert.equal(game.turnStartedAt, undefined);
 });
@@ -161,6 +180,8 @@ test("Only completed two-way trades count for both parties. Harbor trades count 
   game = settleCatanCheat(act(game, { type: "cheat", resources: { wool: 1 } }), start + 10_000);
   assert.deepEqual(rows(game, "playerTrades"), [2, 1, 1]);
   assert.deepEqual(rows(game, "bankTrades"), [2, 0, 0]);
+  assertLiveStatistics(game);
+  assert.equal(game.statistics.history.length, 1);
   for (const field of ["lost", "produced", "blocked"]) assert.deepEqual(rows(game, field), [bag(), bag(), bag()]);
 });
 
@@ -179,6 +200,29 @@ test("A longest-road takeover changes both scores together, with one entry per c
   assert.deepEqual(rows(game, "lost"), [bag(), bag(), bag()]);
 });
 
+test("A hidden purchase leaves no extra point on the live curve, including after a public build", () => {
+  const initial = roll(started(), 12);
+  fund(initial, "c", { wool: 1, ore: 4, grain: 3 });
+  function buy(type) {
+    const game = resume(initial);
+    game.deck.push(...game.deck.splice(game.deck.indexOf(type), 1));
+    return act(game, { type: "buy_development" });
+  }
+  let secret = buy("victory"), other = buy("knight");
+  assert.deepEqual(catanView(secret, null).statistics.points, [{ turn: 0, scores: [2, 2, 2] }]);
+  assert.equal(catanView(secret, "c").me.development[0].type, "victory");
+  const build = { type: "build", building: "city", position: 0 };
+  for (const move of [null, build, { type: "end_turn" }]) {
+    if (move) { secret = act(secret, move); other = act(other, move); }
+    assertLiveStatistics(secret);
+    for (const viewer of [null, "b", "c"]) {
+      assert.deepEqual(catanView(secret, viewer).statistics, catanView(other, viewer).statistics);
+    }
+  }
+  assert.deepEqual(catanView(secret, "b").statistics.points.at(-1), { turn: 1, scores: [3, 2, 2] });
+  assert.equal(secret.statistics.points.at(-1).scores[0], 4);
+});
+
 test("Hidden points and the winning turn appear only at game end and survive a save and reload", () => {
   let game = roll(started(), 2, 300);
   fund(game, "c", { ore: 6, grain: 4 });
@@ -189,7 +233,7 @@ test("Hidden points and the winning turn appear only at game end and survive a s
   game = roll(resume(game), 3, 19_000);
   fund(game, "c", { wool: 4, ore: 4, grain: 4 });
   for (const time of [20_000, 21_000, 22_000, 23_750]) {
-    assertPrivate(game);
+    assertLiveStatistics(game);
     assert.equal(catanView(game, "b").players[0].points, 4);
     game.deck.push(...game.deck.splice(game.deck.indexOf("victory"), 1));
     game = act(game, { type: "buy_development" }, time);
@@ -206,6 +250,10 @@ test("Hidden points and the winning turn appear only at game end and survive a s
   for (const viewer of [null, "a", "b", "c"]) {
     const view = catanView(game, viewer);
     assert.deepEqual(view.statistics, game.statistics);
+    const { history, ...totals } = game.statistics;
+    assert.equal(history.length, 4);
+    assert.deepEqual(catanStatisticsAtTurn(view.statistics, 4), totals);
+    assert.deepEqual(catanStatisticsAtTurn(view.statistics, 3).points.at(-1).scores, [4, 2, 2]);
     assert.deepEqual(view.statistics.points.at(-1).scores, view.players.map((p) => p.points));
     view.statistics.players[0].lost.wood = 99;
     assert.equal(game.statistics.players[0].lost.wood, 0);
@@ -234,6 +282,13 @@ test("Statistics outlast the event log. Invalid moves and backwards clocks canno
   }
   assert.ok(game.log.length < game.turn);
   assert.equal(game.statistics.dice[10], 60);
+  const stats = catanView(resume(game), null).statistics;
+  for (const turn of [0, 1, 7, 30, 60]) {
+    const snapshot = catanStatisticsAtTurn(stats, turn);
+    assert.equal(snapshot.dice[10], turn);
+    assert.equal(snapshot.players.reduce((sum, p) => sum + p.turns, 0), turn);
+    assert.equal(snapshot.players.reduce((sum, p) => sum + p.turnMs, 0), turn * 1000);
+  }
   assert.deepEqual(rows(game, "turns"), [20, 20, 20]);
   assert.deepEqual(game.statistics.points, [{ turn: 0, scores: [2, 2, 2] }]);
   const snapshot = structuredClone(game);
@@ -241,9 +296,23 @@ test("Statistics outlast the event log. Invalid moves and backwards clocks canno
   assert.deepEqual(game, snapshot);
   game = act(roll(game, 12, 59_000), { type: "end_turn" }, 59_500);
   assert.deepEqual(rows(game, "turnMs"), [20_000, 20_000, 20_000]);
+  assertLiveStatistics(game);
 });
 
-test("Older saves without history never report partial statistics, even after a victory", () => {
+test("Saves with totals only retain live totals and the score curve without inventing a timeline", () => {
+  let game = roll(started(), 12);
+  delete game.statistics.history;
+  game = act(resume(game), { type: "end_turn" }, 5000);
+  game = roll(game, 12, 7000);
+  assertLiveStatistics(game);
+  const stats = catanView(game, null).statistics;
+  assert.equal(stats.history, undefined);
+  assert.equal(stats.dice[10], 2);
+  assert.equal(stats.players[0].turnMs, 5000);
+  assert.deepEqual(stats.points, [{ turn: 0, scores: [2, 2, 2] }]);
+});
+
+test("Older saves without statistics never report partial statistics, even after a victory", () => {
   let game = started();
   delete game.statistics;
   delete game.turnStartedAt;
@@ -253,5 +322,5 @@ test("Older saves without history never report partial statistics, even after a 
   game = act(game, { type: "build", building: "city", position: legalCities(game, "c")[0] });
   assert.equal(game.phase, "finished");
   assert.equal(game.statistics, undefined);
-  assertPrivate(game);
+  assert.ok(!Object.hasOwn(catanView(game, null), "statistics"));
 });

@@ -23,7 +23,7 @@ const { serverOffsetMs } = withServerOffset({ serverNow: Date.parse(query.get("s
 // Exercise the expanded layout without native fullscreen changing the QA viewport.
 Object.defineProperty(document, "fullscreenEnabled", { value: false });
 function fixture(name: string) {
-  if (name === "statistics-4" || name === "statistics-8") {
+  if (name.startsWith("statistics-")) {
     const large = name === "statistics-8";
     const names = [...seats, ...["Elisabeth", "Fritz", "Gabriele", "Henrik"].map((name, i) => ({ id: "qa-" + (i + 4), name }))];
     let seed = large ? 79 : 75;
@@ -34,6 +34,10 @@ function fixture(name: string) {
     let game = createCatanGame(large ? names : seats, 12, random, seats[1].id, large ? "7-8" : "3-4");
     let now = 0, swaps = 0;
     for (let i = 0; !game.winner && i < 1500; i++) {
+      if (game.turn === 13 && game.phase === "roll" && (name === "statistics-live" || name === "statistics-legacy")) {
+        if (name === "statistics-legacy") delete game.statistics!.history;
+        return { game, viewer: game.players[3].id };
+      }
       const [actor] = catanRequiredActors(game);
       // Include direct trades, which the substitute never initiates.
       if (game.phase === "main" && swaps < 3) {
@@ -184,7 +188,7 @@ function Preview() {
     catch (e) { setError((e as Error).message); return false; }
   }
   return <><style>{`html { font-size:${largeText ? 32 : 16}px; } .qa-controls { max-height:calc(100dvh - 8px); overflow-y:auto; }`}</style><details className="qa-controls"><summary>QA</summary>
-    <label>Prüfsituation<select value={scenario} onChange={(e) => { setScenario(e.target.value); setState(fixture(e.target.value)); setError(""); }}>{["map-vote", "map-waiting", "map-tie", "map-tie-guest", "rich", "island-designs", "overview-stats", "scoreboard", "poor", "build-mixed", "build-settlement", "setup", "setup-road", "roll", "discard", "robber", "robber-after-seven", "robber-after-knight", "steal", "steal-single", "free-roads", "cards", "empty-bank", "incoming", "outgoing", "waiting", "finished", "statistics-4", "statistics-8", "history"].map((name) => <option key={name}>{name}</option>)}</select></label>
+    <label>Prüfsituation<select value={scenario} onChange={(e) => { setScenario(e.target.value); setState(fixture(e.target.value)); setError(""); }}>{["map-vote", "map-waiting", "map-tie", "map-tie-guest", "rich", "island-designs", "overview-stats", "scoreboard", "poor", "build-mixed", "build-settlement", "setup", "setup-road", "roll", "discard", "robber", "robber-after-seven", "robber-after-knight", "steal", "steal-single", "free-roads", "cards", "empty-bank", "incoming", "outgoing", "waiting", "finished", "statistics-live", "statistics-legacy", "statistics-4", "statistics-8", "history"].map((name) => <option key={name}>{name}</option>)}</select></label>
     <label>Perspektive<select value={state.viewer} onChange={(e) => { setState({ ...state, viewer: e.target.value }); setError(""); }}>{state.game.players.map((player) => <option key={player.id} value={player.id}>{player.name}</option>)}</select></label>
     <label>Kartendesign der Lobby<select aria-label="Kartendesign der Lobby" value={defaultMapTheme ?? DEFAULT_CATAN_MAP_THEME} onChange={(event) => {
       const theme = event.target.value;
@@ -195,7 +199,14 @@ function Preview() {
     <label><input type="checkbox" checked={busy} onChange={(e) => setBusy(e.target.checked)} />Aktion blockieren</label>
     <label><input type="checkbox" checked={local} onChange={(e) => setLocal(e.target.checked)} />Lokales Spiel</label>
     <label><input type="checkbox" checked={offline} onChange={(e) => setOffline(e.target.checked)} />Verbindung unterbrochen</label>
-    {scenario === "island-designs" && <button type="button" onClick={event => {
+    {scenario === "statistics-live" && state.game.phase === "roll" && <button type="button" onClick={() => {
+      const { game } = state;
+      const actor = game.players[game.currentPlayer].id;
+      const now = game.turnStartedAt ?? 0;
+      const rolled = applyCatanAction(game, actor, { type: "roll" }, () => 0, now + 2000);
+      setState({ ...state, game: applyCatanAction(rolled, actor, { type: "end_turn" }, () => 0, now + 12000) });
+    }}>Zug simulieren</button>}
+    {["island-designs", "statistics-live"].includes(scenario) && <button type="button" onClick={event => {
       event.currentTarget.closest("details")!.open = false;
       setState(current => ({
         ...current, game: { ...current.game, phase: "finished", winner: current.viewer, sequence: current.game.sequence + 1 },

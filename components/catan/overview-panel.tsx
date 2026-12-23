@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, Bell, BookOpen, CheckCheck, ChevronRight, LockKeyhole, Route, ScrollText, Shield, Users, WalletCards } from "lucide-react";
+import { ArrowLeft, Bell, BookOpen, ChartColumn, CheckCheck, ChevronRight, LockKeyhole, Route, ScrollText, Shield, Users, WalletCards } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GameBackLink } from "@/components/game-entry";
 import { CATAN_MENU_PATH } from "@/lib/catan-ux";
@@ -67,6 +67,7 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
   };
   const finished = game.phase === "finished";
   const winner = finished && game.players.find((player) => player.id === game.winner);
+  const statistics = game.phase === "map_vote" ? undefined : game.statistics;
   const destination = page === "menu" ? null : page;
   const back = () => {
     nextFocus.current = destination;
@@ -79,8 +80,8 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
     onStatistics={() => openPage("statistics")} statisticsRef={(button) => { linkRefs.current.statistics = button; }}
     onScores={() => openPage("scores")} scoresRef={(button) => { linkRefs.current.scores = button; }}
   />;
-  if (winner && page === "statistics" && game.statistics) return <Screen {...screenProps} title="Auswertung" back={back}>
-    <GameStatistics game={game} stats={game.statistics} />
+  if (page === "statistics" && statistics) return <Screen {...screenProps} title={finished ? "Auswertung" : "Live-Statistiken"} back={back} actions={finished ? undefined : turnActions}>
+    <GameStatistics game={game} stats={statistics} />
   </Screen>;
   if (page === "rules") return <Screen {...screenProps} title="Spielregeln & Baukosten" headingIcon={<BookOpen />} back={back} actions={turnActions}>
     <div className="catan-rule-list">
@@ -109,6 +110,10 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
   const turnPlayerId = !finished && game.phase !== "map_vote" ? game.players[game.currentPlayer]?.id : undefined;
   const hideLabel = game.phase === "map_vote" ? "Gerät weitergeben" : "Handkarten verdecken";
   return <Screen {...screenProps} title={finished ? "Endstand" : "Übersicht"} headingIcon={<Users />} back={winner ? back : undefined} actions={turnActions}>
+    {!finished && statistics && <button type="button" className="catan-overview-link catan-overview-live"
+      ref={(button) => { linkRefs.current.statistics = button; }} onClick={() => openPage("statistics")}>
+      <ChartColumn aria-hidden="true" /><span><strong>Live-Statistiken</strong></span><ChevronRight aria-hidden="true" />
+    </button>}
     <section className="catan-overview-section" aria-labelledby={playersId}>
     <div className="catan-overview-players-heading"><h3 id={playersId}>Spieler</h3><span>{game.targetPoints} Siegpunkte zum Sieg</span></div>
     <div className="catan-score-list">{game.players.map((p) => <details className="catan-player-card" key={p.id} data-current-turn={p.id === turnPlayerId ? "true" : undefined} style={{ "--player-color": PLAYER_COLORS[p.color] } as CSSProperties}>

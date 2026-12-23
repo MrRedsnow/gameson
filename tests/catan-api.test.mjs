@@ -27,6 +27,7 @@ db.exec(await readFile(resolve(root, "drizzle/0016_catan_accounts.sql"), "utf8")
 db.exec(await readFile(resolve(root, "drizzle/0017_initial_photos.sql"), "utf8"));
 const oldSeats = [legacyHost, { id: "another-seat", name: "Chris", tokenHash: "unavailable" }];
 const oldGame = createCatanGame(oldSeats);
+delete oldGame.statistics;
 db.prepare("INSERT INTO catan_lobbies (id, name, normalized_name, host_player_id, members, game, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
   .run("OLD123", "Alte Partie", "alte partie", legacyHost.id, JSON.stringify(oldSeats), JSON.stringify(oldGame), Date.now(), Date.now());
 db.exec(await readFile(resolve(root, "drizzle/0018_privacy.sql"), "utf8"));
@@ -605,19 +606,16 @@ test("eight players on one network can join, vote simultaneously, play and retur
   }
   assert.equal(game.turn, 9);
 
-  // Seed just the pre-winning hand so the public action and reset run through the real handlers.
+  // Fund five hidden victory cards and one city, then use real purchases and builds.
   const winner = turnOrder[0];
   game = await rollAndResolve(winner);
   const saved = JSON.parse(db.prepare("SELECT game FROM catan_lobbies WHERE id = ?").get(code).game);
   const spectate = async () => confirmed(await watchRequest({ lobby: code, spectate: saved.id })).game;
   assert.ok(Number.isFinite(saved.turnStartedAt));
   assert.equal(saved.statistics.dice.reduce((sum, n) => sum + n, 0), 9);
-  for (const view of [game, await spectate()]) {
-    assert.ok(!("statistics" in view));
-    assert.ok(!("turnStartedAt" in view));
-  }
   const player = saved.players.find(({ id }) => id === winner);
-  for (const [resource, cost] of Object.entries(COSTS.city)) {
+  for (const resource of Object.keys(player.resources)) {
+    const cost = (COSTS.city[resource] ?? 0) + 5 * (COSTS.development[resource] ?? 0);
     const amount = Math.max(0, cost - player.resources[resource]);
     saved.bank[resource] -= amount;
     player.resources[resource] += amount;
@@ -625,10 +623,33 @@ test("eight players on one network can join, vote simultaneously, play and retur
   for (let index = 0; index < 5; index++) {
     const cardIndex = saved.deck.indexOf("victory");
     assert.ok(cardIndex >= 0);
-    const [type] = saved.deck.splice(cardIndex, 1);
-    player.development.push({ id: `test-victory-${index}`, type, boughtOnTurn: 1 });
+    saved.deck.splice(cardIndex, 1);
   }
+  saved.deck.push(...Array(5).fill("victory"));
   db.prepare("UPDATE catan_lobbies SET game = ? WHERE id = ?").run(JSON.stringify(saved), code);
+  for (let index = 0; index < 5; index++) game = await move(winner, { type: "buy_development" });
+  assert.equal(game.me.development.filter(card => card.type === "victory").length, 5);
+  const liveOpponent = confirmed(await get(sessions.get(turnOrder[1]), wlan)).game;
+  for (const view of [game, liveOpponent, await spectate()]) {
+    assert.ok(!("turnStartedAt" in view));
+    assert.deepEqual(view.statistics.dice, saved.statistics.dice);
+    assert.deepEqual(view.statistics.points, [{ turn: 0, scores: Array(8).fill(2) }]);
+    assert.equal(view.statistics.history.filter(frame => frame.roll).length, 9);
+    for (const { changes } of view.statistics.history) {
+      for (const change of changes) {
+        if (turnOrder[change.seat] !== view.me?.id) assert.ok(!("lost" in change));
+      }
+    }
+    for (const [i, row] of view.statistics.players.entries()) {
+      const { id, lost } = saved.statistics.players[i];
+      assert.equal(row.id, id);
+      if (id === view.me?.id) assert.deepEqual(row.lost, lost);
+      else {
+        assert.equal(row.lost, null);
+        assert.equal(row.lostTotal, Object.values(lost).reduce((sum, n) => sum + n, 0));
+      }
+    }
+  }
   const finished = await move(winner, { type: "build", building: "city", position: legalCities(game, winner)[0] });
   assert.equal(finished.phase, "finished");
   assert.equal(finished.winner, winner);
@@ -725,6 +746,7 @@ test("existing games keep their seats but stop sharing names and moves until the
   const host = { ...legacySession, lobbyId: "OLD123" };
   const before = confirmed(await get(host));
   assert.equal(before.game.id, oldGame.id);
+  assert.ok(!("statistics" in before.game));
   assert.equal(before.lobby.discoverable, true);
   assert.equal(before.lobby.spectatorsAllowed, false);
   connectedPlayer(host);
@@ -738,7 +760,9 @@ test("existing games keep their seats but stop sharing names and moves until the
   const enabled = confirmed(await command(host, "settings", { spectatorsAllowed: true })).state;
   assert.deepEqual(enabled.game, before.game);
   assert.equal(await listed(), true);
-  assert.equal(confirmed(await watchRequest(query)).game.me, null);
+  const spectator = confirmed(await watchRequest(query)).game;
+  assert.equal(spectator.me, null);
+  assert.ok(!("statistics" in spectator));
   assert.equal((await overview()).members.length, 2);
   confirmed(await command(host, "settings", { spectatorsAllowed: false }));
   assert.equal(await listed(), false);
@@ -1591,7 +1615,9 @@ test("competing refreshes count one roll and one elapsed turn when a deadline ex
     const state = confirmed(response);
     assert.equal(state.lobby.revision, ready.lobby.revision + 1);
     assert.equal(state.game.turn, 2);
-    assert.ok(!("statistics" in state.game));
+    assert.equal(state.game.statistics.dice.reduce((sum, n) => sum + n, 0), 1);
+    assert.deepEqual(state.game.statistics.players.map(p => p.turns), [1, 0]);
+    assert.equal(state.game.statistics.history.filter(frame => frame.roll).length, 1);
     assert.ok(!("turnStartedAt" in state.game));
   }
   const saved = JSON.parse(db.prepare("SELECT game FROM catan_lobbies WHERE id = ?").get(lobbyId).game);

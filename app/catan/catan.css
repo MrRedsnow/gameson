@@ -1418,6 +1418,12 @@ body:has(.catan-play.is-board-expanded) { overflow:hidden; }
 }
 
 /* In-game overview, history and reference pages. */
+.catan-world .is-game-menu .catan-overview-live {
+  min-height:44px;
+  padding-block:8px;
+  color:#f5d58d;
+  line-height:1.3;
+}
 .catan-overview-players-heading {
   display:flex;
   flex-wrap:wrap;

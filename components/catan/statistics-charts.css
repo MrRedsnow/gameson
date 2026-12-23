@@ -62,7 +62,9 @@
 .catan-score-grid:first-child { border-top-style:solid; }
 .catan-score-grid span { white-space:nowrap; position:absolute; right:calc(100% + 8px); transform:translateY(-50%); }
 .catan-score-plot svg {
-  position:relative;
+  /* The first few turns have a tall viewBox. Keep its ratio out of grid sizing. */
+  position:absolute;
+  inset:0;
   width:100%;
   height:100%;
   overflow:visible;
@@ -93,6 +95,7 @@
   gap:4px;
   margin:-5px 0 12px;
 }
+.catan-score-plot + .catan-score-axis { margin-top:max(12px,.85rem); }
 .catan-score-axis strong { color:#ffe1a0; }
 .catan-score-axis span:last-child { text-align:right; }
 .catan-score-players {

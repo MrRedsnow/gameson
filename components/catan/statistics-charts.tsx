@@ -1,9 +1,10 @@
 "use client";
 
 import { useId, useMemo, useState, type CSSProperties, type PointerEvent } from "react";
-import { PLAYER_COLORS, type CatanStatistics, type CatanView } from "@/lib/catan";
+import { PLAYER_COLORS, type CatanStatisticsView, type CatanView } from "@/lib/catan";
 
-type ChartProps = { game: CatanView; stats: CatanStatistics };
+type ChartProps = { game: CatanView; stats: CatanStatisticsView };
+type ScoreProps = ChartProps & { turn: number; onChange: (turn: number) => void };
 
 function rolls(count: number) {
   return count === 1 ? "1 Wurf" : `${count} Würfe`;
@@ -41,7 +42,7 @@ export function DiceDistribution({ stats }: ChartProps) {
 }
 
 // SVG coordinates use turns and points. Hold each score until it changes.
-function scorePaths(points: CatanStatistics["points"], end: number, ceiling: number) {
+function scorePaths(points: CatanStatisticsView["points"], end: number, ceiling: number) {
   const lines = points[0].scores.map(score => `M0 ${ceiling - score}`);
   const ties = new Map<string, { players: number[]; path: string }>();
   for (const [index, { turn, scores }] of points.entries()) {
@@ -68,10 +69,9 @@ function turnLabel(turn: number) {
   return turn ? `Zug ${turn}` : "Gründung";
 }
 
-function ScorePlot({ game, stats }: ChartProps) {
+function ScorePlot({ game, stats, turn, onChange }: ScoreProps) {
   const [selected, setSelected] = useState<number | null>(null);
-  const [cursor, setCursor] = useState<number | null>(null);
-  const turn = cursor ?? game.turn;
+  const live = game.phase !== "finished";
   const end = Math.max(1, game.turn);
   const { points } = stats;
   const ceiling = points.reduce((top, frame) => Math.max(top, ...frame.scores), game.targetPoints);
@@ -84,7 +84,7 @@ function ScorePlot({ game, stats }: ChartProps) {
   function chooseTurn(event: PointerEvent<SVGSVGElement>) {
     const { left, width } = event.currentTarget.getBoundingClientRect();
     const value = Math.round(game.turn * (event.clientX - left) / width);
-    setCursor(Math.max(0, Math.min(value, game.turn)));
+    onChange(Math.max(0, Math.min(value, game.turn)));
   }
 
   return (
@@ -120,11 +120,11 @@ function ScorePlot({ game, stats }: ChartProps) {
             style={{ left: `${turn / end * 100}%`, bottom: `${score / ceiling * 100}%`, backgroundColor: colors[i] }} />
         ))}
       </div>
-      <input type="range" min={0} max={game.turn} value={turn} disabled={!game.turn}
+      {!stats.history && <input type="range" min={0} max={game.turn} value={turn} disabled={!game.turn}
         aria-label="Zug auswählen" aria-valuetext={`${turnLabel(turn)}, ${summary}`}
-        onChange={event => setCursor(event.target.valueAsNumber)} />
+        onChange={event => onChange(event.target.valueAsNumber)} />}
       <div className="catan-score-axis" aria-hidden="true">
-        <span>Start</span><strong>{turnLabel(turn)}</strong><span>Ende · {game.turn}</span>
+        <span>Start</span><strong>{turnLabel(turn)}</strong><span>{live ? "Aktuell" : "Ende"} · {game.turn}</span>
       </div>
       <div className="catan-score-legend">
         <div className="catan-score-players" role="group" aria-label="Linie hervorheben">
@@ -137,13 +137,16 @@ function ScorePlot({ game, stats }: ChartProps) {
             </button>
           ))}
         </div>
-        <p>{ties.length > 0 && "Mehrfarbige Linien zeigen Gleichstände. "}Wähle einen Namen, um die Linie hervorzuheben. Verdeckte Siegpunktkarten sind eingerechnet.</p>
+        <p>{ties.length > 0 && "Mehrfarbige Linien zeigen Gleichstände. "}Wähle einen Namen, um die Linie hervorzuheben.{" "}
+          {live ? "Bis zum Spielende zeigt die Grafik nur öffentliche Siegpunkte." : "Verdeckte Siegpunktkarten sind eingerechnet."}
+        </p>
+        {!stats.history && <p>In dieser Partie lässt sich nur der Siegpunktverlauf zurückspulen. Alle anderen Werte zeigen den letzten Stand.</p>}
       </div>
     </>
   );
 }
 
-export function ScoreHistory({ game, stats }: ChartProps) {
+export function ScoreHistory({ game, stats, turn, onChange }: ScoreProps) {
   const heading = useId();
   return (
     <section className="catan-stat-chart catan-score-history" aria-labelledby={heading}>
@@ -152,8 +155,8 @@ export function ScoreHistory({ game, stats }: ChartProps) {
         <span>Ziel {game.targetPoints}</span>
       </div>
       {stats.points.length
-        ? <ScorePlot key={game.id} game={game} stats={stats} />
-        : <p>Noch keine Siegpunkte erfasst.</p>}
+        ? <ScorePlot key={game.id} game={game} stats={stats} turn={turn} onChange={onChange} />
+        : <p>Der Verlauf beginnt nach der Gründung.</p>}
     </section>
   );
 }

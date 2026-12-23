@@ -87,11 +87,28 @@ export type CatanPlayerStatistics = {
   turns: number;
   turnMs: number;
 };
+// Only changed counters are recorded. Seat indices follow the fixed turn order.
+type TurnChange = {
+  seat: number;
+  produced?: Partial<Resources>;
+  blocked?: Partial<Resources>;
+  lost?: Partial<Resources>;
+  lostTotal?: number;
+  playerTrades?: number;
+  bankTrades?: number;
+  turnMs?: number;
+};
+type TurnStatistics = { turn: number; roll?: number; changes: TurnChange[] };
 export type CatanStatistics = {
   // Index 0 is a two. Store only turns in which the final score changed.
   dice: number[];
   points: { turn: number; scores: number[] }[];
   players: CatanPlayerStatistics[];
+  // Older saves have totals and a score curve, but no per-turn breakdown.
+  history?: TurnStatistics[];
+};
+export type CatanStatisticsView = Omit<CatanStatistics, "players"> & {
+  players: (Omit<CatanPlayerStatistics, "lost"> & { lost: Resources | null; lostTotal?: number })[];
 };
 export type CatanGame = {
   version: 1; id: string; board: Board; players: CatanPlayer[]; targetPoints: number; bank: Resources;
@@ -348,6 +365,7 @@ export function createCatanGame(
   game.statistics = {
     dice: Array<number>(11).fill(0),
     points: [],
+    history: [],
     players: game.players.map(({ id }) => ({
       id, produced: emptyResources(), lost: emptyResources(), blocked: emptyResources(),
       playerTrades: 0, bankTrades: 0, turns: 0, turnMs: 0,
@@ -527,6 +545,72 @@ function produce(game: CatanGame, roll: number) {
 }
 
 /** Keep history on the authoritative snapshot, independent of the bounded log and notifications. */
+function recordTurnChanges(before: CatanGame, game: CatanGame, action: CatanAction) {
+  const stats = game.statistics;
+  const previous = before.statistics;
+  if (!stats?.history || !previous) return;
+  const latest = stats.history.at(-1);
+  const frame: TurnStatistics = latest?.turn === before.turn ? latest : { turn: before.turn, changes: [] };
+  if (action.type === "roll" && game.dice) frame.roll = game.dice[0] + game.dice[1];
+  stats.players.forEach((row, seat) => {
+    const old = previous.players[seat];
+    let change = frame.changes.find(entry => entry.seat === seat);
+    const entry = () => {
+      if (!change) {
+        change = { seat };
+        frame.changes.push(change);
+      }
+      return change;
+    };
+    for (const field of ["produced", "blocked", "lost"] as const) {
+      for (const resource of RESOURCES) {
+        const amount = row[field][resource] - old[field][resource];
+        if (!amount) continue;
+        const bag = entry()[field] ??= {};
+        bag[resource] = (bag[resource] ?? 0) + amount;
+      }
+    }
+    for (const field of ["playerTrades", "bankTrades"] as const) {
+      const count = row[field] - old[field];
+      if (!count) continue;
+      const delta = entry();
+      delta[field] = (delta[field] ?? 0) + count;
+    }
+    if (row.turns > old.turns) entry().turnMs = row.turnMs - old.turnMs;
+  });
+  if (frame !== latest && (frame.roll || frame.changes.length)) stats.history.push(frame);
+}
+
+/** Rebuild the cumulative totals through the selected turn from the viewer's own history. */
+export function catanStatisticsAtTurn(stats: CatanStatisticsView, turn: number): CatanStatisticsView {
+  if (!stats.history) return stats;
+  const result: CatanStatisticsView = {
+    dice: Array<number>(11).fill(0),
+    points: stats.points.filter(point => point.turn <= turn),
+    players: stats.players.map(({ id, lost }) => ({
+      id, produced: emptyResources(), blocked: emptyResources(),
+      ...(lost ? { lost: emptyResources() } : { lost: null, lostTotal: 0 }),
+      playerTrades: 0, bankTrades: 0, turns: 0, turnMs: 0,
+    })),
+  };
+  for (const frame of stats.history) {
+    if (frame.turn > turn) break;
+    if (frame.roll) result.dice[frame.roll - 2]++;
+    for (const change of frame.changes) {
+      const row = result.players[change.seat];
+      for (const field of ["produced", "blocked", "lost"] as const) {
+        const bag = row[field], delta = change[field];
+        if (bag && delta) for (const r of RESOURCES) bag[r] += delta[r] ?? 0;
+      }
+      if (row.lost === null) row.lostTotal = (row.lostTotal ?? 0) + (change.lostTotal ?? 0);
+      row.playerTrades += change.playerTrades ?? 0;
+      row.bankTrades += change.bankTrades ?? 0;
+      if (change.turnMs !== undefined) { row.turns++; row.turnMs += change.turnMs; }
+    }
+  }
+  return result;
+}
+
 function recordStatistics(before: CatanGame, game: CatanGame, actorId: string, action: CatanAction, now: number) {
   const stats = game.statistics;
   if (!stats) return;
@@ -976,6 +1060,7 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
   }
   checkWinner(game);
   recordStatistics(original, game, actorId, action, now);
+  recordTurnChanges(original, game, action);
   recordNotifications(original, game, actorId, action);
   return game;
 }
@@ -983,10 +1068,46 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
 export type PublicCatanPlayer = Pick<CatanPlayer, "id" | "name" | "color" | "knights" | "robberMoves" | "timesRobbed"> & {
   resourceCount: number; developmentCount: number; points: number; roadLength: number; pieces: ReturnType<typeof pieceCounts>;
 };
-export type CatanView = Omit<CatanGame, "players" | "deck" | "pendingCheat" | "turnStartedAt"> & {
+export type CatanView = Omit<CatanGame, "players" | "deck" | "pendingCheat" | "turnStartedAt" | "statistics"> & {
   players: PublicCatanPlayer[]; deckCount: number; me: CatanPlayer | null;
+  statistics?: CatanStatisticsView;
   pendingCheat?: Omit<NonNullable<CatanGame["pendingCheat"]>, "resources">;
 };
+
+function visibleStatistics(game: CatanGame, statistics: CatanStatistics, viewerId: string | null): CatanStatisticsView {
+  const stats: CatanStatisticsView = structuredClone(statistics);
+  if (game.phase === "finished") return stats;
+
+  // Victory cards stay in hand until the end. Remove them at the turn of purchase
+  // and omit frames where only a hidden card changed the score.
+  const hidden = game.players.map(p => p.development.filter(card => card.type === "victory"));
+  const points: CatanStatistics["points"] = [];
+  for (const frame of stats.points) {
+    const scores = frame.scores.map((score, i) => score - hidden[i].filter(card => card.boughtOnTurn <= frame.turn).length);
+    const previous = points.at(-1);
+    if (!previous || scores.some((score, i) => score !== previous.scores[i])) points.push({ turn: frame.turn, scores });
+  }
+  if (!game.turn && game.phase.startsWith("setup")) {
+    points.push({ turn: 0, scores: game.players.map(player => victoryPoints(game, player, false)) });
+  }
+  stats.points = points;
+
+  // The number of discarded or stolen cards is public, their kinds are private.
+  for (const row of stats.players) {
+    if (row.id === viewerId || !row.lost) continue;
+    row.lostTotal = resourceCount(row.lost);
+    row.lost = null;
+  }
+  for (const frame of stats.history ?? []) {
+    for (const change of frame.changes) {
+      if (change.lost && stats.players[change.seat].id !== viewerId) {
+        change.lostTotal = resourceCount(change.lost);
+        delete change.lost;
+      }
+    }
+  }
+  return stats;
+}
 /** Explicit projection: opponents' hands, hidden VP and deck order never leave the server. */
 export function catanView(game: CatanGame, viewerId: string | null): CatanView {
   const { players, deck, notifications, pendingCheat, statistics, ...publicGame } = game;
@@ -996,7 +1117,7 @@ export function catanView(game: CatanGame, viewerId: string | null): CatanView {
   if (me && !showRobberStats) { delete me.robberMoves; delete me.timesRobbed; }
   return {
     ...structuredClone(publicGame), deckCount: deck.length,
-    ...(game.phase === "finished" && statistics && { statistics: structuredClone(statistics) }),
+    ...(statistics && { statistics: visibleStatistics(game, statistics, viewerId) }),
     ...(pendingCheat && { pendingCheat: { id: pendingCheat.id, playerId: pendingCheat.playerId, expiresAt: pendingCheat.expiresAt } }),
     notifications: structuredClone((notifications ?? []).filter((notice) => notice.playerId === null || notice.playerId === viewerId)),
     players: players.map((p) => ({ id: p.id, name: p.name, color: p.color, resourceCount: resourceCount(p.resources), developmentCount: p.development.length, knights: p.knights,

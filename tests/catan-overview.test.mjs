@@ -7,16 +7,17 @@ import test, { after } from "node:test";
 import { build } from "esbuild";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { acceptMap } from "./catan-helpers.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = resolve(root, `.wrangler/test-artifacts/catan-overview-${process.pid}.cjs`);
 await mkdir(dirname(output), { recursive: true });
 await build({
-  stdin: { contents: 'export { SettingsPanel } from "./components/catan/settings-panel"; export { OverviewPanel } from "./components/catan/overview-panel"; export { CatanGameUI } from "./components/catan/game-ui"; export { createCatanGame, catanView } from "./lib/catan";', resolveDir: root, loader: "tsx" },
+  stdin: { contents: 'export { SettingsPanel } from "./components/catan/settings-panel"; export { OverviewPanel } from "./components/catan/overview-panel"; export { CatanGameUI } from "./components/catan/game-ui"; export { createCatanGame, applyCatanAction, catanView } from "./lib/catan";', resolveDir: root, loader: "tsx" },
   absWorkingDir: root, bundle: true, packages: "external", platform: "node", format: "cjs", jsx: "automatic", outfile: output, logLevel: "silent",
 });
 after(() => rm(output, { force: true }));
-const { CatanGameUI, OverviewPanel, SettingsPanel, createCatanGame, catanView } = createRequire(import.meta.url)(output);
+const { CatanGameUI, OverviewPanel, SettingsPanel, createCatanGame, applyCatanAction, catanView } = createRequire(import.meta.url)(output);
 const seats = ["Anna", "Benjamin Alexander", "Clara", "Dominik Maximilian"].map((name, i) => ({ id: `overview-${i}`, name }));
 const game = catanView(createCatanGame(seats, 12, () => 0), seats[0].id);
 game.players.forEach((player, i) => {
@@ -47,6 +48,26 @@ test("overview groups the visible player list above history and rules without an
   assert.match(sections[1], /<a class="game-back-link" href="\/catan\?menu=1">/);
   assert.equal((sections[1].match(/class="catan-overview-link"/g) ?? []).length, 3);
   assert.doesNotMatch(sections[0], /<details\b[^>]*class="catan-overview-section"/, "Player scores remain visible immediately.");
+});
+
+test("live statistics open from the start of setup for participants and spectators, with back and close controls", () => {
+  const ballot = createCatanGame(seats, 12, () => 0);
+  const setup = acceptMap(ballot, applyCatanAction);
+  for (const id of [seats[0].id, null]) {
+    assert.doesNotMatch(render({ game: catanView(ballot, id) }), /Live-Statistiken/);
+    const view = catanView(setup, id);
+    const menu = render({ game: view });
+    const button = (menu.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []).find(item => item.includes("Live-Statistiken"));
+    assert.ok(button && menu.indexOf(button) < menu.indexOf('class="catan-score-list"'));
+    const report = render({ game: view, page: "statistics", onClose() {}, turnActions: createElement("button", null, "Zum Zug") });
+    assert.match(report, /<h2\b[^>]*tabindex="-1"[^>]*>Live-Statistiken<\/h2>/);
+    assert.match(report, /aria-label="Einen Schritt zurück"/);
+    assert.match(report, /aria-label="Menü schließen"/);
+    assert.match(report, /Würfelverteilung/);
+    assert.match(report, /Siegpunktverlauf/);
+    assert.match(report, /Zum Zug/);
+    assert.doesNotMatch(render({ game: { ...view, statistics: undefined } }), /Live-Statistiken/);
+  }
 });
 
 test("each player summary exposes resource, knight and road symbols with exact accessible counts", () => {
