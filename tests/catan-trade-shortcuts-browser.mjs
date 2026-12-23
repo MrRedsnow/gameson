@@ -84,6 +84,31 @@ try {
   await expect(button(/^Du gibst \d: Erz$/)).toHaveAttribute("aria-pressed", "true");
   await expect(button(/^Du erhältst 1.*: Erz$/)).toHaveAttribute("aria-pressed", "false");
   await button("Menü schließen").click();
+
+  await qa("Prüfsituation", "build-mixed");
+  await nav("bauen");
+  const build = page.locator('[data-catan-menu-panel="bauen"]');
+  const option = (name) => build.locator(".catan-build-option").filter({ has: page.getByText(name, { exact: true }) });
+  const settlement = option("Siedlung");
+  assert.doesNotMatch(await build.innerText(), /Noch\s+\d|Du brauchst zusätzlich|Dir fehlen/);
+  const rgb = (locator, property) => locator.evaluate((el, key) => getComputedStyle(el)[key].match(/\d+/g).slice(0, 3).map(Number), property);
+  const [roadRed, roadGreen] = await rgb(option("Straße"), "borderTopColor");
+  const [blockedRed, blockedGreen] = await rgb(settlement, "borderTopColor");
+  assert.ok(roadGreen > roadRed && blockedRed > blockedGreen, "Baubare Karten haben einen grünen, gesperrte einen roten Rahmen.");
+  const missing = settlement.locator(".catan-cost b.is-missing");
+  await expect(missing).toHaveCount(1);
+  await expect(missing).toBeVisible();
+  await expect(missing).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(missing).toHaveCSS("background-image", "none");
+  const [red, green, blue] = await rgb(missing, "color");
+  assert.ok(red > 220 && green < 130 && blue < 130, "Die fehlende Wolle ist deutlich rot markiert.");
+  await expect(option("Stadt").locator(".catan-cost b.is-missing")).toHaveText(["2", "3"]);
+  await build.getByRole("button", { name: "1 Getreide, 1 Erz für Stadt anfragen" }).click();
+  await choices.first().click();
+  await expect(quantity("Getreide")).toHaveText("+1");
+  await expect(quantity("Erz")).toHaveText("+1");
+  await button("Menü schließen").click();
+
   await qa("Prüfsituation", "poor");
   await wood.click();
   await expect(page.getByRole("button", { name: "Anbieten", exact: true })).toBeDisabled();

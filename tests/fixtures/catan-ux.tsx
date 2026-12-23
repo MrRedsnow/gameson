@@ -75,8 +75,11 @@ function fixture(name: string) {
     game = applyCatanAction(game, id, { type: "build", building: road ? "road" : "settlement", position: choices[Math.floor(random() * choices.length)] }, () => 0);
   }
   game.turn = 3;
+  const mixed = { wood: 1, brick: 1, wool: 0, grain: 1, ore: 2 };
   for (const p of game.players) for (const r of RESOURCES) {
-    game.bank[r] += p.resources[r]; p.resources[r] = name === "poor" ? 0 : p.id === game.players[0].id ? 5 : 1; game.bank[r] -= p.resources[r];
+    game.bank[r] += p.resources[r];
+    p.resources[r] = name === "poor" ? 0 : p.id !== game.players[0].id ? 1 : name === "build-mixed" ? mixed[r] : 5;
+    game.bank[r] -= p.resources[r];
   }
   game.phase = name === "roll" ? "roll" : "main"; game.dice = name === "roll" ? null : [3, 3];
   let viewer = game.players[0].id;
@@ -180,7 +183,7 @@ function Preview() {
     catch (e) { setError((e as Error).message); return false; }
   }
   return <><style>{`html { font-size:${largeText ? 32 : 16}px; } .qa-controls { max-height:calc(100dvh - 8px); overflow-y:auto; }`}</style><details className="qa-controls"><summary>QA</summary>
-    <label>Prüfsituation<select value={scenario} onChange={(e) => { setScenario(e.target.value); setState(fixture(e.target.value)); setError(""); }}>{["map-vote", "map-waiting", "map-tie", "map-tie-guest", "rich", "island-designs", "overview-stats", "scoreboard", "poor", "build-settlement", "setup", "setup-road", "roll", "discard", "robber", "robber-after-seven", "robber-after-knight", "steal", "steal-single", "free-roads", "cards", "empty-bank", "incoming", "outgoing", "waiting", "finished", "statistics-4", "statistics-8", "history"].map((name) => <option key={name}>{name}</option>)}</select></label>
+    <label>Prüfsituation<select value={scenario} onChange={(e) => { setScenario(e.target.value); setState(fixture(e.target.value)); setError(""); }}>{["map-vote", "map-waiting", "map-tie", "map-tie-guest", "rich", "island-designs", "overview-stats", "scoreboard", "poor", "build-mixed", "build-settlement", "setup", "setup-road", "roll", "discard", "robber", "robber-after-seven", "robber-after-knight", "steal", "steal-single", "free-roads", "cards", "empty-bank", "incoming", "outgoing", "waiting", "finished", "statistics-4", "statistics-8", "history"].map((name) => <option key={name}>{name}</option>)}</select></label>
     <label>Perspektive<select value={state.viewer} onChange={(e) => { setState({ ...state, viewer: e.target.value }); setError(""); }}>{state.game.players.map((player) => <option key={player.id} value={player.id}>{player.name}</option>)}</select></label>
     <label>Kartendesign der Lobby<select aria-label="Kartendesign der Lobby" value={defaultMapTheme ?? DEFAULT_CATAN_MAP_THEME} onChange={(event) => {
       const theme = event.target.value;

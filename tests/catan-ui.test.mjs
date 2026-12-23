@@ -735,9 +735,27 @@ test("Baukosten markieren nur unzureichende Rohstoffe und zeigen benötigte Gesa
   assert.match(development, /aria-disabled="false"/);
   for (const resource of ["wool", "grain", "ore"]) assert.deepEqual(costNumber(development, resource), { count: 1, missing: false });
   assert.match(road, /<span class="sr-only"> Lehm benötigt, 0 vorhanden<\/span>/);
-  assert.match(menu(html, "bauen"), /Noch 1 Lehm[\s\S]*?aria-label="1 Lehm für Straße anfragen"/);
-  assert.match(menu(html, "bauen"), /Noch 1 Getreide, 1 Erz[\s\S]*?aria-label="1 Getreide, 1 Erz für Stadt anfragen"/);
   assert.match(menu(html, "bauen"), /disabled=""[^>]*>[\s\S]*?Bauoption wählen<\/button>/, "Verfügbare Bauoptionen allein dürfen keine Aktion bestätigen.");
+});
+
+test("Fehlmengen bleiben für Screenreader und Anfragen zugänglich, ohne sichtbaren Zusatztext", () => {
+  const game = foundedGame(); const player = game.players[game.currentPlayer];
+  game.phase = "main";
+  player.resources = { wood: 1, brick: 0, wool: 0, grain: 1, ore: 1 };
+  const html = ui(game, player.id);
+  const build = menu(html, "bauen");
+  assert.doesNotMatch(build, /Dir fehlen|Noch\s+\d/);
+  for (const [kind, name, summary] of [
+    ["road", "Straße", "1 Lehm"],
+    ["settlement", "Siedlung", "1 Lehm, 1 Wolle"],
+    ["city", "Stadt", "1 Getreide, 2 Erz"],
+    ["development", "Entwicklungskarte", "1 Wolle"],
+  ]) {
+    labelledButton(build, `${summary} für ${name} anfragen`);
+    const id = attribute(buildRow(html, kind), "aria-describedby");
+    assert.ok(id && build.includes(`<span id="${id}" hidden="">Du brauchst zusätzlich ${summary}.</span>`),
+      `Die Bauoption ${name} braucht eine verknüpfte Beschreibung der Fehlmenge für Screenreader.`);
+  }
 });
 
 test("exakt erfüllte Kosten bleiben neutral; Phase und Beschäftigung sperren unabhängig vom Bestand", () => {

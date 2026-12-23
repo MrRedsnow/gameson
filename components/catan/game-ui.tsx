@@ -149,6 +149,7 @@ function BuildChoices({ game, busy, selected, onBuild, onTrade }: {
   game: CatanView; busy: boolean; selected: BuildKind | null;
   onBuild: (kind: BuildKind) => void; onTrade: (shortcut: TradeShortcut) => void;
 }) {
+  const buildId = useId();
   const restriction = buildPhaseUnavailable(game);
   const hand = game.me!.resources;
   return <>
@@ -156,20 +157,21 @@ function BuildChoices({ game, busy, selected, onBuild, onTrade }: {
     <div className="catan-build-list">{(Object.keys(COSTS) as BuildKind[]).map((kind) => {
       const Icon = BuildIcon[kind];
       const { reason, shortage } = buildAvailability(game, kind);
-      return <div key={kind} className="catan-build-option">
-        <button type="button" className="catan-build-choice" aria-pressed={selected === kind} aria-disabled={busy || Boolean(reason)} onClick={() => { if (!busy && !reason) onBuild(kind); }}>
+      const shortageId = shortage ? `${buildId}-missing-${kind}` : undefined;
+      return <div key={kind} className="catan-build-option" data-available={!reason}>
+        <button type="button" className="catan-build-choice" aria-pressed={selected === kind} aria-disabled={busy || Boolean(reason)} aria-describedby={shortageId} onClick={() => { if (!busy && !reason) onBuild(kind); }}>
           <Icon aria-hidden="true" /><span><strong>{BUILDING_NAMES[kind]}{kind === "development" ? " kaufen" : ""}</strong><Cost cost={COSTS[kind]} available={hand} />
             {reason && !restriction && !shortage && <small className="is-unavailable">{reason}</small>}
             {kind === "development" && <small>{game.deckCount} im Stapel</small>}
           </span>{selected === kind && <Check aria-hidden="true" />}
         </button>
-        {shortage && <div className="catan-build-missing">
-          <span>Noch {shortage.summary}</span>
-          {!game.trade && <Button variant="outline" type="button" disabled={busy}
+        {shortage && <span id={shortageId} hidden>Du brauchst zusätzlich {shortage.summary}.</span>}
+        {shortage && !game.trade && <div className="catan-build-missing">
+          <Button variant="outline" type="button" disabled={busy} title="Fehlende Rohstoffe anfragen"
             aria-label={`${shortage.summary} für ${BUILDING_NAMES[kind]} anfragen`}
             onClick={() => onTrade({ action: "request", wanted: shortage.wanted })}>
-            {shortage.missing.length === 1 ? `${RESOURCE_INFO[shortage.missing[0]].label} anfragen` : "Anfragen"}
-          </Button>}
+            <ArrowRightLeft aria-hidden="true" />
+          </Button>
         </div>}
       </div>;
     })}</div>
