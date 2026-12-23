@@ -1056,6 +1056,26 @@ test("gegnerische Siegpunktkarten bleiben bis zum Spielende verdeckt, Endpunkte 
   assert.match(scores, /Einen Schritt zurück/);
 });
 
+test("Die interaktive Auswertung steht allen Perspektiven erst nach dem Sieg zur Verfügung", () => {
+  const game = foundedGame();
+  const active = game.players[game.currentPlayer];
+  active.development = Array.from({ length: 8 }, (_, i) => ({ id: "point-" + i, type: "victory", boughtOnTurn: 0 }));
+  const result = applyCatanAction(game, active.id, { type: "roll" }, sequence([1, 3]));
+  for (const id of [null, ...game.players.map(player => player.id)]) {
+    assert.doesNotMatch(overview(game, id, { page: "statistics" }), /Würfelverteilung|Siegpunktverlauf/);
+    assert.match(overview(result, id), /Statistiken &amp; Auszeichnungen/);
+    const report = overview(result, id, { page: "statistics" });
+    assert.equal((report.match(/data-dice-sum=/g) ?? []).length, 11);
+    assert.match(report, /Summe 6, 1 Wurf, 100 %/);
+    assert.match(report, /Siegpunktverlauf/);
+    assert.match(report, new RegExp(active.name + " 10"));
+    assert.match(report, /Einen Schritt zurück/);
+  }
+  delete result.statistics;
+  assert.doesNotMatch(overview(result, null), /Statistiken &amp; Auszeichnungen/);
+  assert.match(overview(result, null), /Punktestand &amp; Spielverlauf/);
+});
+
 test("Spielende zeigt den tatsächlichen Siegpunktestand und alle gleichauf liegenden Räuber für jede Perspektive", () => {
   const game = foundedGame();
   const [robin, mara, lea] = game.players;

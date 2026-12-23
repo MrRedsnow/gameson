@@ -139,6 +139,8 @@ test("Different hidden hands and deck orders give the same bot decision and leav
   card(game, c, "knight");
   const original = structuredClone(game);
   const changed = structuredClone(game);
+  changed.statistics.points[0].scores[1]++;
+  changed.turnStartedAt += 60_000;
   changed.deck.reverse();
   const [, second, third] = changed.players;
   [second.resources, third.resources] = [third.resources, second.resources];
@@ -154,18 +156,25 @@ test("Bot-only games finish via the rules engine without gifts, cheating or lost
   for (const [count, tier] of [[4, "3-4"], [8, "7-8"]]) {
     const random = rng(71 + count);
     let game = createCatanGame(seats.slice(0, count), 12, random, "p1", tier);
+    let rolls = 0, playingMs = 0;
     for (let i = 0; !game.winner && i < 1500; i++) {
       const [actor] = actors(game);
       const move = action(game, actor, "bot");
       assert.ok(move, game.phase);
       assert.ok(!["cheat", "offer_trade", "accept_trade"].includes(move.type));
-      game = applyCatanAction(game, actor, move, random);
+      if (move.type === "roll") rolls++;
+      if (game.turn > 0) playingMs += 1800;
+      game = applyCatanAction(game, actor, move, random, i * 1800);
       for (const r of RESOURCES) {
         assert.equal(game.bank[r] + game.players.reduce((n, p) => n + p.resources[r], 0), catanResourceCardsPerType(tier));
       }
     }
     assert.equal(game.phase, "finished");
     assert.ok(victoryPoints(game, game.players.find((p) => p.id === game.winner)) >= game.targetPoints);
+    const { statistics } = catanView(game, null);
+    assert.equal(statistics.dice.reduce((sum, n) => sum + n, 0), rolls);
+    assert.equal(statistics.players.reduce((sum, p) => sum + p.turnMs, 0), playingMs);
+    assert.deepEqual(statistics.points.at(-1).scores, game.players.map(p => victoryPoints(game, p)));
     assert.deepEqual(actors(game), []);
     assert.equal(action(game, game.winner, "bot"), null);
   }

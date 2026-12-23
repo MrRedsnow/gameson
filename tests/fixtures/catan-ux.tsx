@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { CatanDiceOverlay } from "../../components/catan/dice";
 import { CatanGameUI } from "../../components/catan/game-ui";
 import { useLocalCheatTimer } from "../../components/catan/use-local-cheat-timer";
+import { catanRequiredActors, catanSubstituteAction } from "../../lib/catan-substitute";
 import { ambientRandom } from "../../lib/catan-ambient";
 import { RESOURCES, applyCatanAction, catchCatanCheat, catanView, createCatanGame, legalRoads, legalSettlements, type CatanAction } from "../../lib/catan";
 import { CATAN_MAP_THEME_LABELS, DEFAULT_CATAN_MAP_THEME, isCatanMapTheme, type CatanMapTheme } from "../../lib/catan-map-theme";
@@ -21,6 +22,36 @@ const { serverOffsetMs } = withServerOffset({ serverNow: Date.parse(query.get("s
 // Exercise the expanded layout without native fullscreen changing the QA viewport.
 Object.defineProperty(document, "fullscreenEnabled", { value: false });
 function fixture(name: string) {
+  if (name === "statistics-4" || name === "statistics-8") {
+    const large = name === "statistics-8";
+    const names = [...seats, ...["Elisabeth", "Fritz", "Gabriele", "Henrik"].map((name, i) => ({ id: "qa-" + (i + 4), name }))];
+    let seed = large ? 79 : 75;
+    const random = (size: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor(seed / 4294967296 * size);
+    };
+    let game = createCatanGame(large ? names : seats, 12, random, seats[1].id, large ? "7-8" : "3-4");
+    let now = 0, swaps = 0;
+    for (let i = 0; !game.winner && i < 1500; i++) {
+      const [actor] = catanRequiredActors(game);
+      // Include direct trades, which the substitute never initiates.
+      if (game.phase === "main" && swaps < 3) {
+        const partner = game.players[(game.currentPlayer + 1) % game.players.length];
+        const give = RESOURCES.find(r => game.players[game.currentPlayer].resources[r]);
+        const receive = RESOURCES.find(r => r !== give && partner.resources[r]);
+        if (give && receive) {
+          game = applyCatanAction(game, actor, { type: "offer_trade", toId: partner.id, give: { [give]: 1 }, receive: { [receive]: 1 } }, random, now);
+          game = applyCatanAction(game, partner.id, { type: "accept_trade", offerId: game.trade!.id }, random, now);
+          swaps++;
+        }
+      }
+      const action = catanSubstituteAction(game, actor, "bot")!;
+      now += 4500 + i % 8 * 2000;
+      game = applyCatanAction(game, actor, action, random, now);
+    }
+    if (!game.winner) throw new Error("Die Testpartie ist nicht beendet.");
+    return { game, viewer: game.winner };
+  }
   const island = query.get("islandTier");
   const seed = name === "rich" && query.get("mapSeed");
   const random = seed ? ambientRandom(seed) : () => 0;
@@ -149,7 +180,7 @@ function Preview() {
     catch (e) { setError((e as Error).message); return false; }
   }
   return <><style>{`html { font-size:${largeText ? 32 : 16}px; } .qa-controls { max-height:calc(100dvh - 8px); overflow-y:auto; }`}</style><details className="qa-controls"><summary>QA</summary>
-    <label>Prüfsituation<select value={scenario} onChange={(e) => { setScenario(e.target.value); setState(fixture(e.target.value)); setError(""); }}>{["map-vote", "map-waiting", "map-tie", "map-tie-guest", "rich", "island-designs", "overview-stats", "scoreboard", "poor", "build-settlement", "setup", "setup-road", "roll", "discard", "robber", "robber-after-seven", "robber-after-knight", "steal", "steal-single", "free-roads", "cards", "empty-bank", "incoming", "outgoing", "waiting", "finished", "history"].map((name) => <option key={name}>{name}</option>)}</select></label>
+    <label>Prüfsituation<select value={scenario} onChange={(e) => { setScenario(e.target.value); setState(fixture(e.target.value)); setError(""); }}>{["map-vote", "map-waiting", "map-tie", "map-tie-guest", "rich", "island-designs", "overview-stats", "scoreboard", "poor", "build-settlement", "setup", "setup-road", "roll", "discard", "robber", "robber-after-seven", "robber-after-knight", "steal", "steal-single", "free-roads", "cards", "empty-bank", "incoming", "outgoing", "waiting", "finished", "statistics-4", "statistics-8", "history"].map((name) => <option key={name}>{name}</option>)}</select></label>
     <label>Perspektive<select value={state.viewer} onChange={(e) => { setState({ ...state, viewer: e.target.value }); setError(""); }}>{state.game.players.map((player) => <option key={player.id} value={player.id}>{player.name}</option>)}</select></label>
     <label>Kartendesign der Lobby<select aria-label="Kartendesign der Lobby" value={defaultMapTheme ?? DEFAULT_CATAN_MAP_THEME} onChange={(event) => {
       const theme = event.target.value;

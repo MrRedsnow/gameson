@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, type CSSProperties, type Ref } from "react";
-import { ArrowLeft, ChevronRight, Route, Shield, Users, VenetianMask, WalletCards } from "lucide-react";
+import { ArrowLeft, ChartColumn, ChevronRight, Route, Shield, Users, VenetianMask, WalletCards } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GameBackLink } from "@/components/game-entry";
 import { PLAYER_COLORS, type CatanView, type PublicCatanPlayer } from "@/lib/catan";
@@ -58,13 +58,17 @@ function Highlights({ players }: { players: PublicCatanPlayer[] }) {
   </dl>;
 }
 
-export function VictoryScreen({ game, winner, onClose, onScores, scoresRef, busy, onRematch, lobbyHref }: {
+export function VictoryScreen({ game, winner, onClose, onScores, scoresRef, onStatistics, statisticsRef, busy, onRematch, lobbyHref }: {
   game: CatanView; winner: PublicCatanPlayer; onClose?: () => void; onScores: () => void;
+  onStatistics: () => void; statisticsRef: Ref<HTMLButtonElement>;
   scoresRef: Ref<HTMLButtonElement>; busy: boolean; onRematch?: () => void; lobbyHref?: string;
 }) {
   return <Screen className="catan-victory-screen" title={`${winner.name} gewinnt!`} headingIcon={<VictoryCup />}
     subtitle={`${winner.points} Siegpunkte · ${game.turn} ${game.turn === 1 ? "Zug" : "Züge"}`} onClose={onClose}
     actions={onRematch && <Button className="catan-primary" disabled={busy} onClick={onRematch}>Neue Partie vorbereiten</Button>}>
+    {game.statistics && <button className="catan-victory-scores catan-victory-report" type="button" ref={statisticsRef} onClick={onStatistics}>
+      <ChartColumn aria-hidden="true" />Statistiken &amp; Auszeichnungen<ChevronRight aria-hidden="true" />
+    </button>}
     <Highlights players={game.players} />
     <button className="catan-victory-scores" type="button" ref={scoresRef} onClick={onScores}>
       <Users aria-hidden="true" />Punktestand &amp; Spielverlauf<ChevronRight aria-hidden="true" />

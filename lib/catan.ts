@@ -77,6 +77,22 @@ type CatanLogEntry = {
   // A public, single-line summary of a confirmed action in the status bar.
   status?: { playerId: string; turn: number; phase: CatanPhase; text: string };
 };
+export type CatanPlayerStatistics = {
+  id: string;
+  produced: Resources;
+  lost: Resources;
+  blocked: Resources;
+  playerTrades: number;
+  bankTrades: number;
+  turns: number;
+  turnMs: number;
+};
+export type CatanStatistics = {
+  // Index 0 is a two. Store only turns in which the final score changed.
+  dice: number[];
+  points: { turn: number; scores: number[] }[];
+  players: CatanPlayerStatistics[];
+};
 export type CatanGame = {
   version: 1; id: string; board: Board; players: CatanPlayer[]; targetPoints: number; bank: Resources;
   // Games saved before the larger layouts used the classic tier.
@@ -89,6 +105,9 @@ export type CatanGame = {
   trade: TradeOffer | null; winner: string | null; log: CatanLogEntry[]; sequence: number;
   pendingCheat?: { id: number; playerId: string; expiresAt: number; resources: Resources };
   cheatPenalty?: { attemptId: number; playerId: string; count: number };
+  // Older saves lack complete history. The start of a turn is private clock state.
+  statistics?: CatanStatistics;
+  turnStartedAt?: number;
   // Optional for saved games created before notifications were introduced.
   notifications?: CatanNotification[];
   // Absent in older saved games and after a map has been accepted.
@@ -326,6 +345,14 @@ export function createCatanGame(
     currentPlayer: 0, phase: "map_vote", mapVote: { id: crypto.randomUUID(), hostPlayerId, votes: {} }, turn: 0, setupIndex: 0, setupVertex: null, robberHex: board.hexes.find((h) => h.resource === "desert")!.id,
     dice: null, playedDevelopment: false, freeRoads: 0, returnPhase: "main", discards: {}, victims: [], longestRoad: null, largestArmy: null, trade: null, winner: null, log: [], sequence: 0, notifications: [],
   };
+  game.statistics = {
+    dice: Array<number>(11).fill(0),
+    points: [],
+    players: game.players.map(({ id }) => ({
+      id, produced: emptyResources(), lost: emptyResources(), blocked: emptyResources(),
+      playerTrades: 0, bankTrades: 0, turns: 0, turnMs: 0,
+    })),
+  };
   addLog(game, "Stimmt zuerst über die Karte ab. Bei Gleichstand entscheidet die Spielleitung.");
   return game;
 }
@@ -476,18 +503,69 @@ function checkWinner(game: CatanGame) {
 function produce(game: CatanGame, roll: number) {
   const demand = game.players.map(() => emptyResources());
   for (const hex of game.board.hexes) {
-    if (hex.number !== roll || hex.id === game.robberHex || hex.resource === "desert") continue;
+    if (hex.number !== roll || hex.resource === "desert") continue;
     for (const vertexId of hex.vertices) {
       const vertex = game.board.vertices[vertexId]; if (!vertex.owner) continue;
       const i = game.players.findIndex((p) => p.id === vertex.owner);
-      demand[i][hex.resource] += vertex.building === "city" ? 2 : 1;
+      const amount = vertex.building === "city" ? 2 : 1;
+      if (hex.id === game.robberHex) {
+        // Count the occupied field's potential yield before bank shortages.
+        if (game.statistics) game.statistics.players[i].blocked[hex.resource] += amount;
+      } else demand[i][hex.resource] += amount;
     }
   }
   for (const r of RESOURCES) {
     const recipients = game.players.map((_, i) => i).filter((i) => demand[i][r] > 0);
     const total = demand.reduce((sum, bag) => sum + bag[r], 0);
     if (total > game.bank[r] && recipients.length > 1) { addLog(game, `Die Bank hat zu wenig ${RESOURCE_INFO[r].label}: Niemand erhält diesen Rohstoff.`); continue; }
-    for (const i of recipients) transfer(game.bank, game.players[i].resources, { [r]: Math.min(demand[i][r], game.bank[r]) });
+    for (const i of recipients) {
+      const paid = Math.min(demand[i][r], game.bank[r]);
+      transfer(game.bank, game.players[i].resources, { [r]: paid });
+      if (game.statistics) game.statistics.players[i].produced[r] += paid;
+    }
+  }
+}
+
+/** Keep history on the authoritative snapshot, independent of the bounded log and notifications. */
+function recordStatistics(before: CatanGame, game: CatanGame, actorId: string, action: CatanAction, now: number) {
+  const stats = game.statistics;
+  if (!stats) return;
+  if (action.type === "roll" && game.dice) stats.dice[game.dice[0] + game.dice[1] - 2]++;
+  if (action.type === "bank_trade") stats.players[before.currentPlayer].bankTrades++;
+  if (action.type === "accept_trade" && before.trade && resourceCount(before.trade.give) && resourceCount(before.trade.receive)) {
+    for (const player of stats.players) {
+      if (player.id === before.trade.fromId || player.id === actorId) player.playerTrades++;
+    }
+  }
+  // Voluntary payments, trades and gifts are expenses, not involuntary losses.
+  if (action.type === "discard" || action.type === "steal" || action.type === "pay_cheat_penalty" ||
+      (action.type === "play_development" && before.players[before.currentPlayer].development.some(card => card.id === action.cardId && card.type === "monopoly"))) {
+    stats.players.forEach((player, i) => {
+      for (const r of RESOURCES) player.lost[r] += Math.max(0, before.players[i].resources[r] - game.players[i].resources[r]);
+    });
+  }
+
+  if (!game.turn) return;
+  // Turn zero is the board after founding. Keep one point per turn, even if a
+  // player builds several times or transfers an award during the same turn.
+  if (!before.turn || game.phase === "finished" || action.type === "build" || action.type === "buy_development" || action.type === "play_development") {
+    const turn = before.turn;
+    const scores = game.players.map(player => victoryPoints(game, player));
+    if (stats.points.at(-1)?.turn === turn) stats.points.pop();
+    const previous = stats.points.at(-1);
+    if (!previous || scores.some((score, i) => score !== previous.scores[i])) stats.points.push({ turn, scores });
+  }
+
+  // The clock spans all decisions in a turn, including offers and other
+  // players' discards. Count the winning turn exactly once, even on handover.
+  if (game.turn !== before.turn || game.phase === "finished") {
+    if (before.turnStartedAt !== undefined) {
+      const player = stats.players[before.currentPlayer];
+      player.turns++;
+      player.turnMs += Math.max(0, now - before.turnStartedAt);
+    }
+    if (game.phase === "finished") delete game.turnStartedAt;
+    else game.turnStartedAt = now;
   }
 }
 
@@ -896,24 +974,29 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
     const { entry, playerId, text } = statusLog;
     entry.status = { playerId, turn: original.turn, phase: game.phase, text };
   }
-  checkWinner(game); recordNotifications(original, game, actorId, action); return game;
+  checkWinner(game);
+  recordStatistics(original, game, actorId, action, now);
+  recordNotifications(original, game, actorId, action);
+  return game;
 }
 
 export type PublicCatanPlayer = Pick<CatanPlayer, "id" | "name" | "color" | "knights" | "robberMoves" | "timesRobbed"> & {
   resourceCount: number; developmentCount: number; points: number; roadLength: number; pieces: ReturnType<typeof pieceCounts>;
 };
-export type CatanView = Omit<CatanGame, "players" | "deck" | "pendingCheat"> & {
+export type CatanView = Omit<CatanGame, "players" | "deck" | "pendingCheat" | "turnStartedAt"> & {
   players: PublicCatanPlayer[]; deckCount: number; me: CatanPlayer | null;
   pendingCheat?: Omit<NonNullable<CatanGame["pendingCheat"]>, "resources">;
 };
 /** Explicit projection: opponents' hands, hidden VP and deck order never leave the server. */
 export function catanView(game: CatanGame, viewerId: string | null): CatanView {
-  const { players, deck, notifications, pendingCheat, ...publicGame } = game;
+  const { players, deck, notifications, pendingCheat, statistics, ...publicGame } = game;
+  delete publicGame.turnStartedAt;
   const showRobberStats = game.phase === "finished" && players.every((p) => p.robberMoves !== undefined && p.timesRobbed !== undefined);
   const me = viewerId === null ? null : structuredClone(players.find((p) => p.id === viewerId) ?? null);
   if (me && !showRobberStats) { delete me.robberMoves; delete me.timesRobbed; }
   return {
     ...structuredClone(publicGame), deckCount: deck.length,
+    ...(game.phase === "finished" && statistics && { statistics: structuredClone(statistics) }),
     ...(pendingCheat && { pendingCheat: { id: pendingCheat.id, playerId: pendingCheat.playerId, expiresAt: pendingCheat.expiresAt } }),
     notifications: structuredClone((notifications ?? []).filter((notice) => notice.playerId === null || notice.playerId === viewerId)),
     players: players.map((p) => ({ id: p.id, name: p.name, color: p.color, resourceCount: resourceCount(p.resources), developmentCount: p.development.length, knights: p.knights,

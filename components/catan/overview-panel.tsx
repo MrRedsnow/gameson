@@ -9,6 +9,7 @@ import { COSTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, res
 import { activitySummary, type CatanActivity } from "@/lib/catan-notifications";
 import { ResourceIcon } from "./board";
 import { BagText, Screen } from "./play-primitives";
+import { GameStatistics } from "./statistics";
 import { VictoryScreen } from "./victory-screen";
 
 const RULES = [
@@ -24,7 +25,7 @@ const RULES = [
   { title: "Gute Bauplätze erkennen", text: "Unter den Ertragszahlen fallen 6 und 8 am häufigsten: jeweils bei 5 von 36 Würfelkombinationen. 5 und 9 kommen auf 4, 4 und 10 auf 3, 3 und 11 auf 2, 2 und 12 auf 1. Verschiedene Rohstoffe und Zahlen machen dich unabhängiger von einzelnen Würfen." },
 ];
 const BUILDING_NAMES: Record<keyof typeof COSTS, string> = { road: "Straße", settlement: "Siedlung", city: "Stadt", development: "Entwicklungskarte" };
-export type OverviewPage = "menu" | "scores" | "log" | "rules" | "activity";
+export type OverviewPage = "menu" | "statistics" | "scores" | "log" | "rules" | "activity";
 type OverviewDestination = Exclude<OverviewPage, "menu">;
 
 const OVERVIEW_LINKS = [
@@ -68,14 +69,18 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
   const destination = page === "menu" ? null : page;
   const back = () => {
     nextFocus.current = destination;
-    setPage(winner && page !== "scores" ? "scores" : "menu");
+    setPage(winner && page !== "scores" && page !== "statistics" ? "scores" : "menu");
   };
   const screenProps = { className: "catan-overview-screen", motionKey: page, onClose, headingRef: destination ? headingRef : undefined, bodyRef };
 
   if (winner && page === "menu") return <VictoryScreen
     game={game} winner={winner} busy={busy} onClose={onClose} onRematch={onRematch} lobbyHref={lobbyHref}
+    onStatistics={() => openPage("statistics")} statisticsRef={(button) => { linkRefs.current.statistics = button; }}
     onScores={() => openPage("scores")} scoresRef={(button) => { linkRefs.current.scores = button; }}
   />;
+  if (winner && page === "statistics" && game.statistics) return <Screen {...screenProps} title="Auswertung" back={back}>
+    <GameStatistics game={game} stats={game.statistics} />
+  </Screen>;
   if (page === "rules") return <Screen {...screenProps} title="Spielregeln & Baukosten" headingIcon={<BookOpen />} back={back} actions={turnActions}>
     <div className="catan-rule-list">
       <details className="catan-rule-section" open><summary>Baukosten</summary><div className="catan-rule-costs">{(Object.keys(COSTS) as (keyof typeof COSTS)[]).map((kind) => <div key={kind}><strong>{BUILDING_NAMES[kind]}</strong><span className="catan-cost">{RESOURCES.filter((resource) => COSTS[kind][resource]).map((resource) => <span key={resource} title={RESOURCE_INFO[resource].label}><ResourceIcon resource={resource} />{COSTS[kind][resource]}<span className="sr-only"> {RESOURCE_INFO[resource].label}</span></span>)}</span></div>)}</div></details>

@@ -5,6 +5,8 @@ import "@/components/catan/island-designs.css";
 import "@/components/catan/island-weather.css";
 import "@/components/catan/longest-route.css";
 import "@/components/catan/scoreboard.css";
+import "@/components/catan/statistics.css";
+import "@/components/catan/statistics-charts.css";
 import "@/components/catan/online-status.css";
 import "@/components/catan/resource-feedback.css";
 import "@/components/catan/event-notice.css";
