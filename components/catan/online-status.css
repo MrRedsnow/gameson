@@ -1,55 +1,34 @@
-/* Keep the navigation beneath the portaled dialog and its backdrop. */
-.catan-play:has(.catan-online-toggle) { isolation:isolate; }
-.catan-online-toggle {
+.catan-player-state .catan-seat-presence {
+  min-width:0;
+  color:var(--catan-glass-muted);
+}
+.catan-player-state .catan-seat-presence::before { flex:none; }
+.catan-player-state .catan-seat-presence[data-online=true] { color:#98e3c2; }
+.catan-player-state .catan-seat-presence[data-online=false] { color:#ffc5b4; }
+.catan-player-state .catan-seat-bot { display:inline-flex; align-items:center; gap:4px; color:#f5d58d; }
+.catan-player-state .catan-seat-bot svg { width:1.2em; height:1.2em; color:inherit; }
+.catan-turn-timer {
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
   flex:none;
-  display:grid;
-  min-height:44px;
-  min-width:46px;
-  justify-items:center;
-  align-content:center;
-  gap:3px;
-  padding:3px 5px;
-  border-radius:10px;
-  border:1px solid #a6e3d84a;
-  color:#b3f3d9;
-  background:#348a852e;
-  font-size:min(.75rem,4cqi);
   font-variant-numeric:tabular-nums;
-  line-height:1;
-  touch-action:manipulation;
+  color:#ffe1a0;
 }
-.catan-online-toggle span { display:flex; align-items:center; gap:3px; }
-.catan-online-toggle svg { width:1.2em; height:1.2em; }
-.catan-online-toggle strong { color:#f4fafb; }
-.catan-online-toggle:is(:hover,[aria-expanded=true]) { border-color:currentColor; }
-.catan-online-toggle[data-voting] { color:#ffe8b5; border-color:#efcf89; background:#92601a66; }
-.catan-online-toggle[data-urgent] strong { color:#ffcaad; }
-@container (max-width:22rem) {
-  .catan-status:has(.catan-online-toggle) .catan-status-points small { display:none; }
-}
-@container (max-width:17rem) {
-  .catan-status:has(.catan-online-toggle) .catan-status-player-stats { font-size:12px; }
-}
-.catan-online-dialog { overflow-wrap:anywhere; }
-.catan-online-roster { margin:0; padding:0; list-style:none; }
-.catan-online-roster li { display:flex; align-items:center; gap:9px; padding:8px 0; }
-.catan-online-roster li+li { border-top:1px solid var(--border); }
-.catan-online-roster li>div { flex:1; min-width:0; }
-.catan-online-roster li>span { font-size:.875rem; color:var(--muted-foreground); }
-.catan-online-roster [data-state=online] { color:#b3f3d9; }
-.catan-online-roster [data-state=bot], .catan-online-roster small { color:var(--primary); }
-.catan-online-roster :is(small,li>span) { display:flex; align-items:center; gap:4px; }
-.catan-online-roster svg { width:1.1em; height:1.1em; }
-.catan-online-rules {
+.catan-status-hint .catan-turn-timer { margin-right:6px; vertical-align:bottom; }
+.catan-turn-timer[data-urgent] { color:#ffb6a3; }
+.catan-theme .catan-turn-timer svg { width:1em; height:1em; color:inherit; }
+.catan-online-details>summary { padding:12px; }
+.catan-online-details .catan-overview-link-copy { min-width:0; flex:1; }
+.catan-online-details>.catan-online-rules {
   display:grid;
-  gap:10px;
-  padding:12px;
-  border-radius:12px;
-  background:#ffffff0a;
-  font-size:.9375rem;
+  gap:12px;
+  padding:0 12px 12px;
+  overflow-wrap:anywhere;
   font-variant-numeric:tabular-nums;
 }
-.catan-online-rules p { display:flex; align-items:baseline; gap:10px; }
-.catan-online-rules svg { flex:none; width:18px; height:18px; align-self:flex-start; margin-top:2px; color:var(--primary); }
-.catan-online-rules small, .catan-online-dialog .game-dialog-footer p { display:block; font-size:.875rem; color:var(--muted-foreground); }
-.catan-online-dialog .game-dialog-footer p[role=alert] { color:#ffb6aa; }
+.catan-online-rules p { display:flex; align-items:baseline; gap:10px; min-width:0; }
+.catan-online-rules p>svg { flex:none; width:18px; height:18px; align-self:flex-start; margin-top:2px; color:#f5d58d; }
+.catan-online-rules small { display:block; font-size:.875rem; color:var(--catan-glass-muted); }
+.catan-online-rules p[role=alert] { color:#ffb6aa; }
+.catan-online-rules button { min-width:0; height:auto; white-space:normal; }

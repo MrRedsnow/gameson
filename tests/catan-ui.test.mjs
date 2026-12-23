@@ -115,13 +115,10 @@ const ui = (game, viewerId, extra = {}) => {
   const html = render(CatanGameUI, { game: catanView(game, viewerId), send, busy: false, local: false, ...extra });
   const status = statusRow(html);
   let otherControls = status.replace(/<button\b[^>]*class="[^"]*\bcatan-status-points\b[^"]*"[^>]*>[\s\S]*?<\/button>/g, "");
-  if (viewerId && extra.online && !extra.local && game.phase !== "finished") {
-    otherControls = otherControls.replace(/<button\b[^>]*class="catan-online-toggle"[^>]*>[\s\S]*?<\/button>/, "");
-  }
   if (game.pendingCheat && viewerId && (extra.local || game.pendingCheat.playerId !== viewerId) && !extra.offline) {
     otherControls = otherControls.replace(/<button\b[^>]*class="catan-status-hint catan-catch-cheat"[^>]*>Hat gemogelt<\/button>/, "");
   }
-  assert.doesNotMatch(otherControls, /<button\b|role="button"/, "Nur Punktestand, Onlinepartie und offener Mogelversuch sind in der Statusanzeige interaktiv.");
+  assert.doesNotMatch(otherControls, /<button\b|role="button"/, "Nur Punktestand und offener Mogelversuch sind in der Statusanzeige interaktiv.");
   return html;
 };
 function statusRow(html) {
@@ -130,25 +127,47 @@ function statusRow(html) {
   assert.ok(start >= 0 && end > start, "Die Statusleiste vor der Insel fehlt.");
   return html.slice(start, end);
 }
-test("Online-Status und Zugtimer sind ab der Kartenwahl nur für Mitspielende sichtbar", context => {
+function seatPresence(panel) {
+  const rows = [...panel.matchAll(/<details\b[^>]*\bcatan-player-card\b[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary>/g)].map(([, row]) => row);
+  return Object.fromEntries(seats.map(({ name }) => {
+    const row = rows.find(summary => summary.includes(name));
+    assert.match(row, /\bcatan-seat-presence\b/, `Verbindungsstatus für ${name} fehlt.`);
+    const text = row.replace(/<[^>]+>/g, " ");
+    return [name, text.match(/\b(?:Online|Offline|Unbekannt|Bot)\b/g) ?? []];
+  }));
+}
+test("Die Übersicht zeigt je Sitz den Verbindungsstatus und bietet Zugtimer und Abbruchabstimmung an", context => {
   const now = Date.now();
   context.mock.method(Date, "now", () => now);
   const game = createCatanGame(seats, 12, sequence([0]));
   const online = {
-    turnSeconds: 90, substitute: true, deadline: Date.now() + 120000, actors: ["b", "c"],
+    turnSeconds: 120, substitute: true, deadline: now + 120000, actors: ["b", "c"],
     onlineIds: ["a", "c"], readyIds: [], botIds: ["b"], abortVotes: ["c"], abortNeeded: 2,
   };
-  const status = statusRow(ui(game, "a", { online, serverOffsetMs: 30000 }));
-  assert.match(status, /Onlinepartie öffnen, 2 von 3 online, Bot am Zug, 1 von 2 Stimmen für den Abbruch/);
-  assert.match(status, />1:30<\/strong>/);
-  assert.match(status, /data-voting="true"/);
+  const html = ui(game, "a", { online, serverOffsetMs: 30000, onAbortVote: send });
+  assert.doesNotMatch(statusRow(html), /catan-online-toggle|catan-seat-presence|Onlinepartie|2 von 3 online|2\/3|1:30|Abbruch/);
+  const timed = statusRow(ui(game, "b", { online: { ...online, botIds: [], onlineIds: ["a", "b", "c"] }, serverOffsetMs: 30000 }));
+  assert.match(timed, /role="timer"[^>]*>.*1:30/, "Eine eigene laufende Frist bleibt beim Zughinweis sichtbar.");
+  assert.doesNotMatch(timed, /Onlinepartie|online|Abbruch|3\/3/);
+  const panel = menu(html, "uebersicht");
+  assert.deepEqual(seatPresence(panel), { Robin: ["Online"], Mara: ["Offline", "Bot"], Lea: ["Online"] });
+  assert.match(panel, /Onlinepartie/);
+  assert.match(panel, /1 von 2 Stimmen für den Abbruch/);
+  assert.match(panel, /1:30/, "Die Restzeit berücksichtigt die Abweichung zur Serveruhr.");
   const stopped = { ...online, turnSeconds: 0, deadline: null, botIds: [], abortVotes: [] };
-  const playing = statusRow(ui(foundedGame(), "a", { online: stopped }));
-  assert.match(playing, /Onlinepartie öffnen, 2 von 3 online/);
-  assert.doesNotMatch(playing, /Sekunden|data-voting|Bot am Zug/);
-  assert.doesNotMatch(ui(game, "a", { online, local: true }), /catan-online-toggle/);
-  assert.doesNotMatch(ui(game, null, { online }), /catan-online-toggle/);
-  assert.doesNotMatch(ui({ ...game, phase: "finished", winner: "a" }, "a", { online }), /catan-online-toggle/);
+  const playing = ui(foundedGame(), "a", { online: stopped });
+  assert.doesNotMatch(statusRow(playing), /catan-online-toggle|catan-seat-presence|Onlinepartie|2 von 3 online|2\/3/);
+  const overview = menu(playing, "uebersicht");
+  assert.deepEqual(seatPresence(overview), { Robin: ["Online"], Mara: ["Offline"], Lea: ["Online"] });
+  assert.match(overview, /Onlinepartie/);
+  assert.doesNotMatch(overview, /\d+:\d\d|data-voting="true"|Bot am Zug/);
+  const disconnected = ui(game, "c", { online, offline: true });
+  assert.match(statusRow(disconnected), /Verbindung unterbrochen/);
+  assert.deepEqual(seatPresence(menu(disconnected, "uebersicht")), { Robin: ["Unbekannt"], Mara: ["Unbekannt"], Lea: ["Offline"] });
+  for (const hidden of [ui(game, "a"), ui(game, "a", { online, local: true }), ui(game, null, { online }),
+    ui({ ...game, phase: "finished", winner: "a" }, "a", { online })]) {
+    assert.doesNotMatch(hidden, /catan-seat-presence|catan-online-toggle|Onlinepartie/);
+  }
 });
 const pointsButton = (status) => status.match(/<button\b[^>]*class="[^"]*\bcatan-status-points\b[^"]*"[^>]*>/)?.[0];
 const overview = (game, viewerId, extra = {}) => render(OverviewPanel, { game: catanView(game, viewerId), page: "menu", setPage() {}, activity: [], unreadActivity: [], unread: 0, onRead() {}, local: false, busy: false, ...extra });

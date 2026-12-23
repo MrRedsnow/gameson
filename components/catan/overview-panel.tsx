@@ -12,6 +12,8 @@ import { BagText, Screen } from "./play-primitives";
 import { GameStatistics } from "./statistics";
 import { VictoryScreen } from "./victory-screen";
 import { PlayerPhoto } from "./player-photos";
+import { OnlineMatchDetails, PlayerPresence } from "./online-status";
+import type { CatanOnlineState } from "@/lib/catan-live";
 
 const RULES = [
   { title: "Karte gemeinsam auswählen", text: "Landschaften, Zahlen und Hafenplätze werden passend zur Größenstufe frei zufällig verteilt. Auch größere Rohstoffgruppen und benachbarte 6 und 8 sind möglich. Vor jeder neuen Partie akzeptiert oder lehnt jede Person die Karte ab. Erst nach allen Stimmen gilt die Mehrheit. Bei Gleichstand entscheidet die Spielleitung. Bei Ablehnung wird eine neue Karte derselben Größe ausgelost. Lokal übernimmt die zuerst eingetragene Person die Spielleitung. Abgegebene Stimmen sind verbindlich." },
@@ -35,10 +37,11 @@ const OVERVIEW_LINKS = [
   { id: "rules", title: "Spielregeln & Baukosten", description: "Vom Aufbau bis zu den Sonderpunkten", Icon: BookOpen },
 ] as const;
 
-export function OverviewPanel({ game, page, setPage, activity, unreadActivity, unread, onRead, local, onHide, onRematch, lobbyHref, busy, turnActions, onClose }: {
+export function OverviewPanel({ game, page, setPage, activity, unreadActivity, unread, onRead, local, onHide, onRematch, lobbyHref, busy, turnActions, onClose, online, offline = false, serverOffsetMs, onAbortVote }: {
   game: CatanView; page: OverviewPage; setPage: (page: OverviewPage) => void; activity: CatanActivity[]; unreadActivity?: CatanActivity[]; unread: number; onRead: () => void;
   local: boolean; onHide?: () => void; onRematch?: () => void; lobbyHref?: string; busy: boolean; turnActions?: ReactNode;
   onClose?: () => void;
+  online?: CatanOnlineState; offline?: boolean; serverOffsetMs?: number; onAbortVote?: (vote: boolean) => Promise<boolean>;
 }) {
   const me = game.me;
   const playersId = useId();
@@ -117,7 +120,15 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
     <section className="catan-overview-section" aria-labelledby={playersId}>
     <div className="catan-overview-players-heading"><h3 id={playersId}>Spieler</h3><span>{game.targetPoints} Siegpunkte zum Sieg</span></div>
     <div className="catan-score-list">{game.players.map((p) => <details className="catan-player-card" key={p.id} data-current-turn={p.id === turnPlayerId ? "true" : undefined} style={{ "--player-color": PLAYER_COLORS[p.color] } as CSSProperties}>
-      <summary><PlayerPhoto playerId={p.id} /><strong>{p.name}{p.id === me?.id ? " (du)" : ""}<span className={local ? "sr-only" : "catan-player-color-name"}> · {PLAYER_COLOR_NAMES[p.color]}</span>{p.id === turnPlayerId && <span className="catan-overview-current-turn">{p.id === me?.id ? "Du bist dran" : "Am Zug"}</span>}</strong><b className="catan-player-points">{p.id === me?.id ? victoryPoints(game, me) : p.points} / {game.targetPoints}</b>
+      <summary>
+        <PlayerPhoto playerId={p.id} />
+        <strong>{p.name}{p.id === me?.id ? " (du)" : ""}<span className={local ? "sr-only" : "catan-player-color-name"}> · {PLAYER_COLOR_NAMES[p.color]}</span>
+          {(online || p.id === turnPlayerId) && <span className="catan-player-state">
+            {online && <PlayerPresence online={online} id={p.id} self={p.id === me?.id} offline={offline} />}
+            {p.id === turnPlayerId && <span className="catan-overview-current-turn">{p.id === me?.id ? "Du bist dran" : "Am Zug"}</span>}
+          </span>}
+        </strong>
+        <b className="catan-player-points">{p.id === me?.id ? victoryPoints(game, me) : p.points} / {game.targetPoints}</b>
         <span className="catan-player-stats">
           <span className="catan-player-stat" data-catan-stat="resources" title="Rohstoffkarten"><WalletCards aria-hidden="true" /><span data-catan-stat-value>{p.resourceCount}</span><span className="sr-only"> Rohstoffkarten</span></span>
           <span className="catan-player-stat" data-catan-stat="knights" title="Ausgespielte Ritter"><Shield aria-hidden="true" /><span data-catan-stat-value>{p.knights}</span><span className="sr-only"> ausgespielte Ritter</span></span>
@@ -132,6 +143,8 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
     </section>
     <section className="catan-overview-section catan-overview-history" aria-labelledby={historyId}>
     <h3 id={historyId}>Verlauf und Regeln</h3>
+    {online && me && <OnlineMatchDetails players={game.players} playerId={me.id} online={online}
+      serverOffsetMs={serverOffsetMs} offline={offline} busy={busy} onVote={onAbortVote} />}
     <div className="catan-overview-links">{OVERVIEW_LINKS.filter(({ id }) => me || id !== "activity").map(({ id, title, description, Icon }) => <button
       type="button" className="catan-overview-link" key={id} ref={(element) => { linkRefs.current[id] = element; }}
       aria-labelledby={`${linkId}-${id}`} aria-describedby={`${linkId}-${id}-description`} onClick={() => openPage(id)}

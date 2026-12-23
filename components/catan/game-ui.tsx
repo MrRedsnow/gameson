@@ -18,7 +18,7 @@ import { useTimeOfDayPreference } from "./use-time-of-day-preference";
 import { CatanEventNotice } from "./event-notice";
 import { CheatNotice } from "./cheat-notice";
 import { CatanScoreboard, CatanStatusPlayerStats } from "./scoreboard";
-import { OnlineStatus } from "./online-status";
+import { TurnTimer } from "./online-status";
 import type { CatanOnlineState } from "@/lib/catan-live";
 import { ScoreCup, ScoreLaurel, VictoryTrim } from "./score-art";
 import { NavigationHammer, NavigationMap, NavigationPlayers } from "./navigation-art";
@@ -314,6 +314,8 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     finally { pending.current = false; setInFlight(false); }
   };
   const finished = game.phase === "finished";
+  const onlineMatch = !local && !finished && me ? online : undefined;
+  const myDeadline = !offline && me && onlineMatch?.actors.includes(me.id) ? onlineMatch.deadline : null;
   const voted = me && voting && Object.hasOwn(game.mapVote!.votes, me.id);
   const voteTied = voting && mapVoteProgress(game).tied;
   const resolvesMapTie = voteTied && me?.id === game.mapVote!.hostPlayerId;
@@ -382,6 +384,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     karten: voting && !expanded ? undefined : { text: String(developmentCount), tone: "", description: `${developmentCount} ${developmentCount === 1 ? "Entwicklungskarte" : "Entwicklungskarten"}` },
     bauen: voting ? undefined : { text: String(buildCount), tone: buildCount ? "is-ready" : "", description: `${buildCount} ${buildCount === 1 ? "Bau- oder Kaufoption" : "Bau- oder Kaufoptionen"} mit deinen Rohstoffen verfügbar` },
     handel: incomingTrade ? { text: "1", tone: "is-alert", description: "Ein Handelsangebot wartet auf deine Antwort" } : outgoingTrade ? { tone: "is-dot", description: "Dein Angebot ist noch offen" } : undefined,
+    uebersicht: onlineMatch?.abortVotes.length ? { tone: "is-dot", description: "Abstimmung über Spielabbruch läuft" } : undefined,
     insel: mode || (own && game.phase === "steal") ? { tone: "is-dot", description: "Die Insel wartet auf deine Auswahl" } : undefined,
   };
   useEffect(() => {
@@ -447,6 +450,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
               type="button" className="catan-status-hint catan-catch-cheat" title="Mogelversuch aufdecken"
               disabled={externalBusy || inFlight} onClick={() => void send({ type: "catch_cheat", attemptId: attempt.id })}
             >{statusHint}</button> : <span className={`catan-status-hint${offline ? " catan-status-offline" : ""}`} title={statusHint}>
+              {myDeadline !== null && <TurnTimer deadline={myDeadline} serverOffsetMs={serverOffsetMs} />}
               {offline ? <><WifiOff aria-hidden="true" /><span>{statusHint}</span></> : statusHint}
             </span>}
           </span>
@@ -466,11 +470,6 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
           </button>
           {victoryBanner && <ScoreLaurel />}
         </div>}
-        {!local && !finished && me && online && <OnlineStatus key={game.id}
-          players={game.players} playerId={me.id} online={online} serverOffsetMs={serverOffsetMs}
-          offline={offline} busy={submitting} onVote={onAbortVote}
-          onOpen={() => { setScoreboardOpen(false); if (activeMenu) closeMenu(false); }}
-        />}
         {victoryBanner && <VictoryTrim />}
       </div>
       {voting && !local && <ul className="catan-map-player-colors" aria-label="Spielerfarben">
@@ -547,13 +546,19 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     {activeMenu === "cheat" && <div className="catan-tab-panel is-game-menu" {...panelProps("cheat")}>
       <CheatPanel game={game} send={send} busy={busy || offline} onClose={() => closeMenu(true)} />
     </div>}</>}
-    <div className="catan-tab-panel is-game-menu" {...panelProps("uebersicht")}><OverviewPanel onClose={() => closeMenu(true)} game={game} page={overviewPage} setPage={setOverviewPage} activity={activity.all} unreadActivity={activity.unread} unread={activity.unread.length} onRead={activity.read} local={local} onHide={onHide ? hideHand : undefined} onRematch={onRematch} lobbyHref={lobbyHref} busy={busy} /></div>
+    <div className="catan-tab-panel is-game-menu" {...panelProps("uebersicht")}>
+      <OverviewPanel onClose={() => closeMenu(true)} game={game} page={overviewPage} setPage={setOverviewPage}
+        activity={activity.all} unreadActivity={activity.unread} unread={activity.unread.length} onRead={activity.read}
+        local={local} onHide={onHide ? hideHand : undefined} onRematch={onRematch} lobbyHref={lobbyHref} busy={submitting}
+        online={onlineMatch} offline={offline} serverOffsetMs={serverOffsetMs} onAbortVote={onAbortVote} />
+    </div>
     <div className="catan-tab-panel is-game-menu" {...panelProps("einstellungen")}>
       <SettingsPanel designs={designs} spectatorSetting={spectatorSetting} interactions={me ? interactions : undefined} open={activeMenu === "einstellungen"} onClose={() => closeMenu(true)} onReset={resetSettings} controls={viewControls} ambient={ambient} water={water}
         mapTheme={mapTheme} defaultMapTheme={defaultMapTheme} timeOfDay={timeOfDay} defaultTimeOfDay={defaultTimeOfDay} />
     </div>
     </div>
     </div>
+    {onlineMatch && <span role="status" className="sr-only">{onlineMatch.abortVotes.length > 0 && "Abstimmung über Spielabbruch läuft. Öffne die Übersicht zum Abstimmen."}</span>}
     <nav ref={menuNavRef} className="catan-nav" aria-label={expanded ? "Vollbild-Spielmenü" : "Spielmenü"}>
       <div className="catan-nav-list">
         <span className="catan-nav-highlight" aria-hidden="true" style={{ "--catan-nav-index": tabs.findIndex(({ id }) => id === tab) } as React.CSSProperties} />

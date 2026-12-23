@@ -164,6 +164,9 @@ function Preview() {
   const [busy, setBusy] = useState(false);
   const [local, setLocal] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [returned, setReturned] = useState(false);
+  const [abortVote, setAbortVote] = useState(false);
+  const [deadline] = useState(() => Date.now() + 180000);
   const [hideCount, setHideCount] = useState(0);
   const [defaultMapTheme, setDefaultMapTheme] = useState<CatanMapTheme | undefined>(() => {
     const theme = query.get("defaultMapTheme");
@@ -177,6 +180,11 @@ function Preview() {
     player.knights = [10, 3, 12, 1][index];
     player.roadLength = [12, 3, 10, 1][index];
   });
+  const online = scenario === "overview-stats" ? {
+    onlineIds: returned ? ["qa-0", "qa-1", "qa-3"] : ["qa-0", "qa-3"], botIds: returned ? [] : ["qa-1"],
+    actors: ["qa-0"], turnSeconds: 180, deadline, substitute: true, readyIds: [],
+    abortVotes: abortVote ? [state.viewer] : [], abortNeeded: 3,
+  } : undefined;
   async function send(action: CatanAction) {
     if (rejectAction) { setError("Prüfung: Die Aktion wurde abgelehnt. Deine Auswahl bleibt erhalten."); return false; }
     try {
@@ -199,6 +207,7 @@ function Preview() {
     <label><input type="checkbox" checked={busy} onChange={(e) => setBusy(e.target.checked)} />Aktion blockieren</label>
     <label><input type="checkbox" checked={local} onChange={(e) => setLocal(e.target.checked)} />Lokales Spiel</label>
     <label><input type="checkbox" checked={offline} onChange={(e) => setOffline(e.target.checked)} />Verbindung unterbrochen</label>
+    {online && <label><input type="checkbox" checked={returned} onChange={(e) => setReturned(e.target.checked)} />Spieler zurück</label>}
     {scenario === "statistics-live" && state.game.phase === "roll" && <button type="button" onClick={() => {
       const { game } = state;
       const actor = game.players[game.currentPlayer].id;
@@ -224,7 +233,9 @@ function Preview() {
       setState({ ...state, game: applyCatanAction({ ...state.game, phase: "roll" }, state.game.players[state.game.currentPlayer].id, { type: "roll" }, () => face++) });
     }}>7 auslösen</button>
     </details>
-    <div className="catan-theme"><main className="catan-shell catan-shell-wide catan-shell-play">{error && <div className="catan-notice" role="alert">{error}</div>}<CatanGameUI key={`${scenario}:${state.game.id}:${state.viewer}`} game={view} send={send} busy={busy} local={local} offline={offline} defaultMapTheme={defaultMapTheme} defaultTimeOfDay={isCatanTimeOfDay(lobbyTime) ? lobbyTime : undefined} serverOffsetMs={serverOffsetMs} onHide={() => setHideCount((count) => count + 1)} afterNotificationSequence={0} onRematch={() => setState(fixture("setup"))} />{query.has("diceOverlay") && <CatanDiceOverlay game={state.game} defaultMapTheme={defaultMapTheme} />}</main></div>
+    <div className="catan-theme"><main className="catan-shell catan-shell-wide catan-shell-play">{error && <div className="catan-notice" role="alert">{error}</div>}<CatanGameUI key={`${scenario}:${state.game.id}:${state.viewer}`} game={view} send={send} busy={busy} local={local} offline={offline}
+      online={online} onAbortVote={async vote => { if (rejectAction) return false; setAbortVote(vote); return true; }}
+      defaultMapTheme={defaultMapTheme} defaultTimeOfDay={isCatanTimeOfDay(lobbyTime) ? lobbyTime : undefined} serverOffsetMs={serverOffsetMs} onHide={() => setHideCount((count) => count + 1)} afterNotificationSequence={0} onRematch={() => setState(fixture("setup"))} />{query.has("diceOverlay") && <CatanDiceOverlay game={state.game} defaultMapTheme={defaultMapTheme} />}</main></div>
   </>;
 }
 createRoot(document.getElementById("root")!).render(query.has("playerPhotos")

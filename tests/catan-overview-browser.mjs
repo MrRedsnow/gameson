@@ -149,6 +149,9 @@ async function assertStatColumns(page, width, snapshotName) {
   await expect(panel.locator("select, input[type=checkbox], [data-catan-view-option]")).toHaveCount(0);
   const cards = panel.locator(".catan-player-card");
   await expect(cards).toHaveCount(4);
+  await expect(page.locator(".catan-status-bar")).not.toContainText(/Online|Offline|Abbruch|Bot|2\/4/);
+  await expect(cards.locator("summary .catan-seat-presence")).toHaveText(["Online", "Offline", "Offline", "Online"]);
+  await expect(cards.nth(1).locator("summary .catan-seat-bot")).toHaveText("Bot");
   assert.equal(await cards.evaluateAll((nodes) => nodes.some((node) => node.open)), false, "Additional player details begin collapsed.");
   for (const [kind, counts] of [["resources", [25, 5, 14, 9]], ["knights", [10, 3, 12, 1]], ["road", [12, 3, 10, 1]]]) {
     const stats = cards.locator(`[data-catan-stat="${kind}"]`);
@@ -189,6 +192,31 @@ async function assertStatColumns(page, width, snapshotName) {
   const groups = await panel.locator(".catan-overview-section").all();
   assert.equal(groups.length, 2);
   for (const name of ["Spielverlauf", "Deine Meldungen", "Spielregeln & Baukosten"]) await expect(groups[1].getByRole("button", { name: name === "Deine Meldungen" ? /^Deine Meldungen/ : name, exact: true })).toBeAttached();
+}
+
+async function assertPresenceUpdates(page) {
+  const panel = overview(page);
+  const roster = panel.locator(".catan-player-card summary .catan-seat-presence");
+  const toggle = label => page.getByLabel(label, { exact: true }).evaluate(input => input.click());
+  await toggle("Spieler zurück");
+  await expect(roster).toHaveText(["Online", "Online", "Offline", "Online"]);
+  await expect(panel.locator(".catan-seat-bot")).toHaveCount(0);
+  await toggle("Verbindung unterbrochen");
+  await expect(roster).toHaveText(["Offline", "Unbekannt", "Unbekannt", "Unbekannt"]);
+  const match = panel.locator(".catan-online-details");
+  await match.locator("summary").click();
+  const vote = match.getByRole("button", { name: "Für Abbruch stimmen" });
+  await expect(vote).toBeDisabled();
+  await toggle("Verbindung unterbrochen");
+  await toggle("Spieler zurück");
+  await expect(roster).toHaveText(["Online", "Offline", "Offline", "Online"]);
+  await expect(match.getByRole("timer")).toHaveText(/\d+:\d\d/);
+  await vote.click();
+  await expect(match.locator("summary")).toContainText("1 von 3 Stimmen für den Abbruch");
+  await expect(page.locator('[data-catan-menu-trigger="uebersicht"]')).toHaveAccessibleName(/Spielabbruch/);
+  await match.getByRole("button", { name: "Stimme zurückziehen" }).click();
+  await expect(vote).toBeEnabled();
+  await match.locator("summary").click();
 }
 
 async function assertSettings(page, mode, theme) {
@@ -748,6 +776,7 @@ try {
           element.closest(".catan-shell-play").scrollTop = 0;
         });
         await page.screenshot({ path: `${output}${snapshotName}.png` });
+        if (!largeText && !expanded) await assertPresenceUpdates(page);
         const overviewWidth = await overview(page).evaluate((panel) => getComputedStyle(panel).width);
         await overview(page).getByRole("button", { name: "Menü schließen", exact: true }).click();
         await assertSettingsLayout(page, width, snapshotName, overviewWidth);
