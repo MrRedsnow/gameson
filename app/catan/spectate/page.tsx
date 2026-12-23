@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { CatanDiceOverlay } from "@/components/catan/dice";
+import { CatanPhotoProvider } from "@/components/catan/player-photos";
 import { CatanGameUI } from "@/components/catan/game-ui";
 import type { CatanSpectatorState } from "@/lib/catan-live";
 import { withServerOffset } from "@/lib/catan-time-of-day";
@@ -61,10 +62,10 @@ function SpectatorGame({ lobby, gameId }: { lobby: string; gameId: string }) {
         <span>Zuschauermodus</span>
       </div>
     </header>
-    {showGame ? <>
+    {showGame ? <CatanPhotoProvider access={{ lobbyId: lobby, spectate: gameId }} players={snapshot.game.players}>
       <CatanGameUI game={snapshot.game} defaultMapTheme={snapshot.lobby.mapTheme} defaultTimeOfDay={snapshot.lobby.timeOfDay} serverOffsetMs={snapshot.serverOffsetMs} busy={false} local={false} offline={offline} lobbyHref={backHref} />
       <CatanDiceOverlay game={snapshot.game} defaultMapTheme={snapshot.lobby.mapTheme} />
-    </> : <section className="catan-panel">
+    </CatanPhotoProvider> : <section className="catan-panel">
       {problem ? <p role="alert">{problem}</p> : <p role="status">{offline ? "Die Verbindung fehlt. Wir versuchen es erneut." : "Partie wird geladen …"}</p>}
     </section>}
   </main>;

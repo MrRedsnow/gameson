@@ -7,6 +7,7 @@ import { PLAYER_COLORS, RESOURCES, RESOURCE_INFO, catanResourceCardsPerType, emp
 import { missingResources } from "@/lib/catan-ux";
 import { ResourceIcon } from "./board";
 import { BagText, ResourceChoices, Screen, type Send } from "./play-primitives";
+import { PlayerPhoto } from "./player-photos";
 
 export function TradeInventoryPreview({ resources, give, receive, unavailable, showReason = true }: { resources: Resources; give: Partial<Resources>; receive: Partial<Resources>; unavailable?: string; showReason?: boolean }) {
   const reason = unavailable || missingResources(resources, give);
@@ -160,7 +161,7 @@ export function TradePanel({ game, send, busy, menuOpen = true, shortcut = null,
     ? RESOURCES.filter((r) => quantities[r]).map((r) => `${signedQuantity(quantities[r])} ${RESOURCE_INFO[r].label}`).join(" · ")
     : "Wähle, wer dein Angebot erhält."} headingIcon={<Users />} back={reset} actions={turnActions}>
     {isTurn && <button type="button" className="catan-person-choice catan-trade-everyone" disabled={busy} onClick={() => selectPartner(null)}><Users aria-hidden="true" /><span><strong>An alle schicken</strong><small>{firstAcceptanceHint}</small></span><ChevronRight aria-hidden="true" /></button>}
-    {recipients.map((p) => <button type="button" className="catan-person-choice" key={p.id} style={{ "--player-color": PLAYER_COLORS[p.color] } as React.CSSProperties} disabled={busy} onClick={() => selectPartner(p.id)}><i className="catan-player-dot" aria-hidden="true" /><span><strong>{p.name}</strong><small>{p.resourceCount} {p.resourceCount === 1 ? "Rohstoffkarte" : "Rohstoffkarten"}</small></span><ChevronRight aria-hidden="true" /></button>)}
+    {recipients.map((p) => <button type="button" className="catan-person-choice" key={p.id} style={{ "--player-color": PLAYER_COLORS[p.color] } as React.CSSProperties} disabled={busy} onClick={() => selectPartner(p.id)}><PlayerPhoto playerId={p.id} /><span><strong>{p.name}</strong><small>{p.resourceCount} {p.resourceCount === 1 ? "Rohstoffkarte" : "Rohstoffkarten"}</small></span><ChevronRight aria-hidden="true" /></button>)}
   </Screen>;
 
   if (view === "compose") {

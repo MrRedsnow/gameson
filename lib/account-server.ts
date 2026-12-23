@@ -117,17 +117,19 @@ export async function accountDetails(request: Request, accountId: string | null)
   const db = getD1();
   const rowWithPhoto = await db.prepare(`
     SELECT id, name, avatar, published_at, avatar_published_at,
+      EXISTS (SELECT 1 FROM account_catan_photos WHERE account_id = accounts.id) AS shareCatanPhoto,
       (SELECT COUNT(*) FROM catan_wins WHERE account_id = accounts.id) AS wins, EXISTS(
       SELECT 1 FROM initial_photos WHERE account_id = accounts.id AND expires_at > ?
     ) AS pending FROM accounts LEFT JOIN account_public_profiles ON account_id = accounts.id WHERE id = ?
   `).bind(Date.now(), accountId).first<Profile & {
-    pending: number; wins: number; published_at: number | null; avatar_published_at: number | null;
+    pending: number; wins: number; published_at: number | null; avatar_published_at: number | null; shareCatanPhoto: number;
   }>();
   if (!rowWithPhoto) return { profile: null, guestWins: 0 };
-  const { pending, wins, published_at, avatar_published_at, ...profile } = rowWithPhoto;
+  const { pending, wins, published_at, avatar_published_at, shareCatanPhoto, ...profile } = rowWithPhoto;
   const details = {
     profile, wins, initialPhoto: Boolean(pending && !profile.avatar),
     visibility: { leaderboard: published_at !== null, avatar: avatar_published_at !== null },
+    ...(shareCatanPhoto && profile.avatar ? { shareCatanPhoto: true } : {}),
   };
   const guestHash = await currentGuestHash(request);
   if (!guestHash) return { ...details, guestWins: 0 };

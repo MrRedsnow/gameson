@@ -7,11 +7,12 @@ export type AccountState = {
   providers: Provider[];
   initialPhoto?: boolean;
   visibility?: ProfileVisibility;
+  shareCatanPhoto?: boolean;
   wins?: number;
   recentLogin?: boolean;
 };
 export const DELETE_CONFIRMATION = "LÖSCHEN";
-export type AccountAction = { action: "profile"; name: string; avatar?: string | null; visibility?: { leaderboard?: boolean; avatar: boolean } }
+export type AccountAction = { action: "profile"; name: string; avatar?: string | null; visibility?: { leaderboard?: boolean; avatar: boolean }; shareCatanPhoto?: boolean }
   | { action: "delete"; confirmation: string }
   | { action: "claim" | "skip" | "logout" };
 export type LeaderboardEntry = Profile & { rank: number; wins: number };

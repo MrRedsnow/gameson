@@ -8,8 +8,8 @@ export const metadata: Metadata = {
 
 export default function Datenschutz() {
   return <GamesonLegal title="Datenschutz" intro={<>
-    Du kannst ohne Konto spielen. Dein Profil bleibt privat, bis du es für die Catan-Rangliste freigibst.
-    Über dein Foto entscheidest du gesondert. <a href="#loeschung">So lädst du deine Daten herunter oder löschst dein Konto.</a>
+    Du kannst ohne Konto spielen. Du entscheidest, ob du in der Catan-Rangliste erscheinst.
+    Dein Foto kannst du für das Spiel und die Rangliste getrennt freigeben. <a href="#loeschung">So lädst du deine Daten herunter oder löschst dein Konto.</a>
   </>}>
     <h2>Wer ist verantwortlich?</h2>
     <p>Iason Laskaridis betreibt Gameson und ist für die Verarbeitung deiner Daten verantwortlich.
@@ -58,6 +58,12 @@ export default function Datenschutz() {
       Du kannst es jederzeit ändern oder entfernen. Die Bildadresse wird beim Speichern oder Entfernen eines Fotos
       gelöscht, sonst nach Ablauf der Frist bei der nächsten Anmeldung oder der täglichen Bereinigung.
       Dein Profil beim Anbieter bleibt unverändert.</p>
+    <p>Dein Foto bleibt zunächst privat. Wenn du „Profilfoto in Catan-Lobbys und Partien zeigen“ aktivierst
+      und speicherst, sehen deine Mitspielenden das Foto neben deinem Rundennamen. Erlaubt die Spielleitung
+      das Zuschauen, ist es auch für Zuschauer und in der Lobbyübersicht dieser Partie sichtbar.</p>
+    <p>Die Freigabe für die Rangliste ist davon unabhängig. Du kannst beide Freigaben einzeln zurücknehmen,
+      indem du das jeweilige Häkchen entfernst und „Profil speichern“ wählst. Wenn du dein Foto ersetzt,
+      musst du für das neue Bild erneut auswählen, wo es sichtbar sein soll.</p>
 
     <h2>Catan-Siege und öffentliche Rangliste</h2>
     <p>Beim Erstellen oder Betreten einer Online-Lobby ordnet Gameson deinen Platz dem angemeldeten Konto
@@ -66,8 +72,7 @@ export default function Datenschutz() {
     <p>Wenn du im Profil „Profil und Siege öffentlich zeigen“ aktivierst und speicherst, erscheinen ab dem ersten Sieg
       deine Gameson-Profil-ID, dein aktueller Profilname, der Rang und die Gesamtzahl deiner Siege in der Rangliste.
       Diese Angaben sind weltweit ohne Anmeldung abrufbar. Die Rangliste zeigt keine einzelnen Partien.
-      Dein Foto erscheint nur, wenn du auch „Dieses Foto ebenfalls veröffentlichen“ auswählst.
-      Für ein neues Foto brauchst du eine neue Freigabe.</p>
+      Dein Foto erscheint in der Rangliste nur, wenn du auch „Dieses Foto ebenfalls veröffentlichen“ auswählst.</p>
     <p>Gameson speichert den Zeitpunkt der jeweiligen Freigabe. Du kannst die Häkchen jederzeit entfernen und
       „Profil speichern“ wählen. Dann verschwinden die entsprechenden Angaben aus der Rangliste.
       Deine Siege bleiben auf deinem Konto.</p>

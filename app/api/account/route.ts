@@ -1,3 +1,4 @@
+import type { D1PreparedStatement } from "@cloudflare/workers-types";
 import { ensureSchema, getD1 } from "../../../db";
 import { DELETE_CONFIRMATION } from "../../../lib/account";
 import { acceptsJson, accountDetails, accountSession, clearSessionCookie, resolveGuestWins, signOut } from "../../../lib/account-server";
@@ -80,15 +81,37 @@ export async function POST(request: Request) {
         return fail("Gib einen Profilnamen mit 1 bis 24 Zeichen ein.");
       }
       if (body.avatar !== undefined && !isAvatar(body.avatar)) return fail("Wähle ein gültiges Profilfoto.");
+      const { shareCatanPhoto } = body;
+      if ((shareCatanPhoto !== undefined && typeof shareCatanPhoto !== "boolean") || (shareCatanPhoto && !body.avatar)) {
+        return fail("Überprüfe die Fotofreigabe für Catan.");
+      }
       const db = getD1();
-      const statements = body.avatar === undefined
-        ? [db.prepare("UPDATE accounts SET name = ? WHERE id = ?").bind(name, id)]
-        : [
-            db.prepare("UPDATE accounts SET name = ?, avatar = ? WHERE id = ?").bind(name, body.avatar, id),
-            db.prepare("DELETE FROM initial_photos WHERE account_id = ?").bind(id),
-            // Approval is specific to the image, never inherited by its replacement.
-            db.prepare("UPDATE account_public_profiles SET avatar_published_at = NULL WHERE account_id = ?").bind(id),
-          ];
+      const statements: D1PreparedStatement[] = [];
+      // Check the previous image inside the same batch, before replacing it.
+      // Toggling one permission for the identical photo preserves the other.
+      const changedPhoto = "NOT EXISTS (SELECT 1 FROM accounts WHERE id = account_id AND avatar = ?)";
+      if (shareCatanPhoto === false) {
+        statements.push(db.prepare("DELETE FROM account_catan_photos WHERE account_id = ?").bind(id));
+      } else if (body.avatar !== undefined) {
+        statements.push(db.prepare(`DELETE FROM account_catan_photos WHERE account_id = ? AND ${changedPhoto}`).bind(id, body.avatar));
+      }
+      if (body.avatar === undefined) {
+        statements.push(db.prepare("UPDATE accounts SET name = ? WHERE id = ?").bind(name, id));
+      } else {
+        if (body.visibility === undefined) {
+          // A plain upload from a legacy client always revokes leaderboard approval.
+          const clear = "UPDATE account_public_profiles SET avatar_published_at = NULL WHERE account_id = ?";
+          statements.push(shareCatanPhoto === undefined
+            ? db.prepare(clear).bind(id)
+            : db.prepare(`${clear} AND ${changedPhoto}`).bind(id, body.avatar));
+        }
+        statements.push(db.prepare("UPDATE accounts SET name = ?, avatar = ? WHERE id = ?").bind(name, body.avatar, id),
+          db.prepare("DELETE FROM initial_photos WHERE account_id = ?").bind(id));
+      }
+      if (shareCatanPhoto) {
+        statements.push(db.prepare("INSERT INTO account_catan_photos (account_id, shared_at) VALUES (?, ?) ON CONFLICT(account_id) DO NOTHING")
+          .bind(id, Date.now()));
+      }
       if (body.visibility !== undefined) {
         const visibility = body.visibility;
         if (!visibility || typeof visibility !== "object" || !("avatar" in visibility) || typeof visibility.avatar !== "boolean") {

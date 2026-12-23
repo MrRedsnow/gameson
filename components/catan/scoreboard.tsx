@@ -2,6 +2,7 @@ import type { CSSProperties, Ref } from "react";
 import { Route, Shield, Trophy, WalletCards } from "lucide-react";
 import { PLAYER_COLORS, type CatanView, type PublicCatanPlayer } from "@/lib/catan";
 import { ScoreCrown, ScoreCup, ScoreLaurel } from "./score-art";
+import { PlayerPhoto } from "./player-photos";
 
 const PLAYER_AWARDS = [
   { key: "longestRoad", label: "Längste Straße", Icon: Route },
@@ -60,7 +61,7 @@ export function CatanScoreboard({ game, id, ownPoints, ref }: { game: CatanView;
                 <span className="catan-scoreboard-rank" data-medal={medal}>
                   <span className="sr-only">Platz </span>{index + 1}{!medal && "."}
                 </span>
-                <i className="catan-player-dot" aria-hidden="true" />
+                <PlayerPhoto playerId={player.id} />
                 <span className="catan-scoreboard-player-name" title={player.name}>
                   {player.name}{player.id === game.me?.id && <span className="catan-scoreboard-self"> · Du</span>}
                   <PlayerAwards game={game} playerId={player.id} />

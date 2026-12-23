@@ -13,7 +13,7 @@ The public list includes the generated Gameson profile ID, current name,
 rank and total wins. Tied players share a rank. Private profiles do not affect
 ranks or pagination. **Dieses Foto ebenfalls veröffentlichen** is a separate
 choice for the current photo. Replacing the photo resets this permission.
-Turning off the listing also removes the photo from public view.
+Turning off the listing also removes the photo from the leaderboard.
 
 Gameson binds the account or guest to the seat when creating or joining the
 lobby. Changing the round name never changes who earns the win. Leave and
@@ -25,6 +25,13 @@ spectators for a single match. A discoverable match can then appear in the
 worldwide list. A hidden match requires the invitation code or link as well.
 Spectators see round names and public moves independently of profile settings.
 
+**Profilfoto in Catan-Lobbys und Partien zeigen** lets other players in
+the lobby and match see the current photo next to the round name. When the
+host allows spectators, the photo also appears for spectators and in that
+match's lobby overview. This option starts off, even for photos already
+visible on the leaderboard. Players can withdraw either permission separately
+with **Profil speichern**. Selecting a new photo clears both photo choices.
+
 After signing in, a player can transfer **all** pending wins associated with
 the current browser's guest cookie. Transfer leaves profile visibility unchanged.
 Guest wins expire individually after 365 days. The browser cookie lasts up to
@@ -34,12 +41,15 @@ available to another account. Gameson asks the same account again only after
 another guest win. Clearing site data or changing browser can prevent recovery.
 
 The Worker creates and upgrades the tables through `ensureSchema`. The
-[account](../drizzle/0016_catan_accounts.sql), [initial photo](../drizzle/0017_initial_photos.sql)
-and [privacy](../drizzle/0018_privacy.sql) migrations document these changes.
+[account](../drizzle/0016_catan_accounts.sql), [initial photo](../drizzle/0017_initial_photos.sql),
+[privacy](../drizzle/0018_privacy.sql) and [Catan photo](../drizzle/0020_catan_photos.sql)
+migrations document these changes.
 The Ubuntu update needs no separate migration command. The database keeps a
 hash of the provider identity separate from the profile fields. An entry in
-`account_public_profiles` records when the player granted publication and,
-optionally, when the current photo was approved. Sessions expire after 90 days.
+`account_public_profiles` records when the player granted leaderboard publication
+and, optionally, when the current photo was approved. The separate
+`account_catan_photos` table records when the player shared the current photo
+in Catan. Sessions expire after 90 days.
 
 ## Set up the providers
 

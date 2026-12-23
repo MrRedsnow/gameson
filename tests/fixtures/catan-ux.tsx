@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CatanDiceOverlay } from "../../components/catan/dice";
 import { CatanGameUI } from "../../components/catan/game-ui";
+import { CatanPhotoProvider } from "../../components/catan/player-photos";
 import { useLocalCheatTimer } from "../../components/catan/use-local-cheat-timer";
 import { catanRequiredActors, catanSubstituteAction } from "../../lib/catan-substitute";
 import { ambientRandom } from "../../lib/catan-ambient";
@@ -215,4 +216,6 @@ function Preview() {
     <div className="catan-theme"><main className="catan-shell catan-shell-wide catan-shell-play">{error && <div className="catan-notice" role="alert">{error}</div>}<CatanGameUI key={`${scenario}:${state.game.id}:${state.viewer}`} game={view} send={send} busy={busy} local={local} offline={offline} defaultMapTheme={defaultMapTheme} defaultTimeOfDay={isCatanTimeOfDay(lobbyTime) ? lobbyTime : undefined} serverOffsetMs={serverOffsetMs} onHide={() => setHideCount((count) => count + 1)} afterNotificationSequence={0} onRematch={() => setState(fixture("setup"))} />{query.has("diceOverlay") && <CatanDiceOverlay game={state.game} defaultMapTheme={defaultMapTheme} />}</main></div>
   </>;
 }
-createRoot(document.getElementById("root")!).render(<Preview />);
+createRoot(document.getElementById("root")!).render(query.has("playerPhotos")
+  ? <CatanPhotoProvider access={{ lobbyId: "PHOTOS", spectate: "preview" }} players={seats}><Preview /></CatanPhotoProvider>
+  : <Preview />);

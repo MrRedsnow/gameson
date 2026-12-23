@@ -9,8 +9,10 @@ export async function exportAccount(request: Request, id: string) {
   // Explicit field lists exclude credentials, login identifiers, lobby codes,
   // other players' data and the provider's temporary photo URL.
   const [accounts, sessions, photos, wins, guestWins, skips, seats] = await db.batch([
-    db.prepare(`SELECT id, name, avatar, published_at AS leaderboardPublishedAt, avatar_published_at AS avatarPublishedAt
-      FROM accounts LEFT JOIN account_public_profiles ON account_id = id WHERE id = ?`).bind(id),
+    db.prepare(`SELECT id, name, avatar, published_at AS leaderboardPublishedAt,
+      avatar_published_at AS avatarPublishedAt, shared_at AS catanPhotoSharedAt
+      FROM accounts LEFT JOIN account_public_profiles ON account_public_profiles.account_id = accounts.id
+      LEFT JOIN account_catan_photos ON account_catan_photos.account_id = accounts.id WHERE accounts.id = ?`).bind(id),
     db.prepare("SELECT expires_at AS expiresAt FROM account_sessions WHERE account_id = ? ORDER BY expires_at").bind(id),
     db.prepare("SELECT provider, expires_at AS expiresAt FROM initial_photos WHERE account_id = ?").bind(id),
     db.prepare("SELECT game_id AS gameId, won_at AS wonAt FROM catan_wins WHERE account_id = ? ORDER BY won_at").bind(id),
@@ -46,6 +48,7 @@ export async function deleteAccount(id: string) {
   const [changed] = await db.batch([
     unlink,
     db.prepare("DELETE FROM account_public_profiles WHERE account_id = ?").bind(id),
+    db.prepare("DELETE FROM account_catan_photos WHERE account_id = ?").bind(id),
     db.prepare("DELETE FROM initial_photos WHERE account_id = ?").bind(id),
     db.prepare("DELETE FROM catan_guest_skips WHERE account_id = ?").bind(id),
     db.prepare("DELETE FROM catan_wins WHERE account_id = ?").bind(id),

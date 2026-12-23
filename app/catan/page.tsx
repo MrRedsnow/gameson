@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { CatanGameUI, CatanRules, TargetPoints } from "@/components/catan/game-ui";
 import { CatanDiceOverlay } from "@/components/catan/dice";
 import { AccountSeats, OnlineRules, ReadyButton } from "@/components/catan/online-lobby";
+import { CatanPhotoProvider, PlayerPhoto } from "@/components/catan/player-photos";
 import { LobbyPlayerColors } from "@/components/catan/lobby-player-colors";
 import { CatanPatchNotes } from "@/components/catan/patch-notes";
 import { useBuildHandoff } from "@/components/catan/use-build-handoff";
@@ -164,9 +165,14 @@ function LobbyOverview({ code }: { code: string }) {
       </section>
       {overview.members.length > 0 && <section className="catan-panel" aria-labelledby="catan-overview-members">
         <div className="catan-section-heading"><h2 id="catan-overview-members"><Users aria-hidden="true" />Mitspielende</h2><span>{overview.members.length} von {overview.lobby.capacity} Plätzen</span></div>
-        <ul className="catan-lobby-players">
-          {overview.members.map(({ id, name }) => <li key={id}><span aria-hidden="true">{name.charAt(0).toUpperCase()}</span><div>{name}</div></li>)}
-        </ul>
+        <CatanPhotoProvider access={{ lobbyId: overview.lobby.id, overview: true }} players={overview.members}>
+          <ul className="catan-lobby-players">
+            {overview.members.map(({ id, name }) => <li key={id}>
+              <span aria-hidden="true"><PlayerPhoto playerId={id} fallback={Array.from(name)[0]?.toLocaleUpperCase("de")} /></span>
+              <div>{name}</div>
+            </li>)}
+          </ul>
+        </CatanPhotoProvider>
       </section>}
     </>}
   </>;
@@ -322,7 +328,7 @@ function CatanEntry() {
           (next.lobby.spectatorsAllowed && previous?.lobby.discoverable !== next.lobby.discoverable))) {
       const audience = next.lobby.discoverable ? "weltweit" : "mit Code oder Link";
       setNotice(next.lobby.spectatorsAllowed
-        ? `Die Spielleitung erlaubt Zuschauen. Andere können ${audience} eure Rundennamen und Spielzüge sehen.`
+        ? `Die Spielleitung erlaubt Zuschauen. Andere können ${audience} eure Rundennamen, freigegebene Profilfotos und Spielzüge sehen.`
         : "Die Spielleitung hat das Zuschauen ausgeschaltet.");
     }
     if (baseline) setAnimationBaseline((value) => value + 1);
@@ -534,16 +540,16 @@ function CatanEntry() {
     <div className="catan-target catan-discoverable">
       <label htmlFor="catan-spectators">
         <strong>Zuschauen erlauben</strong>
-        <small>Für diese Partie können andere {audience} zuschauen. Sie sehen eure Rundennamen und Spielzüge. Handkarten bleiben geheim.</small>
+        <small>Für diese Partie können andere {audience} zuschauen. Sie sehen eure Rundennamen, freigegebene Profilfotos und Spielzüge. Handkarten bleiben geheim.</small>
       </label>
       <Switch id="catan-spectators" checked={state.lobby.spectatorsAllowed} disabled={busy || !connected}
         onCheckedChange={(spectatorsAllowed) => void post("settings", { spectatorsAllowed })} />
     </div> : <p className="catan-inline-hint" role="status">{state.lobby.spectatorsAllowed ? `Andere können ${audience} zuschauen.` : "Zuschauen ist ausgeschaltet."}</p>);
-  const { profileName, profileButton, loginButton, logoutButton, accountDialog, openLogin } = useGamesonAccount({
+  const { profile, profileName, profileButton, loginButton, logoutButton, accountDialog, openLogin } = useGamesonAccount({
     returnTo: accountReturnPath(session, overviewCode, mode, code, returningToMenu),
     inLobby: Boolean(session), onNotice: setNotice,
   });
-  return <main className={`catan-shell ${playing ? "catan-shell-wide catan-shell-play" : needsHandoff ? "catan-shell-handoff" : ""}`}>
+  const page = <main className={`catan-shell ${playing ? "catan-shell-wide catan-shell-play" : needsHandoff ? "catan-shell-handoff" : ""}`}>
     {!playing && <header className="catan-header">
       <GameBackLink href={session || localGame ? CATAN_MENU_PATH : undefined} />
       <div className="catan-brand"><Flag aria-hidden="true" /><span>CATAN <small>by Gameson</small></span></div>
@@ -676,4 +682,5 @@ function CatanEntry() {
     {storedSession && !returningToMenu && <ResumeSessionDialog theme="catan" lobby={storedLobby} onResume={resumeStoredSession} onDiscard={discardStoredSession} />}
     {confirmNew && <ConfirmDialog theme="catan" title="Neue lokale Partie starten?" description="Die bisher auf diesem Gerät gespeicherte Catan-Partie wird ersetzt." confirmLabel="Neue Partie starten" cancelLabel="Gespeicherte Partie behalten" onCancel={() => setConfirmNew(false)} onConfirm={() => { setConfirmNew(false); startLocal(); }} />}
   </main>;
+  return <CatanPhotoProvider access={state && !localGame ? session : null} players={state?.members} profile={profile}>{page}</CatanPhotoProvider>;
 }

@@ -6,6 +6,7 @@ import { GameDialog } from "@/components/game-entry";
 import { Button } from "@/components/ui/button";
 import { PLAYER_COLORS, type PublicCatanPlayer } from "@/lib/catan";
 import { CATAN_ABSENT_MS, type CatanOnlineState } from "@/lib/catan-live";
+import { PlayerPhoto } from "./player-photos";
 
 // The server advances the game. A background tab can skip ticks without losing time.
 function useCountdown(deadline: number | null, serverOffsetMs: number) {
@@ -87,7 +88,7 @@ export function OnlineStatus({ players, playerId, online, serverOffsetMs = 0, of
           const bot = botIds.includes(player.id);
           const connected = onlineIds.includes(player.id);
           return <li key={player.id} style={{ "--player-color": PLAYER_COLORS[player.color] } as CSSProperties}>
-            <i aria-hidden="true" className="catan-player-dot" />
+            <PlayerPhoto playerId={player.id} />
             <div><strong>{player.name}{player.id === playerId && " (du)"}</strong>
               {actors.includes(player.id) && <small>Am Zug</small>}
               {abortVotes.includes(player.id) && <small><Check aria-hidden="true" />Für Abbruch</small>}

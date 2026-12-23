@@ -39,6 +39,7 @@ import { DEFAULT_CATAN_TIME_OF_DAY, type CatanTimeOfDay } from "@/lib/catan-time
 import { catanTurnStatus } from "@/lib/catan-status";
 import { buildAvailability, buildPhaseUnavailable, buildUnavailable, type BuildKind } from "@/lib/catan-ux";
 export { TradePanel } from "./trade-panel";
+import { PlayerPhoto } from "./player-photos";
 
 export function TargetPoints({ value, onChange, disabled = false }: { value: number; onChange: (value: number) => void; disabled?: boolean }) {
   return <div className="catan-target"><div><strong>Siegpunkte</strong><p>Standard 12 · Original 10</p></div><div className="catan-stepper">
@@ -429,7 +430,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
           // Keep the synthetic mouse event after a mobile tap from blurring the dialog.
           if (handInteractive && event.pointerType === "touch" && event.target instanceof Element && event.target.closest("[data-catan-status-player-hand]")) event.preventDefault();
         }}>
-          {victoryBanner ? <ScoreLaurel /> : <i className="catan-player-dot" aria-hidden="true" />}
+          {victoryBanner ? <ScoreLaurel /> : voting ? <i className="catan-player-dot" aria-hidden="true" /> : <PlayerPhoto playerId={statusPlayer.id} />}
           <span className="catan-status-copy">
             {voting ? <strong>Kartenabstimmung</strong> : victoryBanner ? <strong className="catan-victory-title">
               <span className="catan-victory-winner">
@@ -474,7 +475,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
       </div>
       {voting && !local && <ul className="catan-map-player-colors" aria-label="Spielerfarben">
         {game.players.map((player) => <li key={player.id} style={{ "--player-color": PLAYER_COLORS[player.color] } as React.CSSProperties}>
-          <i className="catan-player-dot" aria-hidden="true" />
+          <PlayerPhoto playerId={player.id} />
           <span><strong>{player.name}</strong><span className="catan-player-color-name"> · {PLAYER_COLOR_NAMES[player.color]}</span></span>
         </li>)}
       </ul>}
@@ -512,7 +513,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
               <div className="catan-victim-choices" role="group" aria-label="Person zum Bestehlen auswählen">{game.victims.map((id) => {
                 const player = game.players.find((entry) => entry.id === id)!;
                 return <button type="button" className="catan-victim-choice" key={id} style={{ "--player-color": PLAYER_COLORS[player.color] } as React.CSSProperties} aria-label={`${player.name} zum Bestehlen auswählen`} aria-pressed={selectedVictim === id} disabled={busy} onClick={() => setVictimChoice({ id, context: victimContext })}>
-                  <span className="catan-victim-avatar" aria-hidden="true">{player.name.slice(0, 1)}</span><span className="catan-victim-copy"><strong>{player.name}</strong><small>{player.resourceCount} {player.resourceCount === 1 ? "Rohstoffkarte" : "Rohstoffkarten"}</small></span><Check className="catan-choice-check" aria-hidden="true" />
+                  <span className="catan-victim-avatar" aria-hidden="true"><PlayerPhoto playerId={player.id} fallback={Array.from(player.name)[0]} /></span><span className="catan-victim-copy"><strong>{player.name}</strong><small>{player.resourceCount} {player.resourceCount === 1 ? "Rohstoffkarte" : "Rohstoffkarten"}</small></span><Check className="catan-choice-check" aria-hidden="true" />
                 </button>;
               })}</div>
             </div>}

@@ -119,6 +119,12 @@ export const accountPublicProfiles = sqliteTable("account_public_profiles", {
   avatarPublishedAt: integer("avatar_published_at"),
 });
 
+// Sharing a photo with a Catan table is independent of the public leaderboard.
+export const accountCatanPhotos = sqliteTable("account_catan_photos", {
+  accountId: text("account_id").primaryKey().references(() => accounts.id),
+  sharedAt: integer("shared_at").notNull(),
+});
+
 export const initialPhotos = sqliteTable("initial_photos", {
   accountId: text("account_id").primaryKey().references(() => accounts.id),
   provider: text("provider").notNull(),

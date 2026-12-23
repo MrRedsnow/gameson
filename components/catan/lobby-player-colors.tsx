@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PLAYER_COLORS, PLAYER_COLOR_NAMES } from "@/lib/catan";
 import type { CatanLobbyPlayer, CatanOnlineState } from "@/lib/catan-live";
+import { PlayerPhoto } from "./player-photos";
 
 type LobbyPlayerColorsProps = {
   members: CatanLobbyPlayer[];
@@ -69,7 +70,7 @@ export function LobbyPlayerColors({ members, online, playerId, hostId, busy, onC
           </form>
         </li>;
         return <li key={id}>
-          <span aria-hidden="true">{name.slice(0, 1)}</span>
+          <span aria-hidden="true"><PlayerPhoto playerId={id} fallback={Array.from(name)[0]} /></span>
           <div>
             <strong>{name}{id === playerId ? " (du)" : ""}</strong>
             <div className="catan-lobby-player-meta">

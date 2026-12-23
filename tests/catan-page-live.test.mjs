@@ -87,7 +87,8 @@ const waitingLobby = {
 const waitingOverview = { lobby: waitingLobby.lobby, members: waitingLobby.members, rounds: [], joinable: true };
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
-async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listing = { lobbies: [], rounds: [] }, overview = waitingOverview, profile = null, entries = [], seats = [], account = {} } = {}) {
+async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listing = { lobbies: [], rounds: [] }, overview = waitingOverview, profile = null, entries = [], seats = [], account = {}, avatars = {} } = {}) {
+  const photoRequests = [];
   let nextId = 0; let clock = 0;
   const frames = new Map(); const intervals = new Map(); const stored = new Map([[SESSION_KEY, JSON.stringify(session)]]);
   const timeouts = new Map();
@@ -142,6 +143,11 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listi
     fetch(url, options = {}) {
       if (options.method === "POST") return new Promise((resolve, reject) => { posts.push({ url, options, body: JSON.parse(options.body), resolve, reject }); });
       gets.push(url);
+      if (url.startsWith("/api/catan?avatars=1&")) {
+        photoRequests.push({ url, headers: options.headers });
+        const headers = new Headers({ ETag: '"photos"' });
+        return Promise.resolve({ ok: true, status: 200, headers, json: async () => ({ avatars: { ...avatars } }) });
+      }
       if (url === "/api/account") {
         return Promise.resolve({ ok: true, json: async () => ({ profile, guestWins: 0, providers: ["steam"], ...account }) });
       }
@@ -194,7 +200,7 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listi
     assert.match(container.textContent, /Eure Catan-Lobby/);
   }
   return {
-    container, posts, gets, liveConnections, history, stored, find, click,
+    container, posts, gets, photoRequests, liveConnections, history, stored, find, click,
     async refreshListing(next) {
       listing = next;
       await act(async () => { document.dispatchEvent({ type: "visibilitychange" }); await flush(); });
@@ -259,6 +265,38 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listi
   };
 }
 
+test("Catan photos follow seat IDs, update after withdrawal and never enter saved lobby data", async t => {
+  const avatars = { host: "data:image/jpeg;base64,abc" };
+  const env = await harness(t, { avatars });
+  const picture = () => env.find(node => node.getAttribute("class") === "catan-player-photo");
+  assert.equal(env.photoRequests.length, 1);
+  assert.equal(env.photoRequests[0].headers.get("Authorization"), `Bearer ${session.token}`);
+  assert.ok(picture().parentNode.parentNode.textContent.includes("Anna"));
+  assert.ok(env.container.textContent.includes("BBen"));
+  assert.ok(![...env.stored.values()].some(value => value.includes(avatars.host)));
+  const renamed = { ...waitingLobby, lobby: { ...waitingLobby.lobby, revision: 3 }, members: [{ id: "host", name: "Rosa" }, waitingLobby.members[1]] };
+  await act(() => env.liveConnections[0].callbacks.onState(renamed, { baseline: false }));
+  assert.ok(picture().parentNode.parentNode.textContent.includes("Rosa"));
+  assert.equal(env.photoRequests.length, 1);
+  delete avatars.host;
+  await env.advance(60_000);
+  assert.equal(env.photoRequests[1].headers.get("If-None-Match"), '"photos"');
+  assert.equal(picture(), null);
+  assert.match(env.container.textContent, /RRosa/);
+});
+
+test("The public Catan overview requests only visible lobby photos without seat credentials", async t => {
+  const env = await harness(t, { storedPrompt: true, avatars: { guest: "data:image/jpeg;base64,abc" } });
+  await env.click(button => button.textContent === "Zurück zur Runde");
+  await env.traverse(`/catan?lobby=${session.lobbyId}&overview=1`);
+  assert.equal(env.photoRequests.length, 1);
+  assert.equal(env.photoRequests[0].url, "/api/catan?avatars=1&lobby=ABCDEF&overview=1");
+  assert.equal(env.photoRequests[0].headers.has("Authorization"), false);
+  assert.ok(env.find(node => node.getAttribute("class") === "catan-player-photo").parentNode.parentNode.textContent.includes("Ben"));
+  await env.refreshOverview({ ...waitingOverview, members: [] });
+  assert.equal(env.find(node => node.getAttribute("class") === "catan-player-photo"), null);
+});
+
 test("Guests can read the leaderboard and go directly to Gameson sign-in", async (t) => {
   const env = await harness(t, { entries: [{ id: "winner", name: "Lina", avatar: null, rank: 1, wins: 3 }] });
   await env.leave(); await env.resolvePost();
@@ -300,12 +338,96 @@ test("Profile and avatar publication are opt-in and account deletion needs confi
   assert.equal(showProfile.checked, false);
   assert.equal(showAvatar.checked, false);
   assert.ok(showAvatar.attributes.has("disabled"));
+  const catanPhoto = env.find(node => node.getAttribute("aria-describedby") === "gameson-catan-photo-hint");
+  assert.equal(catanPhoto.checked, false);
+  assert.ok(!catanPhoto.attributes.has("disabled"));
+  assert.match(catanPhoto.parentNode.textContent, /Profilfoto in Catan-Lobbys und Partien zeigen/);
+  assert.match(env.container.textContent, /Mitspielenden.*Zuschauer.*Lobbyübersicht/);
   assert.match(env.container.textContent, /Daten herunterladen/);
   await env.click(button => button.textContent.trim() === "Konto löschen");
   assert.match(env.container.textContent, /LÖSCHEN/);
   assert.ok(env.find(node => node.tagName === "BUTTON" && node.textContent.trim() === "Endgültig löschen").attributes.has("disabled"));
   await env.click(button => button.textContent === "Abbrechen");
   assert.equal(env.posts.length, 0);
+});
+
+async function submitProfile(env) {
+  const form = env.find(node => node.getAttribute("id") === "gameson-profile-name").parentNode;
+  await act(async () => {
+    form.dispatchEvent({ type: "submit", bubbles: true, preventDefault() { this.defaultPrevented = true; } });
+    await flush();
+  });
+  assert.equal(env.posts.length, 1);
+  assert.equal(env.posts[0].url, "/api/account");
+  return env.posts[0].body;
+}
+
+const accountPhoto = "data:image/jpeg;base64,abc";
+for (const [label, visibility, shareCatanPhoto, toggle, expected] of [
+  ["share only in Catan", { leaderboard: false, avatar: false }, false, "Profilfoto in Catan", { shareCatanPhoto: true, avatar: accountPhoto }],
+  ["keep a leaderboard photo private in Catan", { leaderboard: true, avatar: true }, false, null, {}],
+  ["stop sharing in Catan", { leaderboard: true, avatar: true }, true, "Profilfoto in Catan", { shareCatanPhoto: false }],
+  ["disable the leaderboard", { leaderboard: true, avatar: true }, true, "Profil und Siege", { visibility: { leaderboard: false, avatar: false } }],
+  ["publish the leaderboard photo", { leaderboard: true, avatar: false }, true, "Dieses Foto", { visibility: { avatar: true }, avatar: accountPhoto }],
+  ["save without overwriting permissions changed elsewhere", { leaderboard: true, avatar: true }, true, null, {}],
+]) {
+  test(`Profile photo permissions can change independently: ${label}`, async (t) => {
+    const profile = { id: "my-id", name: "Rosa", avatar: accountPhoto };
+    const env = await harness(t, { profile, account: { visibility, shareCatanPhoto } });
+    await env.click(button => button.getAttribute("aria-label") === "Profil von Rosa bearbeiten");
+    const catan = env.find(node => node.getAttribute("aria-describedby") === "gameson-catan-photo-hint");
+    assert.equal(catan.checked, shareCatanPhoto);
+    if (toggle) {
+      const input = env.find(node => node.tagName === "INPUT" && node.parentNode.tagName === "LABEL" && node.parentNode.textContent.includes(toggle));
+      await act(async () => {
+        // The minimal host does not mirror input attributes or perform the browser's default toggle.
+        input.type = "checkbox";
+        input.checked = !input.checked;
+        input.dispatchEvent({ type: "click", bubbles: true, button: 0 });
+      });
+    }
+    assert.deepEqual(await submitProfile(env), { action: "profile", accountId: profile.id, name: profile.name, ...expected });
+  });
+}
+
+test("Replacing the profile photo requires two fresh sharing choices", async (t) => {
+  const profile = { id: "my-id", name: "Rosa", avatar: "data:image/jpeg;base64,abc" };
+  const env = await harness(t, { profile, account: { visibility: { leaderboard: true, avatar: true }, shareCatanPhoto: true } });
+  await env.click(button => button.getAttribute("aria-label") === "Profil von Rosa bearbeiten");
+  const fileInput = env.find(node => node.getAttribute("aria-label") === "Profilfoto auswählen");
+  const replacement = "data:image/jpeg;base64,xyz";
+  const create = document.createElement;
+  t.mock.method(document, "createElement", tag => tag === "canvas" ? {
+    getContext: () => ({ fillRect() {}, drawImage() {} }), toDataURL: () => replacement,
+  } : create(tag));
+  const previous = globalThis.Image;
+  globalThis.Image = class { naturalWidth = 160; naturalHeight = 160; async decode() {} };
+  t.after(() => { if (previous) globalThis.Image = previous; else delete globalThis.Image; });
+  await act(async () => {
+    fileInput.type = "file";
+    fileInput.files = [new Blob(["photo"], { type: "image/jpeg" })];
+    fileInput.dispatchEvent({ type: "change", bubbles: true });
+    await flush();
+  });
+  assert.equal(env.find(node => node.getAttribute("aria-describedby") === "gameson-catan-photo-hint").checked, false);
+  assert.equal(env.find(node => node.tagName === "INPUT" && node.parentNode.textContent.includes("Dieses Foto")).checked, false);
+  assert.equal(env.find(node => node.getAttribute("aria-describedby") === "gameson-ranking-hint").checked, true);
+  assert.deepEqual(await submitProfile(env), {
+    action: "profile", accountId: profile.id, name: profile.name,
+    avatar: replacement, visibility: { avatar: false }, shareCatanPhoto: false,
+  });
+});
+
+test("Removing the profile photo clears both photo permissions", async (t) => {
+  const profile = { id: "my-id", name: "Rosa", avatar: "data:image/jpeg;base64,abc" };
+  const env = await harness(t, { profile, account: { visibility: { leaderboard: true, avatar: true }, shareCatanPhoto: true } });
+  await env.click(button => button.getAttribute("aria-label") === "Profil von Rosa bearbeiten");
+  await env.click(button => button.textContent === "Foto entfernen");
+  assert.equal(env.find(node => node.getAttribute("aria-describedby") === "gameson-catan-photo-hint"), null);
+  assert.deepEqual(await submitProfile(env), {
+    action: "profile", accountId: profile.id, name: profile.name,
+    avatar: null, visibility: { avatar: false }, shareCatanPhoto: false,
+  });
 });
 
 test("Provider photos are never downloaded until requested, and older sessions must reauthenticate for deletion", async (t) => {

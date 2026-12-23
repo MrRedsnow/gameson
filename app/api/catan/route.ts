@@ -1,5 +1,5 @@
 import { ensureSchema, getD1 } from "../../../db";
-import { acceptsJson, catanSeatOwner } from "../../../lib/account-server";
+import { acceptsJson, catanSeatOwner, currentAccountId } from "../../../lib/account-server";
 import { catanWin, saveCatanLobby, type CatanWin } from "../../../lib/catan-lobby-server";
 import { CATAN_TURN_SECONDS } from "../../../lib/catan-live";
 import { catanOnlineState, onlineRules, resetOnlineRound, updateCatanClock } from "../../../lib/catan-online-server";
@@ -95,6 +95,37 @@ function errorResponse() {
   return fail("Die Verbindung zur Spiellobby ist gerade unterbrochen. Bitte versuche es erneut.", 503);
 }
 
+async function avatarReply(request: Request, avatars: Record<string, string>) {
+  const body = JSON.stringify({ avatars });
+  const headers = { "Cache-Control": "private, no-store", ETag: `"${await digest(body)}"` };
+  if (request.headers.get("if-none-match") === headers.ETag) return new Response(null, { status: 304, headers });
+  return new Response(body, { headers: { ...headers, "Content-Type": "application/json" } });
+}
+
+// Photos are read separately so neither a game snapshot nor the live channel retains them.
+async function avatarResponse(request: Request, lobby: Lobby, access: { visible: { id: string }[] } | { me: CatanLobbyMember }) {
+  const visible = "visible" in access ? new Set(access.visible.map(player => player.id)) : null;
+  const seats = members(lobby).flatMap(({ id, owner }) =>
+    owner && "accountId" in owner && (!visible || visible.has(id)) ? [[id, owner.accountId]] : []);
+  if (!seats.length) return avatarReply(request, {});
+
+  // A seat token alone cannot expose an unpublished photo, even to its holder.
+  let ownSeat: string | null = null;
+  if ("me" in access) {
+    const { owner, id } = access.me;
+    if (owner && "accountId" in owner && owner.accountId === await currentAccountId(request)) ownSeat = id;
+  }
+  const { results } = await getD1().prepare(`
+    WITH seats(seat_id, account_id) AS (VALUES ${seats.map(() => "(?, ?)").join(", ")})
+    SELECT seats.seat_id, accounts.avatar FROM seats
+    JOIN accounts ON accounts.id = seats.account_id
+    LEFT JOIN account_catan_photos photos ON photos.account_id = accounts.id
+    WHERE accounts.avatar IS NOT NULL AND (photos.account_id IS NOT NULL OR seats.seat_id = ?)
+    ORDER BY seats.seat_id
+  `).bind(...seats.flat(), ownSeat).all<{ seat_id: string; avatar: string }>();
+  return avatarReply(request, Object.fromEntries(results.map(row => [row.seat_id, row.avatar])));
+}
+
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
@@ -130,6 +161,7 @@ export async function GET(request: Request) {
       const rounds = await listLiveCatanRounds(candidates.results as CatanRoundCandidate[]);
       return reply({ lobbies: lobbies.results ?? [], rounds });
     }
+    const avatars = url.searchParams.get("avatars") === "1";
     const overview = url.searchParams.get("overview") === "1";
     const roundId = url.searchParams.get("spectate");
     const code = clean(url.searchParams.get("lobby"), 40);
@@ -139,10 +171,11 @@ export async function GET(request: Request) {
     if (publicRead && !/^[A-Z0-9]{6}$/.test(id)) return fail("Der Lobbycode ist ungültig.");
     if (roundId === "") return fail("Die Partie fehlt.");
     await ensureSchema();
-    const lobby = await readLobby(id, publicRead || url.searchParams.has("peek") ? undefined : request); if (!lobby) return fail("Diese Lobby gibt es nicht mehr.", 404);
+    const lobby = await readLobby(id, publicRead || avatars || url.searchParams.has("peek") ? undefined : request); if (!lobby) return fail("Diese Lobby gibt es nicht mehr.", 404);
     if (roundId !== null) {
       const state = catanLobbySpectatorView(lobby, roundId);
-      return state ? reply(state) : fail("Diese Partie ist nicht mehr verfügbar.", 404);
+      if (!state) return fail("Diese Partie ist nicht mehr verfügbar.", 404);
+      return avatars ? await avatarResponse(request, lobby, { visible: state.game.players }) : reply(state);
     }
     if (overview) {
       const game = lobby.spectators_allowed === 1 ? gameOf(lobby) : null;
@@ -150,9 +183,11 @@ export async function GET(request: Request) {
         lobbyId: lobby.id, name: lobby.name, revision: lobby.revision,
         id: game.id, phase: game.phase, winner: game.winner, turn: game.turn, playerCount: game.players.length,
       });
-      return reply(catanLobbyOverview(lobby, round));
+      const state = catanLobbyOverview(lobby, round);
+      return avatars ? await avatarResponse(request, lobby, { visible: state.members }) : reply(state);
     }
     const me = await authenticate(request, lobby); if (!me) return fail("Bitte tritt der Lobby erneut bei.", 401);
+    if (avatars) return await avatarResponse(request, lobby, { me });
     if (url.searchParams.get("since") === String(lobby.revision)) {
       const serverNow = Date.now();
       const online = catanOnlineState(lobby, members(lobby).map(member => member.id), gameOf(lobby), serverNow);

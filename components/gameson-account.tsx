@@ -86,6 +86,7 @@ export function useGamesonAccount(catan?: CatanEntry) {
     } finally { setLoggingOut(false); }
   }
   return {
+    profile,
     profileName: profile?.name,
     openLogin: !profile && account !== undefined ? open : undefined,
     profileButton: profile && (
@@ -156,6 +157,7 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
   const avatar = draftPhoto === undefined ? profile?.avatar ?? null : draftPhoto;
   const [publicProfile, setPublicProfile] = useState(account?.visibility?.leaderboard ?? false);
   const [publicPhoto, setPublicPhoto] = useState(account?.visibility?.avatar ?? false);
+  const [shareCatanPhoto, setShareCatanPhoto] = useState(account?.shareCatanPhoto ?? false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const canImport = account?.initialPhoto && !avatar && draftPhoto === undefined;
@@ -176,6 +178,7 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
   function changePhoto(photo: string | null) {
     setDraftPhoto(photo);
     setPublicPhoto(false);
+    setShareCatanPhoto(false);
   }
 
   function importPhoto() {
@@ -193,14 +196,16 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
   function submit(action: "profile" | "claim" | "skip" | "logout" | "delete") {
     if (!profile) return;
     void run(async () => {
-      // Only write visibility after a choice. Saving a name in a stale tab
-      // must not restore a publication that was withdrawn in another tab.
+      // Only update the chosen permission, so a stale tab cannot restore the other.
+      // A replacement or removal resets both choices, even for an identical upload.
       const profileChanged = publicProfile !== Boolean(account.visibility?.leaderboard);
-      const changed = profileChanged || publicPhoto !== Boolean(account.visibility?.avatar)
-        || (draftPhoto !== undefined && publicPhoto);
+      const rankingChanged = draftPhoto !== undefined || profileChanged || publicPhoto !== Boolean(account.visibility?.avatar);
+      const catanChanged = draftPhoto !== undefined || shareCatanPhoto !== Boolean(account.shareCatanPhoto);
+      const grantPhoto = (rankingChanged && publicPhoto) || (catanChanged && shareCatanPhoto);
       const next = await updateAccount(profile.id, action === "profile" ? {
-        action, name: name.trim(), avatar: changed && publicPhoto ? avatar : draftPhoto,
-        visibility: changed ? { leaderboard: profileChanged ? publicProfile : undefined, avatar: publicPhoto } : undefined,
+        action, name: name.trim(), avatar: grantPhoto ? avatar : draftPhoto,
+        visibility: rankingChanged ? { leaderboard: profileChanged ? publicProfile : undefined, avatar: publicPhoto } : undefined,
+        shareCatanPhoto: catanChanged ? shareCatanPhoto : undefined,
       } : action === "delete" ? { action, confirmation } : { action });
       onChange(next, action === "delete");
       if (action === "claim") setMessage(wins === 1 ? "Ein Catan-Sieg übernommen." : `${wins} Catan-Siege übernommen.`);
@@ -290,6 +295,15 @@ function AccountDialog({ account, onChange, source, onClose, catan }: {
           </div>
           <label htmlFor="gameson-profile-name">Profilname</label>
           <input id="gameson-profile-name" autoComplete="nickname" value={name} onChange={event => setName(event.target.value)} maxLength={24} required disabled={busy} />
+          {avatar && <fieldset className="gameson-account-privacy" disabled={busy}>
+            <legend>Foto im Spiel</legend>
+            <label>
+              <input type="checkbox" checked={shareCatanPhoto} aria-describedby="gameson-catan-photo-hint"
+                onChange={event => setShareCatanPhoto(event.target.checked)} />
+              Profilfoto in Catan-Lobbys und Partien zeigen
+            </label>
+            <p id="gameson-catan-photo-hint">Deine Mitspielenden sehen dieses Foto. Ist Zuschauen erlaubt, sehen es auch Zuschauer und alle, die die Lobbyübersicht öffnen.</p>
+          </fieldset>}
           <fieldset className="gameson-account-privacy" disabled={busy}>
             <legend>Globale Catan-Rangliste</legend>
             <label>

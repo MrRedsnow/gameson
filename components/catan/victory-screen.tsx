@@ -7,6 +7,7 @@ import { GameBackLink } from "@/components/game-entry";
 import { PLAYER_COLORS, type CatanView, type PublicCatanPlayer } from "@/lib/catan";
 import { CATAN_MENU_PATH } from "@/lib/catan-ux";
 import { Screen } from "./play-primitives";
+import { PlayerPhoto } from "./player-photos";
 
 function VictoryCup() {
   const gold = useId();
@@ -48,7 +49,7 @@ function Highlights({ players }: { players: PublicCatanPlayer[] }) {
         <dt><Icon aria-hidden="true" />{label}</dt>
         <dd>
           <strong>{leaders.length ? leaders.map((player) => <span key={player.id}>
-            <i className="catan-player-dot" aria-hidden="true" style={{ "--player-color": PLAYER_COLORS[player.color] } as CSSProperties} />
+            <PlayerPhoto playerId={player.id} style={{ "--player-color": PLAYER_COLORS[player.color] } as CSSProperties} />
             {player.name}
           </span>) : "Niemand"}</strong>
           <span className="catan-victory-count">{leaders.length > 1 && <small>je </small>}{count}{key === "roadLength" ? <span className="sr-only"> Straßenabschnitte</span> : "×"}</span>

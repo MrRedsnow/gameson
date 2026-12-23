@@ -8,12 +8,13 @@ import {
 } from "@/lib/catan";
 import { ResourceIcon } from "./resource-icon";
 import { DiceDistribution, ScoreHistory } from "./statistics-charts";
+import { PlayerPhoto } from "./player-photos";
 
 type Props = { game: CatanView; stats: CatanStatistics };
 
 function PlayerName({ player }: { player: PublicCatanPlayer }) {
   return <span className="catan-stat-name">
-    <i className="catan-player-dot" style={{ "--player-color": PLAYER_COLORS[player.color] } as CSSProperties} aria-hidden="true" />
+    <PlayerPhoto playerId={player.id} style={{ "--player-color": PLAYER_COLORS[player.color] } as CSSProperties} />
     {player.name}
   </span>;
 }
