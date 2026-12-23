@@ -115,10 +115,13 @@ const ui = (game, viewerId, extra = {}) => {
   const html = render(CatanGameUI, { game: catanView(game, viewerId), send, busy: false, local: false, ...extra });
   const status = statusRow(html);
   let otherControls = status.replace(/<button\b[^>]*class="[^"]*\bcatan-status-points\b[^"]*"[^>]*>[\s\S]*?<\/button>/g, "");
+  if (viewerId && extra.online && !extra.local && game.phase !== "finished") {
+    otherControls = otherControls.replace(/<button\b[^>]*class="catan-online-toggle"[^>]*>[\s\S]*?<\/button>/, "");
+  }
   if (game.pendingCheat && viewerId && (extra.local || game.pendingCheat.playerId !== viewerId) && !extra.offline) {
     otherControls = otherControls.replace(/<button\b[^>]*class="catan-status-hint catan-catch-cheat"[^>]*>Hat gemogelt<\/button>/, "");
   }
-  assert.doesNotMatch(otherControls, /<button\b|role="button"/, "Nur Punktestand und offener Mogelversuch sind in der Statusanzeige interaktiv.");
+  assert.doesNotMatch(otherControls, /<button\b|role="button"/, "Nur Punktestand, Onlinepartie und offener Mogelversuch sind in der Statusanzeige interaktiv.");
   return html;
 };
 function statusRow(html) {
@@ -127,6 +130,26 @@ function statusRow(html) {
   assert.ok(start >= 0 && end > start, "Die Statusleiste vor der Insel fehlt.");
   return html.slice(start, end);
 }
+test("Online-Status und Zugtimer sind ab der Kartenwahl nur für Mitspielende sichtbar", context => {
+  const now = Date.now();
+  context.mock.method(Date, "now", () => now);
+  const game = createCatanGame(seats, 12, sequence([0]));
+  const online = {
+    turnSeconds: 90, substitute: true, deadline: Date.now() + 120000, actors: ["b", "c"],
+    onlineIds: ["a", "c"], readyIds: [], botIds: ["b"], abortVotes: ["c"], abortNeeded: 2,
+  };
+  const status = statusRow(ui(game, "a", { online, serverOffsetMs: 30000 }));
+  assert.match(status, /Onlinepartie öffnen, 2 von 3 online, Bot am Zug, 1 von 2 Stimmen für den Abbruch/);
+  assert.match(status, />1:30<\/strong>/);
+  assert.match(status, /data-voting="true"/);
+  const stopped = { ...online, turnSeconds: 0, deadline: null, botIds: [], abortVotes: [] };
+  const playing = statusRow(ui(foundedGame(), "a", { online: stopped }));
+  assert.match(playing, /Onlinepartie öffnen, 2 von 3 online/);
+  assert.doesNotMatch(playing, /Sekunden|data-voting|Bot am Zug/);
+  assert.doesNotMatch(ui(game, "a", { online, local: true }), /catan-online-toggle/);
+  assert.doesNotMatch(ui(game, null, { online }), /catan-online-toggle/);
+  assert.doesNotMatch(ui({ ...game, phase: "finished", winner: "a" }, "a", { online }), /catan-online-toggle/);
+});
 const pointsButton = (status) => status.match(/<button\b[^>]*class="[^"]*\bcatan-status-points\b[^"]*"[^>]*>/)?.[0];
 const overview = (game, viewerId, extra = {}) => render(OverviewPanel, { game: catanView(game, viewerId), page: "menu", setPage() {}, activity: [], unreadActivity: [], unread: 0, onRead() {}, local: false, busy: false, ...extra });
 function labelledButton(html, label) {
@@ -225,7 +248,7 @@ test("zeigt die Person am Zug, Würfel und eigene Punkte in der Statusleiste", (
   assert.doesNotMatch(roll, />[^<>\s][^<>]*</);
 });
 
-test("Statusleiste bietet in allen Phasen ausschließlich die Punktetafel als Statusaktion an", () => {
+test("Ohne Onlinestatus bietet die Statusleiste in allen Phasen nur die Punktetafel als Statusaktion an", () => {
   const founded = foundedGame();
   for (const phase of ["map_vote", "setup_settlement", "setup_road", "roll", "main", "discard", "robber", "steal", "free_roads", "finished"]) {
     const game = phase === "map_vote" ? createCatanGame(seats, 10, sequence([0])) : structuredClone(founded);

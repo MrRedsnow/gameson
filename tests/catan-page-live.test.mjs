@@ -87,7 +87,7 @@ const waitingLobby = {
 const waitingOverview = { lobby: waitingLobby.lobby, members: waitingLobby.members, rounds: [], joinable: true };
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
-async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listing = { lobbies: [], rounds: [] }, overview = waitingOverview, profile = null, entries = [], account = {} } = {}) {
+async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listing = { lobbies: [], rounds: [] }, overview = waitingOverview, profile = null, entries = [], seats = [], account = {} } = {}) {
   let nextId = 0; let clock = 0;
   const frames = new Map(); const intervals = new Map(); const stored = new Map([[SESSION_KEY, JSON.stringify(session)]]);
   const timeouts = new Map();
@@ -148,7 +148,11 @@ async function harness(t, { revokeOnRefresh = false, storedPrompt = false, listi
       if (url === "/api/catan/leaderboard?offset=0") {
         return Promise.resolve({ ok: true, json: async () => ({ entries, hasMore: false, myId: profile?.id ?? null }) });
       }
-      if (storedPrompt && url === `/api/catan?lobby=${session.lobbyId}`) {
+      if (url === "/api/catan?mine=1") {
+        assert.ok(profile);
+        return Promise.resolve({ ok: true, json: async () => ({ seats }) });
+      }
+      if (storedPrompt && url === `/api/catan?lobby=${session.lobbyId}&peek=1`) {
         assert.equal(options.headers.Authorization, `Bearer ${session.token}`);
         return Promise.resolve({ ok: true, status: 200, json: async () => waitingLobby });
       }
@@ -520,4 +524,28 @@ test("code lookup polls for live play without offering a closed seat when the la
   assert.equal(watch(), null);
   await env.refreshOverview(waitingOverview);
   assert.equal(playerName().value, "Pia");
+});
+
+test("Account seats can be resumed on another device without entering a round name", async t => {
+  const seat = { lobbyId: "NEU123", name: "Winterinsel", playing: true, playerName: "Anna" };
+  const env = await harness(t, { profile: { id: "p", name: "Anna" }, seats: [seat] });
+  await env.leave();
+  await env.resolvePost();
+  await env.click(button => button.textContent.includes("Winterinsel") && button.textContent.includes("Fortsetzen"));
+  const request = env.posts.at(-1);
+  assert.deepEqual(request.body, { action: "resume", lobbyId: seat.lobbyId });
+  const session = { lobbyId: seat.lobbyId, token: "fresh" };
+  const state = { ...waitingLobby, lobby: { ...waitingLobby.lobby, id: seat.lobbyId } };
+  await act(async () => { request.resolve({ ok: true, json: async () => ({ session, state }) }); await flush(); });
+  assert.deepEqual(JSON.parse(env.stored.get(SESSION_KEY)), session);
+  assert.deepEqual(env.liveConnections.at(-1).session, session);
+  assert.equal(env.history.at(-1), "/catan?lobby=NEU123");
+});
+
+test("Revocation in an old tab preserves a newly rotated credential stored in another tab", async t => {
+  const env = await harness(t);
+  const replacement = { ...session, token: "fresh" };
+  env.stored.set(SESSION_KEY, JSON.stringify(replacement));
+  await env.revoke();
+  assert.deepEqual(JSON.parse(env.stored.get(SESSION_KEY)), replacement);
 });

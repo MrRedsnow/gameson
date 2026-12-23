@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { CatanGameUI, CatanRules, TargetPoints } from "@/components/catan/game-ui";
 import { CatanDiceOverlay } from "@/components/catan/dice";
+import { AccountSeats, OnlineRules, ReadyButton } from "@/components/catan/online-lobby";
 import { LobbyPlayerColors } from "@/components/catan/lobby-player-colors";
 import { CatanPatchNotes } from "@/components/catan/patch-notes";
 import { useBuildHandoff } from "@/components/catan/use-build-handoff";
@@ -20,7 +21,7 @@ import { buildHandoffViewer } from "@/lib/catan-build-handoff";
 import { restoreLocalSeen } from "@/lib/catan-notifications";
 import { CATAN_MENU_PATH } from "@/lib/catan-ux";
 import { CATAN_DEFAULT_PLAYER_TIER, CATAN_MAX_PLAYERS, CATAN_PLAYER_MODES, CATAN_PLAYER_TIERS, isCatanPlayerMode, type CatanPlayerTier } from "@/lib/catan-player-count";
-import { describeLobby, resolveOnlineGameStartup, type GameSession } from "@/lib/game-session";
+import { describeLobby, parseGameSession, resolveOnlineGameStartup, type GameSession } from "@/lib/game-session";
 import { startCatanLive, type CatanLiveConnection } from "@/lib/catan-live-client";
 import type { CatanListedRound, CatanLobbyOverview, CatanLobbyState } from "@/lib/catan-live";
 import { CATAN_MAP_THEMES, CATAN_MAP_THEME_LABELS, DEFAULT_CATAN_MAP_THEME, isCatanMapTheme } from "@/lib/catan-map-theme";
@@ -302,9 +303,20 @@ function CatanEntry() {
   useLocalGameVibration(localGame);
   const acceptState = useCallback((next: LobbyState, baseline = false) => {
     setConnected(true);
-    if (stateRef.current?.lobby.id === next.lobby.id && stateRef.current.lobby.revision >= next.lobby.revision) return;
-    if (!stateRef.current) importExistingWish(next);
     const previous = stateRef.current;
+    if (previous?.lobby.id === next.lobby.id && previous.lobby.revision >= next.lobby.revision) {
+      // A heartbeat carries presence only. Keep the board, camera and animations intact.
+      if (previous.lobby.revision === next.lobby.revision && next.online && next.serverNow > previous.serverNow) {
+        const updated = { ...previous, serverNow: next.serverNow, online: next.online };
+        stateRef.current = updated;
+        setState(withServerOffset(updated));
+      }
+      return;
+    }
+    if (!previous) importExistingWish(next);
+    if (previous?.game && previous.game.phase !== "finished" && !next.game) {
+      setNotice("Die Mehrheit hat die Partie ohne Wertung beendet. Ihr seid wieder in der Lobby.");
+    }
     if (next.game && next.me.id !== next.lobby.hostPlayerId &&
         (Boolean(previous?.lobby.spectatorsAllowed) !== next.lobby.spectatorsAllowed ||
           (next.lobby.spectatorsAllowed && previous?.lobby.discoverable !== next.lobby.discoverable))) {
@@ -362,7 +374,9 @@ function CatanEntry() {
           return;
         }
         setSession(null); setState(null); stateRef.current = null;
-        try { localStorage.removeItem(SESSION_KEY); } catch { /* The expired in-memory session is still cleared. */ }
+        try {
+          if (parseGameSession(localStorage.getItem(SESSION_KEY))?.token === session.token) localStorage.removeItem(SESSION_KEY);
+        } catch { /* The expired in-memory session is still cleared. */ }
         setNotice(message); setMode("join"); setCode(session.lobbyId);
       },
     });
@@ -379,11 +393,19 @@ function CatanEntry() {
     const timer = window.setTimeout(() => void liveRef.current?.connection.refresh(), CHEAT_WINDOW_MS + 500);
     return () => window.clearTimeout(timer);
   }, [pendingAttempt]);
+  // Normally the live alarm pushes the next turn. Reconcile promptly if that push was missed.
+  const deadline = state?.online?.deadline;
+  const offset = state?.serverOffsetMs ?? 0;
+  useEffect(() => {
+    if (!deadline) return;
+    const timer = window.setTimeout(() => void liveRef.current?.connection.refresh(), Math.max(500, deadline - Date.now() - offset + 500));
+    return () => window.clearTimeout(timer);
+  }, [deadline, offset]);
   // Describe the stored round while the player decides; an invalid session leaves only "new game" to choose.
   useEffect(() => {
     if (!storedSession || returningToMenu) return;
     let active = true;
-    request<LobbyState>(`/api/catan?lobby=${encodeURIComponent(storedSession.lobbyId)}`, { headers: { Authorization: `Bearer ${storedSession.token}` } })
+    request<LobbyState>(`/api/catan?lobby=${encodeURIComponent(storedSession.lobbyId)}&peek=1`, { headers: { Authorization: `Bearer ${storedSession.token}` } })
       .then((next) => {
         if (!active) return;
         importExistingWish(next);
@@ -392,7 +414,7 @@ function CatanEntry() {
       .catch((error: unknown) => { if (active) setStoredLobby(error instanceof ApiError && [401, 404].includes(error.status) ? null : { detail: "Gerade keine Verbindung. Du kannst trotzdem entscheiden." }); });
     return () => { active = false; };
   }, [storedSession, returningToMenu]);
-  async function enter(kind: "create" | "join", playerName: string) {
+  async function enter(kind: "create" | "join" | "resume", playerName: string, lobbyId?: string) {
     if (locked.current) return; locked.current = true; setBusy(true); setNotice("");
     try {
       if (kind === "join" && !playerName.trim()) {
@@ -404,7 +426,7 @@ function CatanEntry() {
         return;
       }
       const preferredColor = unsavedColor.current === undefined ? readPreferredColor() : unsavedColor.current;
-      const data = await request<ResponseData>("/api/catan", { method: "POST", body: JSON.stringify({ action: kind, playerName, name: groupName, code, targetPoints: target, preferredColor }) });
+      const data = await request<ResponseData>("/api/catan", { method: "POST", body: JSON.stringify(kind === "resume" ? { action: kind, lobbyId } : { action: kind, playerName, name: groupName, code, targetPoints: target, preferredColor }) });
       if (data.session && data.state) { store(SESSION_KEY, JSON.stringify(data.session)); setStoredSession(null); acceptState(data.state); setSession(data.session); openCatanRound(`/catan?lobby=${data.session.lobbyId}`); }
     } catch (error) { setNotice(error instanceof ApiError ? error.message : "Keine Verbindung. Deine Eingaben bleiben erhalten; versuche es erneut."); }
     finally { locked.current = false; setBusy(false); }
@@ -535,19 +557,25 @@ function CatanEntry() {
       <p>{localGame.phase === "map_vote" ? Object.keys(localGame.mapVote!.votes).length === localGame.players.length ? "Gleichstand: Du entscheidest als Spielleitung, ob ihr die Karte annehmt oder eine neue erzeugt." : "Schau dir die Karte an und stimme ab. Alle dürfen die Karte gemeinsam ansehen." : <>{localGame.phase === "discard" ? "Du musst Rohstoffe abgeben." : localGame.trade ? "Für dich liegt ein Handelsangebot vor." : "Dein nächster Spielzug wartet."} Nur du schaust auf den Bildschirm.</>}</p>
       <Button className="catan-primary" onClick={() => setUnlocked(actor)}>Ich bin {localGame.players.find((p) => p.id === actor)!.name}</Button>
     </section> : active ? <CatanGameUI key={localGame ? `${localGame.id}-${viewActor}` : state!.game!.id}
+      online={localGame ? undefined : state?.online}
+      onAbortVote={localGame ? undefined : vote => post("abortVote", { gameId: active.id, vote })}
       spectatorSetting={!localGame && (state?.game?.phase !== "finished" || state.lobby.spectatorsAllowed) ? spectatorSetting : undefined}
       game={localGame ? catanView(localGame, viewActor!) : state!.game!} defaultMapTheme={gameMapTheme} defaultTimeOfDay={localGame ? DEFAULT_CATAN_TIME_OF_DAY : timeOfDay} serverOffsetMs={localGame ? undefined : state?.serverOffsetMs} animationBaseline={animationBaseline} send={localGame ? sendLocal : (move) => post("move", { move })} busy={busy || Boolean(session && !connected)} local={Boolean(localGame)} offline={Boolean(session && !connected)} afterNotificationSequence={localGame ? localSeen[viewActor!] ?? localGame.sequence : undefined} onActivityRead={localGame ? readLocalActivity : undefined} onHide={() => { buildHandoff.finish(); setUnlocked(null); }} onRematch={localGame ? () => { buildHandoff.finish(); setNames([...localGame.players].sort((a, b) => a.color - b.color).map((p) => p.name)); setTarget(localGame.targetPoints); setLocalGame(null); setMode("local"); store(LOCAL_KEY, null); setLocalSaved(false); } : isHost ? () => void post("reset") : undefined} /> : state ? <>
       <section className="catan-lobby-heading"><span className="catan-kicker">Eure Catan-Lobby</span><h1>{state.lobby.name}</h1><p>Teilt den Code oder Einladungslink.</p></section>
       <LobbyToolbar onInvite={() => setInviteOpen(true)} onSettings={isHost ? () => setSettingsOpen(true) : undefined} busy={busy} />
       <section className="catan-panel">
         <div className="catan-section-heading"><h2><Users />Mitspielende</h2><span aria-live="polite">{memberCount} von {capacity} Plätzen</span></div>
-        <LobbyPlayerColors members={state.members} playerId={state.me.id} hostId={state.lobby.hostPlayerId} busy={busy}
+        <LobbyPlayerColors members={state.members} online={state.online} playerId={state.me.id} hostId={state.lobby.hostPlayerId} busy={busy}
           onRename={(playerName) => post("rename", { playerName })} onColorChange={changePreferredColor}
           onRemove={isHost ? (playerId) => void post("remove", { playerId }) : undefined} />
+        {state.online && <ReadyButton online={state.online} playerId={state.me.id} count={memberCount} busy={busy || !connected}
+          onChange={vote => void post("ready", { vote })} />}
         <div className="catan-target"><div><strong>Eure Spielregeln</strong><p aria-live="polite">{tierLabel(playerTier)} {playerMode === "auto" ? "· automatisch" : "· manuell gewählt"}</p><p aria-live="polite">{islandLabels[islandTier]}{islandSize === "auto" ? " · automatisch" : ""}</p><p aria-live="polite">Kartendesign · {CATAN_MAP_THEME_LABELS[mapTheme]}</p><p aria-live="polite">Tageszeit in 3D · {CATAN_TIME_OF_DAY_LABELS[timeOfDay]}</p><p>Siegpunktziel {state.lobby.targetPoints}</p>
+          {state.online && <p aria-live="polite">Zugtimer {state.online.turnSeconds ? state.online.turnSeconds + " s" : "aus"} · Bot-Vertretung {state.online.substitute ? "an" : "aus"}</p>}
           <p aria-live="polite">{state.lobby.discoverable ? "Weltweit sichtbar" : "Lobby ausgeblendet"} · {state.lobby.spectatorsAllowed ? `Zuschauen ${audience} erlaubt` : "Zuschauen aus"}</p>
         </div></div>
-        {isHost ? <Button className="catan-primary" disabled={busy || missingPlayers > 0 || memberCount > max} onClick={() => void post("start")}><Flag />{missingPlayers > 0 ? waitingFor : "Partie starten"}</Button> : <p className="catan-muted" aria-live="polite">{missingPlayers > 0 ? `${waitingFor}.` : "Die Spielleitung kann die Partie starten."}</p>}
+        {isHost && state.online && state.online.onlineIds.length < memberCount && <p className="catan-muted" role="status">Mindestens eine Person ist offline. Ohne Zugtimer oder Vertretung kann die Partie auf sie warten.</p>}
+        {isHost ? <Button className="catan-primary" disabled={busy || !connected || missingPlayers > 0 || memberCount > max} onClick={() => void post("start")}><Flag />{missingPlayers > 0 ? waitingFor : "Partie starten"}</Button> : <p className="catan-muted" aria-live="polite">{missingPlayers > 0 ? `${waitingFor}.` : "Die Spielleitung kann die Partie starten."}</p>}
       </section><LobbyLeaveButton busy={busy} onClick={() => setLeaveOpen(true)} /><CatanRules />
       {inviteOpen && <LobbyInviteDialog theme="catan" name={state.lobby.name} code={state.lobby.id} codeLabel="Lobbycode" url={inviteUrl} onClose={() => setInviteOpen(false)} onError={() => setNotice(`Einladungslink: ${inviteUrl}`)} />}
       {settingsOpen && isHost && <GameDialog theme="catan" className="catan-lobby-settings" kicker="Einstellungen" title="Eure Spielregeln" description="Änderungen gelten sofort für die ganze Lobby." busy={busy} onClose={() => setSettingsOpen(false)} closeLabel="Einstellungen schließen" footer={<Button className="game-accept-action" disabled={busy} onClick={() => setSettingsOpen(false)}>Fertig</Button>}>
@@ -603,6 +631,7 @@ function CatanEntry() {
           </div>
           <small id="catan-lobby-time-of-day-help">{timeOfDay === "auto" ? CATAN_TIME_OF_DAY_HELP : "Alle können die Tageszeit über das Zahnrad im Spiel für sich ändern."}</small>
         </div>
+        {state.online && <OnlineRules online={state.online} busy={busy} onChange={options => void post("settings", options)} />}
         <TargetPoints value={state.lobby.targetPoints} onChange={(targetPoints) => void post("settings", { targetPoints })} disabled={busy} />
         <div className="catan-target catan-discoverable">
           <label htmlFor="catan-discoverable"><strong>Lobby weltweit anzeigen</strong>
@@ -615,6 +644,7 @@ function CatanEntry() {
       {leaveOpen && <ConfirmDialog theme="catan" title="Lobby verlassen?" description={isHost ? "Du gibst deinen Platz frei. Die Spielleitung geht an die nächste Person in der Lobby." : "Du gibst deinen Platz frei. Über den Lobbycode kannst du jederzeit wieder beitreten."} confirmLabel="Lobby verlassen" cancelLabel="In der Lobby bleiben" confirmIcon={<LogOut aria-hidden="true" />} busy={busy} onCancel={() => setLeaveOpen(false)} onConfirm={() => { setLeaveOpen(false); void post("leave"); }} />}
     </> : <>
       <section className={`catan-intro ${mode !== "home" ? "is-compact" : ""}`}><span className="catan-kicker">Handel · Strategie · Inselglück</span><h1>Die Siedler{mode === "home" ? <br /> : " "}von <span>Catan.</span></h1><p>Straßen verbinden. Siedlungen wachsen.<br />Wer erreicht zuerst das Punktziel?</p><div className="catan-intro-meta"><span>{mode === "local" ? tierLabel(CATAN_DEFAULT_PLAYER_TIER) : onlinePlayerLabel}</span><span>60–120 Minuten</span><span>Ab 10 Jahren</span></div></section>
+      {profileName && (mode === "home" || mode === "join") && <AccountSeats key={profileName} busy={busy} onResume={id => void enter("resume", "", id)} />}
       {mode === "home" ? <>
         <GameModes onCreate={() => setMode("create")} onJoin={() => setMode("join")} onLocal={() => setMode("local")} joinDescription="Tritt einer Lobby bei oder schau bei einer laufenden Partie zu." />
         {returningToMenu && storedSession && <Button className="catan-resume" variant="outline" onClick={resumeStoredSession}><RotateCcw />Online-Partie fortsetzen</Button>}

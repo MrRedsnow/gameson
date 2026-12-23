@@ -30,6 +30,7 @@ const oldGame = createCatanGame(oldSeats);
 db.prepare("INSERT INTO catan_lobbies (id, name, normalized_name, host_player_id, members, game, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
   .run("OLD123", "Alte Partie", "alte partie", legacyHost.id, JSON.stringify(oldSeats), JSON.stringify(oldGame), Date.now(), Date.now());
 db.exec(await readFile(resolve(root, "drizzle/0018_privacy.sql"), "utf8"));
+db.exec(await readFile(resolve(root, "drizzle/0019_catan_online.sql"), "utf8"));
 db.exec("CREATE TABLE rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
 // Use actual SQLite and the real HTTP handlers. Only the Workers binding is
 // replaced, so CAS, constraints, projection and request validation are exercised.
@@ -1379,4 +1380,96 @@ leaderboardTest("Deleting an account needs a recent login, erases its records an
   assert.equal((await get(opponent.session)).status, 200);
   assert.equal((await (await profile(requestWith(other.cookie))).json()).profile.id, other.account.id);
   assert.notEqual((await login("delete", "google")).account.id, account.id);
+});
+
+test("ready and presence are private, support simultaneous confirmations and reset when rules change", async () => {
+  const a = await create("Bereitschaft");
+  const b = confirmed(await join(a.session.lobbyId, "Bela"));
+  const state = b.state;
+  const { id, revision } = state.lobby;
+  const ids = state.members.map(m => m.id);
+  assert.deepEqual(state.online.onlineIds, ids);
+  assert.deepEqual(state.online.readyIds, []);
+  assert.equal(state.online.substitute, false);
+  assert.equal(state.online.turnSeconds, 0);
+  const responses = await Promise.all([a, b].map(person => post({ action: "ready", vote: true, lobbyId: id, revision }, person.session)));
+  responses.forEach(confirmed);
+  const both = confirmed(await get(a.session));
+  assert.deepEqual(both.online.readyIds.sort(), ids.sort());
+  assert.equal(both.lobby.revision, revision + 2);
+  assert.deepEqual(confirmed(await command(a.session, "ready", { vote: false })).state.online.readyIds, [b.state.me.id]);
+  const settings = { turnSeconds: 90, substitute: true };
+  assert.equal((await command(b.session, "settings", settings)).status, 403);
+  for (const invalid of [{ turnSeconds: 1 }, { turnSeconds: "90" }, { substitute: 1 }]) {
+    assert.equal((await command(a.session, "settings", invalid)).status, 400);
+  }
+  const changed = confirmed(await command(a.session, "settings", settings)).state;
+  assert.deepEqual(changed.online.readyIds, []);
+  assert.equal((await post({ action: "ready", vote: true, lobbyId: id, revision }, b.session)).status, 409);
+  db.prepare("UPDATE catan_lobbies SET presence = ? WHERE id = ?").run("{}", id);
+  const pulse = confirmed(await watchRequest({ lobby: id, since: changed.lobby.revision }, b.session));
+  assert.deepEqual(Object.keys(pulse).sort(), ["online", "revision", "serverNow"]);
+  assert.deepEqual(pulse.online.onlineIds, [b.state.me.id]);
+  const peek = confirmed(await watchRequest({ lobby: id, peek: 1 }, a.session));
+  assert.deepEqual(peek.online.onlineIds, [b.state.me.id]);
+  assert.equal(peek.lobby.revision, changed.lobby.revision);
+  assert.equal((await watchRequest({ lobby: id, since: changed.lobby.revision })).status, 401);
+  assert.equal(confirmed(await watchRequest({ lobby: id, overview: 1 })).online, undefined);
+});
+
+test("aborting requires an absolute majority, is reversible before that and never affects a rematch", async () => {
+  const a = await create("Abstimmung zum Abbruch");
+  const id = a.session.lobbyId;
+  const players = [a];
+  for (const name of ["Bea", "Chris", "Dirk"]) players.push(confirmed(await join(id, name)));
+  confirmed(await command(a.session, "settings", { turnSeconds: 60, substitute: true, spectatorsAllowed: true }));
+  const started = confirmed(await command(a.session, "start")).state;
+  assert.equal(started.online.abortNeeded, 3);
+  assert.ok(started.online.deadline > started.serverNow + 55_000);
+  assert.equal((await command(a.session, "settings", { turnSeconds: 0 })).status, 400);
+  assert.equal((await command(a.session, "settings", { substitute: false })).status, 400);
+  assert.equal((await command(a.session, "ready", { vote: true })).status, 409);
+  const vote = (index, value = true) => post({ action: "abortVote", vote: value, gameId: started.game.id, lobbyId: id, revision: started.lobby.revision }, players[index].session);
+  const voted = confirmed(await vote(0)).state;
+  assert.deepEqual(voted.online.abortVotes, [a.state.me.id]);
+  assert.equal(confirmed(await vote(0)).state.lobby.revision, voted.lobby.revision);
+  assert.deepEqual(confirmed(await vote(0, false)).state.online.abortVotes, []);
+  (await Promise.all([vote(1), vote(2)])).forEach(confirmed);
+  const split = confirmed(await get(a.session));
+  assert.equal(split.online.abortVotes.length, 2);
+  assert.equal(split.online.deadline, started.online.deadline);
+  assert.equal(split.game.id, started.game.id);
+  const ended = confirmed(await vote(3)).state;
+  assert.equal(ended.game, null);
+  assert.equal(ended.lobby.spectatorsAllowed, false);
+  assert.equal(ended.online.deadline, null);
+  assert.deepEqual(ended.online.abortVotes, []);
+  assert.equal(ended.members.length, 4);
+  assert.equal(db.prepare("SELECT count(*) n FROM catan_wins WHERE game_id = ?").get(started.game.id).n, 0);
+  const rematch = confirmed(await command(a.session, "start")).state;
+  assert.equal(rematch.online.turnSeconds, 60);
+  assert.equal(rematch.online.substitute, true);
+  assert.deepEqual(rematch.online.abortVotes, []);
+  assert.equal((await vote(0)).status, 409);
+});
+
+test("an absent seat is represented exactly once under competing reads, then resumes without bot actions", async () => {
+  const a = await create("Bot vertritt");
+  const id = a.session.lobbyId;
+  const b = confirmed(await join(id, "Ben"));
+  confirmed(await command(a.session, "settings", { substitute: true }));
+  const started = confirmed(await command(a.session, "start")).state;
+  db.prepare("UPDATE catan_lobbies SET presence = ?, online = json_set(online, '$.startedAt', ?) WHERE id = ?")
+    .run(JSON.stringify({ [a.state.me.id]: Date.now() }), Date.now() - 91_000, id);
+  const results = await Promise.all([get(a.session), get(a.session)]);
+  for (const result of results) {
+    const current = confirmed(result);
+    assert.deepEqual(current.online.botIds, [b.state.me.id]);
+    assert.deepEqual(current.game.mapVote.votes, { [b.state.me.id]: true });
+    assert.equal(current.lobby.revision, started.lobby.revision + 1);
+  }
+  const back = confirmed(await get(b.session));
+  assert.deepEqual(back.online.botIds, []);
+  assert.equal(back.lobby.revision, started.lobby.revision + 1);
+  assert.deepEqual(back.game.mapVote.votes, { [b.state.me.id]: true });
 });

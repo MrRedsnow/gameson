@@ -18,6 +18,8 @@ import { useTimeOfDayPreference } from "./use-time-of-day-preference";
 import { CatanEventNotice } from "./event-notice";
 import { CheatNotice } from "./cheat-notice";
 import { CatanScoreboard, CatanStatusPlayerStats } from "./scoreboard";
+import { OnlineStatus } from "./online-status";
+import type { CatanOnlineState } from "@/lib/catan-live";
 import { ScoreCup, ScoreLaurel, VictoryTrim } from "./score-art";
 import { NavigationHammer, NavigationMap, NavigationPlayers } from "./navigation-art";
 import { CardsPanel } from "./cards-panel";
@@ -172,8 +174,9 @@ function BuildChoices({ game, busy, selected, onBuild, onTrade }: {
   </>;
 }
 
-export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local, offline = false, onHide, onRematch, lobbyHref, spectatorSetting, afterNotificationSequence, onActivityRead, animationBaseline = 0, defaultMapTheme = DEFAULT_CATAN_MAP_THEME, defaultTimeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs }: {
+export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local, offline = false, online, onAbortVote, onHide, onRematch, lobbyHref, spectatorSetting, afterNotificationSequence, onActivityRead, animationBaseline = 0, defaultMapTheme = DEFAULT_CATAN_MAP_THEME, defaultTimeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs }: {
   game: CatanView; send?: Send; busy: boolean; local: boolean; offline?: boolean; onHide?: () => void; onRematch?: () => void; lobbyHref?: string;
+  online?: CatanOnlineState; onAbortVote?: (vote: boolean) => Promise<boolean>;
   spectatorSetting?: ReactNode;
   afterNotificationSequence?: number; onActivityRead?: (sequence: number) => void;
   animationBaseline?: number; defaultMapTheme?: CatanMapTheme; defaultTimeOfDay?: CatanTimeOfDay; serverOffsetMs?: number;
@@ -454,6 +457,11 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
           </button>
           {victoryBanner && <ScoreLaurel />}
         </div>}
+        {!local && !finished && me && online && <OnlineStatus key={game.id}
+          players={game.players} playerId={me.id} online={online} serverOffsetMs={serverOffsetMs}
+          offline={offline} busy={submitting} onVote={onAbortVote}
+          onOpen={() => { setScoreboardOpen(false); if (activeMenu) closeMenu(false); }}
+        />}
         {victoryBanner && <VictoryTrim />}
       </div>
       {voting && !local && <ul className="catan-map-player-colors" aria-label="Spielerfarben">

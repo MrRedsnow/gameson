@@ -145,12 +145,30 @@
 .catan-lobby-color-wish { display:grid; grid-template-columns:minmax(0,1fr) minmax(8.5rem,1fr); gap:6px 12px; align-items:center; margin-bottom:14px; padding:12px 0; border-block:1px solid #ffffff17; }
 .catan-lobby-color-wish label { font-size:.9375rem; font-weight:700; line-height:1.3; overflow-wrap:anywhere; }
 .catan-lobby-color-wish small { grid-column:1 / -1; }
+@media (max-width:23rem) {
+  .catan-panel .catan-section-heading { flex-wrap:wrap; gap:4px 12px; }
+  .catan-panel .catan-lobby-color-wish { grid-template-columns:minmax(0,1fr); }
+}
 .catan-lobby-players { list-style:none; padding:0; margin:0; display:grid; gap:10px; }
 .catan-lobby-players li { display:flex; gap:12px; align-items:center; min-height:60px; }
 .catan-lobby-players li>span { flex:0 0 42px; height:42px; display:grid; place-items:center; border-radius:12px; background:#314653; color:#f4f0e5; font-size:1.25rem; font-weight:800; }
 .catan-lobby-players li>div { display:grid; flex:1; min-width:0; overflow-wrap:anywhere; }
 .catan-lobby-players small { color:#b6c8cc; font-size:.75rem; }
 .catan-lobby-player-meta { display:flex; flex-wrap:wrap; gap:2px 10px; }
+.catan-seat-presence { display:inline-flex; align-items:center; gap:5px; }
+.catan-seat-presence::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+.catan-lobby-players .catan-seat-presence[data-online=true] { color:#98e3c2; }
+.catan-ready { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:12px; }
+.catan-ready>span { font-size:.875rem; color:#ccdcdf; }
+.catan-ready [aria-pressed=true] { color:#acf5d3; border-color:#79d4ac85; background:#18493f; }
+.catan-lobby-timer { grid-column:1/-1; }
+.catan-seats { display:grid; gap:10px; margin-block:18px; }
+.catan-seats>p, .catan-seats small { color:#bed1d4; font-size:.8125rem; }
+.catan-seats>button { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; border:1px solid #536c76; background:#132730; padding:12px 14px; border-radius:12px; text-align:left; }
+.catan-seats>button:hover { border-color:#efd18a; }
+.catan-seats>button>span:first-child { display:grid; overflow-wrap:anywhere; }
+.catan-seats>button>span:last-child { display:inline-flex; align-items:center; gap:6px; color:#efd18a; font-size:.875rem; font-weight:700; }
+.catan-seats svg { width:16px; height:16px; }
 .catan-lobby-player-color { display:flex; align-items:center; gap:6px; }
 .catan-handoff { max-width:510px; margin:60px auto; text-align:center; }
 .catan-handoff>svg { margin:0 auto 24px; width:42px; height:42px; color:#e1bf78; }

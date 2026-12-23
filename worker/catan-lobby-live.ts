@@ -1,3 +1,4 @@
+import { catanWakeAt } from "../lib/catan-online-server";
 import { authenticateCatanToken, catanLobbyGame, catanLobbyMembers, catanLobbyView, readActiveCatanLobby, readCatanLobby, type CatanLobby, type CatanLobbyDatabase } from "../lib/catan-lobby-server";
 import type { CatanLiveServerMessage } from "../lib/catan-live";
 import type { CatanLobbyPublication } from "../lib/catan-live-server";
@@ -19,7 +20,7 @@ const AUTH_TIMEOUT_MS = 10000;
 // Clients ping every 30 seconds. Allow for background timer throttling, but never
 // advertise a half-open connection indefinitely after a network interruption.
 const PRESENCE_TIMEOUT_MS = 90000;
-const CHEAT_LOBBY = "pendingCheatLobby";
+const SCHEDULED_LOBBY = "pendingCheatLobby";
 
 /** Public changes are broadcast through one hibernating object per lobby. D1 owns all mutations. */
 export class CatanLobbyLive {
@@ -49,13 +50,14 @@ export class CatanLobbyLive {
     if (alarm === null || alarm > deadline) await this.ctx.storage.setAlarm(deadline);
   }
 
-  private async watchCheat(lobby: CatanLobby | null) {
+  private async watchRound(lobby: CatanLobby | null) {
     if (!lobby) return;
-    const pending = catanLobbyGame(lobby)?.pendingCheat;
-    if (!pending) return;
+    const game = catanLobbyGame(lobby);
+    const wake = game && catanWakeAt(lobby, game);
+    if (wake === null) return;
     // Socket attachments alone cannot identify the lobby after everyone disconnects.
-    await this.ctx.storage.put(CHEAT_LOBBY, lobby.id);
-    await this.scheduleAlarm(pending.expiresAt);
+    await this.ctx.storage.put(SCHEDULED_LOBBY, lobby.id);
+    await this.scheduleAlarm(wake);
   }
 
   private send(socket: LiveSocket, message: CatanLiveServerMessage) {
@@ -119,7 +121,7 @@ export class CatanLobbyLive {
           (this.lobbyId && this.lobbyId !== publication.lobbyId)) return new Response("Invalid publication", { status: 400 });
         this.lobbyId = publication.lobbyId;
         if (publication.revision <= this.revision) return new Response(null, { status: 204 });
-        await this.watchCheat(publication.lobby);
+        await this.watchRound(publication.lobby);
         this.latest = publication.lobby; this.revision = publication.revision;
         this.broadcast(publication.lobby);
         return new Response(null, { status: 204 });
@@ -155,11 +157,11 @@ export class CatanLobbyLive {
         return;
       }
       if (Date.now() >= attachment.deadline || parsed.type !== "authenticate" || typeof parsed.token !== "string") { this.revoke(socket, 401); return; }
-      const current = await readActiveCatanLobby(attachment.lobbyId, this.env.DB);
+      const current = await readActiveCatanLobby(attachment.lobbyId, this.env.DB, undefined, parsed.token);
       if (!current) { this.revoke(socket, 404); return; }
       // A publication may already be newer than a read initiated elsewhere.
       const lobby = this.latest && this.latest.revision > current.revision ? this.latest : current;
-      await this.watchCheat(lobby);
+      await this.watchRound(lobby);
       if (lobby.revision > this.revision) { this.revision = lobby.revision; this.latest = lobby; this.broadcast(lobby); }
       else this.latest ??= lobby;
       const member = await authenticateCatanToken(parsed.token, lobby);
@@ -179,15 +181,16 @@ export class CatanLobbyLive {
         if (attachment.deadline <= Date.now()) this.revoke(socket, 401);
         else next = Math.min(next ?? attachment.deadline, attachment.deadline);
       }
-      const id = await this.ctx.storage.get<string>(CHEAT_LOBBY);
+      const id = await this.ctx.storage.get<string>(SCHEDULED_LOBBY);
       if (id) {
         const lobby = await readActiveCatanLobby(id, this.env.DB);
         if (lobby && lobby.revision > this.revision) {
           this.revision = lobby.revision; this.latest = lobby; this.broadcast(lobby);
         }
-        const pending = lobby && catanLobbyGame(lobby)?.pendingCheat;
-        if (pending) next = Math.min(next ?? pending.expiresAt, pending.expiresAt);
-        else await this.ctx.storage.delete(CHEAT_LOBBY);
+        const game = lobby && catanLobbyGame(lobby);
+        const wake = lobby && game && catanWakeAt(lobby, game);
+        if (wake !== null) next = Math.min(next ?? wake, wake);
+        else await this.ctx.storage.delete(SCHEDULED_LOBBY);
       }
       if (next !== null) await this.ctx.storage.setAlarm(next);
     });

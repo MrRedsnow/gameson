@@ -3,6 +3,7 @@ import type { GameSession } from "./game-session";
 
 const POLL_MS = 2500;
 const RECONCILE_MS = 60000;
+const PRESENCE_MS = 15000;
 const REQUEST_TIMEOUT_MS = 15000;
 const PING_MS = 30000;
 const SOCKET_TIMEOUT_MS = 10000;
@@ -75,6 +76,7 @@ export function startCatanLive(session: Pick<GameSession, "lobbyId" | "token">, 
   let pushHealthy = false;
   let reportedConnection: boolean | undefined;
   let revision = callbacks.initialState?.lobby.id === session.lobbyId ? callbacks.initialState.lobby.revision : -1;
+  let latest = revision < 0 ? null : callbacks.initialState;
   let pending: { controller: AbortController; baseline: boolean; timer?: Timer; cancel: () => void; promise: Promise<void> } | null = null;
 
   const clear = (timer: Timer | undefined) => { if (timer !== undefined) env.clearTimeout(timer); };
@@ -91,9 +93,21 @@ export function startCatanLive(session: Pick<GameSession, "lobbyId" | "token">, 
     return state.lobby?.id === session.lobbyId && Number.isSafeInteger(state.lobby.revision) && state.lobby.revision >= 0
       && typeof state.me?.id === "string" && Array.isArray(state.members) && (state.game === null || typeof state.game === "object");
   }
+  function isHeartbeat(data: unknown): data is Pick<CatanLobbyState, "online" | "serverNow"> & { revision: number } {
+    return !!data && typeof data === "object" && "revision" in data && typeof data.revision === "number"
+      && "serverNow" in data && typeof data.serverNow === "number" && "online" in data && !!data.online;
+  }
   const accept = (state: CatanLobbyState, baseline: boolean) => {
-    if (stopped || state.lobby.revision <= revision) return;
+    if (stopped || state.lobby.revision < revision) return;
+    if (state.lobby.revision === revision) {
+      if (!latest || !state.online || state.serverNow <= latest.serverNow) return;
+      const changed = JSON.stringify(latest.online) !== JSON.stringify(state.online);
+      latest = { ...latest, serverNow: state.serverNow, online: state.online };
+      if (changed) callbacks.onState(latest, { baseline: false });
+      return;
+    }
     revision = state.lobby.revision;
+    latest = state;
     callbacks.onState(state, { baseline });
   };
   const closeSocket = () => {
@@ -120,7 +134,7 @@ export function startCatanLive(session: Pick<GameSession, "lobbyId" | "token">, 
   };
   const schedulePoll = () => {
     clear(pollTimer); pollTimer = undefined;
-    if (!stopped && !pending) pollTimer = env.setTimeout(() => { pollTimer = undefined; void refresh(); }, pushHealthy ? RECONCILE_MS : POLL_MS);
+    if (!stopped && !pending) pollTimer = env.setTimeout(() => { pollTimer = undefined; void refresh(); }, pushHealthy ? (latest?.online ? PRESENCE_MS : RECONCILE_MS) : POLL_MS);
   };
 
   function refresh({ baseline = false }: { baseline?: boolean } = {}): Promise<void> {
@@ -136,7 +150,7 @@ export function startCatanLive(session: Pick<GameSession, "lobbyId" | "token">, 
           request.timer = env.setTimeout(() => { request.controller.abort(); reject(new Error("Die Anfrage hat zu lange gedauert.")); }, REQUEST_TIMEOUT_MS);
         });
         const response = await Promise.race([
-          env.fetch(httpUrl, { cache: "no-store", signal: request.controller.signal, headers: { Authorization: `Bearer ${session.token}` } })
+          env.fetch(latest?.online ? httpUrl + "&since=" + revision : httpUrl, { cache: "no-store", signal: request.controller.signal, headers: { Authorization: `Bearer ${session.token}` } })
             .then(async (result) => ({ result, data: await result.json().catch(() => undefined) as unknown })),
           timeout,
         ]);
@@ -146,6 +160,11 @@ export function startCatanLive(session: Pick<GameSession, "lobbyId" | "token">, 
           revoke(response.result.status, typeof data?.error === "string" ? data.error : "Bitte tritt der Lobby erneut bei.");
         } else if (response.result.ok && validState(response.data)) {
           httpHealthy = true; reportConnection(); accept(response.data, request.baseline);
+        } else if (response.result.ok && latest && isHeartbeat(response.data) && response.data.revision <= revision) {
+          httpHealthy = true; reportConnection();
+          if (response.data.revision === revision) {
+            accept({ ...latest, online: response.data.online, serverNow: response.data.serverNow }, false);
+          }
         } else { httpHealthy = false; reportConnection(); }
       } catch {
         if (!stopped && pending === request) { httpHealthy = false; reportConnection(); }

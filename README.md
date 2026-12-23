@@ -207,13 +207,37 @@ has voted. A majority accepts the map, while rejection immediately generates a
 new map of the same size and clears the ballots. On a tie the lobby host chooses
 whether to accept or generate another map. On a shared device, players vote in
 name-entry order and the first entered player decides ties. Votes are visible,
-final and saved across reloads; there is no timeout or reroll limit. Setup starts
-only once the map is accepted. Existing saved matches continue where they were.
+final and saved across reloads. By default there is no timeout or reroll limit.
+Setup starts only once the map is accepted.
+
+Online lobbies show who is connected and who has pressed **Ich bin bereit**.
+Readiness is advisory and resets when the host changes the lobby settings.
+Players who signed in before creating or joining a lobby can use **Meine
+Onlinepartien** on another device. Resuming replaces the previous device's
+credential. Guests keep their seat through their original browser session.
+
+Two optional settings are off by default and stay fixed during a match.
+
+- **Zugtimer** gives each turn 60, 90, 120 or 180 seconds. Each map ballot,
+  tie decision, founding settlement with its road, and group discard gets a
+  separate countdown. The first ballot allows 20 extra seconds for the update
+  notice. Missing votes count as acceptance. On expiry the server completes
+  mandatory actions and ends the turn without making optional purchases.
+- **Bot-Vertretung** takes over after 90 seconds without contact, starting
+  no earlier than 90 seconds into the match. The bot uses its own hand and
+  public board information. It can trade with the bank, play cards and build.
+  Reconnecting returns control to the player. Automation stops when the whole
+  table is offline and checks for overdue actions when a player returns.
+
+From the first ballot onward, opening the online indicator allows each player
+to vote to end the match or withdraw their vote. A majority of all seats
+returns the group to the lobby without recording a win. Spectator access resets.
 
 Online hands and deck order stay on the server. Atomic revisions validate
 updates; authenticated WebSockets deliver confirmed moves to connected players.
-The client reconciles every minute and falls back to 2.5-second HTTP polling
-while reconnecting. Repeated revisions do not replay construction effects.
+Clients refresh presence every 15 seconds and fall back to 2.5-second HTTP
+polling while reconnecting. A seat appears offline after 45 seconds without
+contact. Presence updates keep the game revision and animations intact.
 Local games hide private hands when passing the device.
 
 The five areas—Island, Cards, Build, Trade and Overview—keep the current action

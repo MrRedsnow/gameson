@@ -67,6 +67,8 @@ export const catanLobbies = sqliteTable("catan_lobbies", {
   members: text("members").notNull().default("[]"), game: text("game"),
   discoverable: integer("discoverable", { mode: "boolean" }).notNull().default(true), networkHash: text("network_hash").notNull().default(""),
   spectatorsAllowed: integer("spectators_allowed", { mode: "boolean" }).notNull().default(false),
+  online: text("online").notNull().default("{}"),
+  presence: text("presence").notNull().default("{}"),
   revision: integer("revision").notNull().default(1), createdAt: integer("created_at").notNull(), updatedAt: integer("updated_at").notNull(),
   playerMode: text("player_mode", { enum: ["auto", "3-4", "5-6", "7-8"] }).notNull().default("3-4"),
   islandSize: text("island_size", { enum: ["auto", "3-4", "5-6", "7-8"] }).notNull().default("auto"),

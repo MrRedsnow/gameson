@@ -4,9 +4,19 @@ import type { CatanPlayerMode, CatanPlayerTier } from "./catan-player-count";
 import type { CatanTimeOfDay } from "./catan-time-of-day";
 
 export type CatanLobbyPlayer = { id: string; name: string; preferredColor?: number };
+export const CATAN_PATCH_READ_SECONDS = 20;
+export const CATAN_ABSENT_MS = 90_000;
+export const CATAN_TURN_SECONDS = [0, 60, 90, 120, 180] as const;
+export type CatanOnlineState = {
+  turnSeconds: number; substitute: boolean; deadline: number | null;
+  actors: string[]; onlineIds: string[]; readyIds: string[]; botIds: string[];
+  abortVotes: string[]; abortNeeded: number;
+};
+export type CatanSavedSeat = { lobbyId: string; name: string; playerName: string; playing: boolean };
 
 export type CatanLobbyState = {
   serverNow: number;
+  online?: CatanOnlineState;
   lobby: {
     id: string; name: string; hostPlayerId: string; targetPoints: number; discoverable: boolean; spectatorsAllowed: boolean; revision: number;
     playerMode: CatanPlayerMode; playerTier: CatanPlayerTier; capacity: number;

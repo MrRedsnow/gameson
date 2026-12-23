@@ -401,3 +401,27 @@ test("upgrades enforce origin and first-frame authentication without URL secrets
   assert.equal(proxy.status, 101, "HTTPS terminated by the documented reverse proxy retains the correct origin.");
   proxy.webSocket.accept(); proxy.webSocket.close();
 });
+
+test("a Durable Object alarm advances an expired ballot without polling and pushes the next deadline", async () => {
+  const host = await create("Live-Zugtimer");
+  const { lobbyId } = host.session;
+  const guest = await join(host.session, "Ben");
+  const client = await connect(guest.session);
+  await client.next(message => message.type === "hello");
+  assert.equal((await command(host.session, "settings", { turnSeconds: 60 })).status, 200);
+  const started = (await command(host.session, "start")).body.state;
+  const deadline = Date.now() + 500;
+  const row = await seededDatabase.prepare(`UPDATE catan_lobbies
+    SET online = json_set(online, '$.deadline', ?), revision = revision + 1 WHERE id = ? RETURNING *`)
+    .bind(deadline, lobbyId).first();
+  const namespace = await mf.getDurableObjectNamespace("CATAN_LIVE");
+  const stub = namespace.get(namespace.idFromName(lobbyId));
+  await stub.fetch("https://catan-live.internal/publish", { method: "POST", body: JSON.stringify({ lobbyId, revision: row.revision, lobby: row }) });
+  const { state } = await client.next(message => message.type === "state" && message.state.game?.phase === "setup_settlement");
+  assert.equal(state.lobby.revision, started.lobby.revision + 2);
+  assert.equal(state.game.id, started.game.id);
+  assert.equal(state.me.id, guest.state.me.id);
+  assert.ok(state.online.deadline >= deadline + 60_000);
+  assert.ok(state.game.log.some(entry => entry.text.includes("Zeit abgelaufen")));
+  client.socket.close();
+});

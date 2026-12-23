@@ -4,11 +4,11 @@ import { useEffect, useState } from "react";
 import { ArrowLeftRight, Dices, Settings, Smartphone, Trophy } from "lucide-react";
 import { GameDialog } from "@/components/game-entry";
 import { Button } from "@/components/ui/button";
+import { CATAN_PATCH_READ_SECONDS as READ_SECONDS } from "@/lib/catan-live";
 import { storePreference } from "./store-preference";
 
 const STORAGE_KEY = "gameson-catan-patch-notes-v2";
 const PATCH_DATE = "21. Dezember 2026";
-const READ_SECONDS = 20;
 const changes = [
   {
     Icon: ArrowLeftRight, title: "Bauen und handeln",

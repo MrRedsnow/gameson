@@ -272,3 +272,22 @@ test("unavailable push uses capped exponential retries with bounded jitter", asy
   assert.deepEqual(env.connections, [true]);
   assert.ok(env.requests.length > 20, "Polling remains active during socket retries.");
 });
+
+test("lightweight presence refreshes update an unchanged revision without reinitializing the board", async t => {
+  const initialState = { ...state(3), serverNow: 10, online: { onlineIds: ["a"] } };
+  const env = harness(t, { initialState });
+  env.sockets[0].open();
+  env.sockets[0].receive({ type: "hello", state: initialState });
+  await env.respond(0, { revision: 3, serverNow: 20, online: { onlineIds: ["a", "b"] } });
+  assert.deepEqual(env.received, [{ revision: 3, baseline: false }]);
+  await env.advanceTo(15_000);
+  assert.match(env.requests[1].url, /&since=3$/);
+  await env.respond(1, { revision: 3, serverNow: 19, online: { onlineIds: ["a"] } });
+  assert.equal(env.received.length, 1, "stale presence must not overwrite more recent state");
+  await env.advanceTo(30_000);
+  await env.respond(2, { revision: 3, serverNow: 30, online: { onlineIds: ["a", "b"] } });
+  assert.equal(env.received.length, 1, "unchanged membership needs no render");
+  await env.advanceTo(45_000);
+  await env.respond(3, { ...initialState, lobby: { ...initialState.lobby, revision: 4 }, serverNow: 40 });
+  assert.equal(env.received.at(-1).revision, 4);
+});

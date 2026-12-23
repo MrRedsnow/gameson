@@ -5,11 +5,12 @@ import { Check, ChevronDown, Pencil, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PLAYER_COLORS, PLAYER_COLOR_NAMES } from "@/lib/catan";
-import type { CatanLobbyPlayer } from "@/lib/catan-live";
+import type { CatanLobbyPlayer, CatanOnlineState } from "@/lib/catan-live";
 
 type LobbyPlayerColorsProps = {
   members: CatanLobbyPlayer[];
   playerId: string;
+  online?: CatanOnlineState;
   hostId: string;
   busy: boolean;
   onColorChange: (color: number | null) => void;
@@ -22,7 +23,7 @@ function selectName(input: HTMLInputElement | null) {
   input?.select();
 }
 
-export function LobbyPlayerColors({ members, playerId, hostId, busy, onColorChange, onRename, onRemove }: LobbyPlayerColorsProps) {
+export function LobbyPlayerColors({ members, online, playerId, hostId, busy, onColorChange, onRename, onRemove }: LobbyPlayerColorsProps) {
   const colorId = useId();
   const preferredColor = members.find((member) => member.id === playerId)?.preferredColor;
   const [draft, setDraft] = useState<string | null>(null);
@@ -50,6 +51,8 @@ export function LobbyPlayerColors({ members, playerId, hostId, busy, onColorChan
     <ul className="catan-lobby-players">
       {members.map((member) => {
         const { id, name, preferredColor } = member;
+        const present = online?.onlineIds.includes(id);
+        const ready = online?.readyIds.includes(id);
         if (id === playerId && onRename && draft !== null) return <li key={id}>
           <form className="catan-field catan-round-name" onSubmit={async (event) => {
             event.preventDefault();
@@ -75,6 +78,9 @@ export function LobbyPlayerColors({ members, playerId, hostId, busy, onColorChan
                 {preferredColor === undefined ? "Kein Wunsch" : PLAYER_COLOR_NAMES[preferredColor]}
               </small>
               {id === hostId && <small>Spielleitung</small>}
+              {online && <small className="catan-seat-presence" data-online={present}>
+                {present ? ready ? "Online · bereit" : "Online" : "Offline"}
+              </small>}
             </div>
           </div>
           {onRename && id === playerId && <Button ref={editButton} type="button" variant="ghost" size="icon" disabled={busy}
