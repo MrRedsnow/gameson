@@ -1,5 +1,5 @@
 // Deterministic scenery QA only; not an application route.
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CatanBoard, type BoardMode } from "../../components/catan/board";
 import { useAmbientPreference } from "../../components/catan/use-ambient-preference";
@@ -40,8 +40,7 @@ function Preview() {
   const [winter, setWinter] = useState(false);
   const ambient = useAmbientPreference();
   const water = useWaterPreference();
-  const collapse = useCallback(() => {}, []);
-  const fullscreen = useIslandFullscreen(collapse);
+  const fullscreen = useIslandFullscreen();
   const choices = mode === "road" ? legalRoads(game, viewer) : mode === "settlement" ? legalSettlements(game, viewer, true)
     : mode === "robber" ? game.board.hexes.filter((hex) => hex.id !== game.robberHex).map((hex) => hex.id) : [];
   return <>

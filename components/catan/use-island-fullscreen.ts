@@ -3,18 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IslandFullscreenController } from "@/lib/catan-fullscreen";
 
-export function useIslandFullscreen(onCollapse: () => void) {
+export function useIslandFullscreen() {
   const [expanded, setExpanded] = useState(false);
   const controller = useRef<IslandFullscreenController | null>(null);
 
   useEffect(() => {
-    const current = new IslandFullscreenController(document, (value) => {
-      setExpanded(value);
-      if (!value) onCollapse();
-    });
+    const current = new IslandFullscreenController(document, setExpanded);
     controller.current = current;
     return () => { controller.current = null; current.dispose(); };
-  }, [onCollapse]);
+  }, []);
 
   const close = useCallback(() => { controller.current?.exit(); }, []);
   const toggle = useCallback(() => {

@@ -567,11 +567,11 @@ function CatanEntry() {
     </header>}
     {showAccount && accountDialog}
     {notice && <div className="catan-notice" role="alert"><p>{notice}</p><Button variant="ghost" size="icon" aria-label="Hinweis schließen" onClick={() => setNotice("")}><X /></Button></div>}
-    {!ready ? <p role="status">Spiel wird geladen …</p> : overviewCode !== null ? <LobbyOverview code={overviewCode} /> : session && !state ? <section className="catan-panel"><h1>Lobby wird geladen …</h1><p role="status">{connected ? "Deine letzte Partie wird fortgesetzt." : "Die Verbindung fehlt. Wir versuchen es erneut."}</p><Button variant="outline" onClick={() => { setSession(null); back(); }}>Zur Spielauswahl von Catan</Button></section> : needsHandoff ? <section className="catan-handoff">
+    {!ready ? <p role="status">Spiel wird geladen …</p> : overviewCode !== null ? <LobbyOverview code={overviewCode} /> : session && !state ? <section className="catan-panel"><h1>Lobby wird geladen …</h1><p role="status">{connected ? "Deine letzte Partie wird fortgesetzt." : "Die Verbindung fehlt. Wir versuchen es erneut."}</p><Button variant="outline" onClick={() => { setSession(null); back(); }}>Zur Spielauswahl von Catan</Button></section> : needsHandoff ? <CatanGameUI key={localGame.id} handoff={<section className="catan-handoff">
       <LockKeyhole aria-hidden="true" /><span className="catan-kicker">{localGame.phase === "map_vote" ? "Eure Kartenabstimmung" : "Handkarten bleiben geheim"}</span><h1>Weitergeben an<br /><span style={{ color: PLAYER_COLORS[localGame.players.find((p) => p.id === actor)!.color] }}>{localGame.players.find((p) => p.id === actor)!.name}</span></h1>
       <p>{localGame.phase === "map_vote" ? Object.keys(localGame.mapVote!.votes).length === localGame.players.length ? "Gleichstand: Du entscheidest als Spielleitung, ob ihr die Karte annehmt oder eine neue erzeugt." : "Schau dir die Karte an und stimme ab. Alle dürfen die Karte gemeinsam ansehen." : <>{localGame.phase === "discard" ? "Du musst Rohstoffe abgeben." : localGame.trade ? "Für dich liegt ein Handelsangebot vor." : "Dein nächster Spielzug wartet."} Nur du schaust auf den Bildschirm.</>}</p>
       <Button className="catan-primary" onClick={() => setUnlocked(actor)}>Ich bin {localGame.players.find((p) => p.id === actor)!.name}</Button>
-    </section> : active ? <CatanGameUI key={localGame ? `${localGame.id}-${viewActor}` : state!.game!.id}
+    </section>} /> : active ? <CatanGameUI key={active.id}
       online={localGame ? undefined : state?.online}
       reactions={localGame ? undefined : reactions}
       onAbortVote={localGame ? undefined : vote => post("abortVote", { gameId: active.id, vote })}

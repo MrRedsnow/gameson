@@ -2,6 +2,7 @@
 // node tests/catan-local-view-browser.mjs http://127.0.0.1:3018
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
+import manifest from "../dist/client/.vite/manifest.json" with { type: "json" };
 import { legalSettlements, resourceCount } from "../lib/catan.ts";
 import { selectView } from "./catan-settings-helpers.mjs";
 
@@ -15,14 +16,19 @@ context.on("request", request => {
   if (new URL(request.url()).pathname === "/api/catan" && request.method() !== "GET") writes.push(request.method());
 });
 const page = await context.newPage();
-const graphics = /\/(?:catan\/ground\/|_next\/static\/chunks\/(?:three\.module|scene)-)/;
+const scenePath = "/" + manifest["components/catan/three/scene.ts"].file;
+const threePath = "/" + Object.values(manifest).find(chunk => chunk.name === "three.module").file;
 const downloads = [];
 page.on("request", request => {
-  if (graphics.test(request.url())) downloads.push(request.url());
+  const { pathname } = new URL(request.url());
+  if (pathname.startsWith("/catan/ground/") || pathname === scenePath || pathname === threePath) downloads.push(pathname);
 });
 const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("gameson-catan-local-v1")));
 const view = tab => tab.locator("[data-catan-view]");
 const button = (tab, name) => tab.getByRole("button", { name, exact: true });
+const nativeFullscreen = () => page.evaluate(() => document.fullscreenElement === document.documentElement);
+const maximize = button(page, "Insel im Vollbild öffnen");
+const minimize = button(page, "Vollbild der Insel schließen");
 const patchNotes = tab => tab.getByRole("dialog", { name: "Neu in Catan" });
 const patchDate = "21. Dezember 2026";
 const patchKey = "gameson-catan-patch-notes-v2";
@@ -116,15 +122,24 @@ try {
   const acknowledged = await page.evaluate(key => localStorage.getItem(key), patchKey);
   assert.equal(acknowledged, patchDate);
   assert.ok(downloads.some(url => url.includes("/ground/")));
-  assert.ok(downloads.some(url => url.includes("/scene-")));
+  assert.ok(downloads.includes(scenePath));
   assert.deepEqual(await saved(), initial, "Loading 3D must not write to the saved game.");
+  await maximize.click();
+  await expect.poll(nativeFullscreen).toBe(true);
   await button(page, "Akzeptieren").click();
+  await locked(page, names[1]);
+  assert.equal(await nativeFullscreen(), true, "The handoff must keep browser fullscreen.");
   await unlock(page, names[1], "detailed");
+  await expect(minimize).toBeVisible();
+  assert.equal(await nativeFullscreen(), true);
+  await minimize.click();
+  await expect.poll(nativeFullscreen).toBe(false);
   await expect(patchNotes(page)).toHaveCount(0);
   await selectView(page, "simple");
   await ready(page, "simple");
   await button(page, "Akzeptieren").click();
   await unlock(page, names[2], "simple");
+  await expect(maximize).toBeVisible();
   await button(page, "Akzeptieren").click();
 
   // The random first builder can also be the last voter. During the snake
@@ -152,10 +167,15 @@ try {
   const owner = privateGame.players[privateGame.currentPlayer];
   assert.ok(resourceCount(owner.resources) > 0);
   await checkHand(owner);
+  await maximize.click();
   await page.locator('[data-catan-menu-trigger="uebersicht"]').click();
   await button(page, "Handkarten verdecken").click();
+  await locked(page, actor);
+  assert.equal(await nativeFullscreen(), true);
   await unlock(page, actor, "simple");
+  await expect(minimize).toBeVisible();
   await checkHand(owner);
+  await minimize.click();
   await page.reload();
   await unlock(page, actor, "simple");
   await checkHand(owner);
@@ -193,7 +213,7 @@ try {
     localStorage.setItem("gameson-catan-local-v1", JSON.stringify(game));
     localStorage.setItem(key, date);
   }, { game: data, key: patchKey, date: acknowledged });
-  await missing.route("**/chunks/scene-*.js", route => route.abort());
+  await missing.route(scenePath, route => route.abort());
   await missing.goto("/catan?local=1");
   await locked(missing, names[0]);
   await button(missing, "Ich bin " + names[0]).click();
@@ -206,8 +226,15 @@ try {
   // The client's 2D choice survives the split vote, handoff and reload.
   await ready(page, "map");
   assert.deepEqual(await saved(), data, "Changing the view must not write to the saved game.");
+  // The maximized layout also survives handoffs without the native fullscreen API.
+  await page.evaluate(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
+  await maximize.click();
+  assert.equal(await nativeFullscreen(), false);
   await button(page, "Akzeptieren").click();
   await unlock(page, names[1], "map");
+  await expect(minimize).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(maximize).toBeVisible();
   await button(page, "Ablehnen").click();
   await locked(page, names[0]);
   downloads.length = 0;

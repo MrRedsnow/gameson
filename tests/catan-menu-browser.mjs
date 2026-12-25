@@ -730,7 +730,7 @@ try {
   }
 
   console.log("Catan status controls passed during road, settlement and city placement.");
-  // Privacy controls live in Overview and still close fullscreen before handoff.
+  // Privacy controls close Overview without changing the chosen screen size.
   for (const [width, height] of sizes) for (const expanded of [false, true]) for (const name of ["rich", "map-vote"]) {
     await statusPage.setViewportSize({ width, height });
     await scenario(statusPage, name);
@@ -746,7 +746,8 @@ try {
     const count = Number(await statusPage.locator('output[aria-label="Verdeckte Handkarten"]').textContent());
     await hide.click();
     await expect(statusPage.locator('output[aria-label="Verdeckte Handkarten"]')).toHaveText(String(count + 1));
-    await expect(statusPage.locator(".catan-play")).not.toHaveClass(/is-board-expanded/);
+    await expect(menu(statusPage, "uebersicht")).toBeHidden();
+    await expect(statusPage.locator(".catan-play.is-board-expanded")).toHaveCount(expanded ? 1 : 0);
     await assertStatusControls(statusPage);
     await qa(statusPage, () => statusPage.getByLabel("Lokales Spiel", { exact: true }).uncheck());
     await nav(statusPage, "uebersicht").click();

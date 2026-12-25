@@ -187,13 +187,22 @@ function BuildChoices({ game, busy, selected, onBuild, onTrade }: {
   </>;
 }
 
-export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local, offline = false, online, reactions, onAbortVote, onHide, onRematch, lobbyHref, spectatorSetting, afterNotificationSequence, onActivityRead, animationBaseline = 0, defaultMapTheme = DEFAULT_CATAN_MAP_THEME, defaultTimeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs }: {
+type PlayerViewProps = {
   game: CatanView; send?: Send; busy: boolean; local: boolean; offline?: boolean; onHide?: () => void; onRematch?: () => void; lobbyHref?: string;
   online?: CatanOnlineState; reactions?: CatanReactions; onAbortVote?: (vote: boolean) => Promise<boolean>;
   spectatorSetting?: ReactNode;
   afterNotificationSequence?: number; onActivityRead?: (sequence: number) => void;
   animationBaseline?: number; defaultMapTheme?: CatanMapTheme; defaultTimeOfDay?: CatanTimeOfDay; serverOffsetMs?: number;
-}) {
+};
+
+// Fullscreen belongs to the match. Always unmount the private view during a handoff.
+export function CatanGameUI(props: PlayerViewProps | { handoff: ReactNode }) {
+  const fullscreen = useIslandFullscreen();
+  if ("handoff" in props) return props.handoff;
+  return <PlayerView key={props.game.me?.id} {...props} fullscreen={fullscreen} />;
+}
+
+function PlayerView({ game, send: sendAction, busy: externalBusy, local, offline = false, online, reactions, onAbortVote, onHide, onRematch, lobbyHref, spectatorSetting, afterNotificationSequence, onActivityRead, animationBaseline = 0, defaultMapTheme = DEFAULT_CATAN_MAP_THEME, defaultTimeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs, fullscreen }: PlayerViewProps & { fullscreen: ReturnType<typeof useIslandFullscreen> }) {
   const playRef = useRef<HTMLDivElement>(null);
   const fullscreenToggleRef = useRef<HTMLButtonElement>(null);
   const scoreboardToggleRef = useRef<HTMLButtonElement>(null);
@@ -239,8 +248,6 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const navigation = resolveNavigation(game, choice);
   if (navigation !== choice) setChoice(navigation);
   const tab = endTour || navigation.tab === "cheat" || navigation.tab === "einstellungen" || navigation.tab === "rohstoff" ? "insel" : navigation.tab;
-  const collapseMenu = useCallback(() => setChoice((current) => ({ ...current, tab: "insel" })), []);
-  const fullscreen = useIslandFullscreen(collapseMenu);
   const { expanded } = fullscreen;
   const selectTab = useCallback((next: CatanTab) => setChoice({ task: navigation.task, tab: next }), [navigation.task]);
   function startTrade(next: TradeShortcut) {
@@ -265,12 +272,15 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const selectMenu = useCallback((next: FullscreenMenu | null) => selectTab(next ?? "insel"), [selectTab]);
   const menuTask = activeMenu === "uebersicht" && game.phase === "finished" ? `finished:${overviewPage}` : navigation.task;
   const { bindNav: menuNavRef, bindBoard: menuBoardRef, close: closeMenu, click: clickMenu } = useFullscreenMenu(activeMenu, selectMenu, expanded, menuTask);
-  const wasExpanded = useRef(expanded);
+  // A newly unlocked view can start expanded. Keep Escape usable unless a task menu needs focus.
+  const wasExpanded = useRef(false);
   useLayoutEffect(() => {
     if (wasExpanded.current === expanded) return;
     wasExpanded.current = expanded;
+    if (expanded && activeMenu) return;
+    if (!expanded && activeMenu) closeMenu(false);
     fullscreenToggleRef.current?.focus({ preventScroll: true });
-  }, [expanded]);
+  }, [expanded, activeMenu, closeMenu]);
   const panelProps = (id: FullscreenMenu) => {
     const { label, fullLabel } = id === "cheat" ? { label: "Mogeln" }
       : id === "rohstoff" ? { label: RESOURCE_INFO[resource].label }
@@ -362,7 +372,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
     }
   };
   const commit = async () => { if (busy) return; const action = selected === null ? null : boardAction(mode, selected); if (action && await send(action)) { setBuild(null); setSelection(null); selectTab("insel"); } };
-  const hideHand = () => { fullscreen.close(); onHide?.(); };
+  const hideHand = () => { closeMenu(false); onHide?.(); };
   const endTurn = <EndTurnButton hold={interactions.hold} disabled={busy || Boolean(activeMenu)} onEnd={async () => { if (await send({ type: "end_turn" })) { setBuild(null); setSelection(null); } }} />;
   const canEndTurn = own && game.phase === "main" && !game.trade && !mode && !payingPenalty;
   const go = (target: CatanTab, text: string) => <Button className="catan-primary" onClick={() => selectTab(target)}>{text}</Button>;
