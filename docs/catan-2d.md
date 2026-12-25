@@ -6,11 +6,11 @@ Releasing before eight pixels restores the tap position. Crossing the drag thres
 suppresses the click. The board keeps its display resolution while the wave pass
 has a separate mobile budget of 450,000 pixels at up to 30 updates per second.
 
-For one-handed zoom, tap twice and keep the finger down on the second tap.
+For one-handed zoom in 2D and 3D, tap twice and keep the finger down on the second tap.
 Drag down to zoom in or up to zoom out around that spot. The second touch
 must land within 32 CSS pixels and 280 ms of the first release. A horizontal
 drag still pans. Run `node tests/catan-touch-zoom-browser.mjs` against the
-Catan UX preview to check zoom, placement, pings and the unchanged 3D controls.
+Catan UX preview to check zoom, placement and pings in both 2D and both 3D views.
 
 ## Local measurements on 16 December 2026
 

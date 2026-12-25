@@ -296,7 +296,7 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
   };
 
   // The browser clicks the first tap before we know whether the next contact
-  // will zoom. Wait only for 2D touch actions and discard invalidated targets.
+  // will zoom. Wait only for touch actions and discard invalidated targets.
   const handleTap: BoardTapHandler = (event, action) => {
     const tap = controller.current!.pendingTap;
     settleTap.current?.(null);

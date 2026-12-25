@@ -434,12 +434,34 @@ test("Ein zweiter Tipp ohne Ziehen bleibt eine Auswahl und verändert die Kamera
   assert.equal(gesture.suppressClick(), false);
 });
 
-test("Nur zwei nahe, zeitlich passende Touchkontakte in 2D starten den Einhandzoom", () => {
-  for (const scenario of ["3d", "mouse", "long", "late", "far", "blur", "sideways"]) {
+test("Der Einhandzoom hält in 3D den Boden unter dem zweiten Tipp auch beim Richtungswechsel fest", () => {
+  const gesture = controller();
+  gesture.updateViewport(bounds, size, true);
+  const before = gesture.setCamera({ x: 70, y: -35, zoom: 1.5 }).camera;
+  const anchor = { id: 2, x: 250, y: 120 };
+  const ground = islandPoint(before, bounds, size, anchor);
+  gesture.pointerDown({ id: 1, x: 236, y: 145 }, true, 0);
+  move(gesture, 1, 237, 141);
+  assert.equal(gesture.previewCamera, null);
+  gesture.pointerUp(1, 60);
+  gesture.pointerDown(anchor, true, 180);
+  for (const dy of [12, 45, 80, 120, 25, 0, -50]) {
+    const { camera } = move(gesture, 2, anchor.x + 5, anchor.y + dy);
+    near(camera.zoom, before.zoom * 2 ** (dy / 120));
+    const point = islandPoint(camera, bounds, size, anchor);
+    assert.ok(Math.hypot(point.x - ground.x, point.y - ground.y) < .01);
+  }
+  gesture.pointerUp(2, 650);
+  assert.equal(gesture.suppressClick(), true);
+  assert.equal(gesture.pendingTap, null);
+});
+
+test("Nur zwei nahe, zeitlich passende Touchkontakte in derselben Ansicht starten den Einhandzoom", () => {
+  for (const scenario of ["viewChange", "mouse", "long", "late", "far", "blur", "sideways"]) {
     const gesture = controller();
-    if (scenario === "3d") gesture.updateViewport(bounds, size, true);
     const duration = scenario === "long" ? 600 : 60;
     tap(gesture, duration);
+    if (scenario === "viewChange") gesture.updateViewport(bounds, size, true);
     if (scenario === "blur") gesture.cancelAll();
     const x = scenario === "far" ? 100 : 236;
     const gap = scenario === "late" ? 500 : 90;

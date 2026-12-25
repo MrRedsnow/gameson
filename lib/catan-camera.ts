@@ -261,7 +261,7 @@ export class BoardGestureController {
       this.clickBlocked = true;
     }
     this.rebase();
-    if (touch && !this.tilted && this.pointers.size === 1) {
+    if (touch && this.pointers.size === 1) {
       this.touchStart = now;
       this.dragZoom = !!tap && now <= tap.expires && distance(tap.point, pointer) <= DOUBLE_TAP_RADIUS;
     }
@@ -275,8 +275,8 @@ export class BoardGestureController {
     const reference = this.reference;
     const a = this.pointers.get(reference.ids[0])!;
     const b = reference.ids.length === 2 ? this.pointers.get(reference.ids[1]) : undefined;
+    const transform = this.tilted ? transformIslandCamera : transformCamera;
     if (b) {
-      const transform = this.tilted ? transformIslandCamera : transformCamera;
       this.chooseCamera(transform(reference.camera, this.bounds, this.size, distance(a, b) / reference.distance, reference.point, midpoint(a, b)));
     } else {
       const dx = a.x - reference.point.x;
@@ -284,7 +284,7 @@ export class BoardGestureController {
       if (!this.gestureSuppressed) {
         const travel = Math.hypot(dx, dy);
         if (travel < BOARD_PAN_THRESHOLD) {
-          this.preview = this.touchStart !== null && !this.dragZoom && travel >= PAN_PREVIEW_THRESHOLD
+          this.preview = !this.tilted && this.touchStart !== null && !this.dragZoom && travel >= PAN_PREVIEW_THRESHOLD
             ? panCamera(reference.camera, this.bounds, this.size, dx, dy) : null;
           return this.result();
         }
@@ -295,7 +295,8 @@ export class BoardGestureController {
       if (this.dragZoom) {
         // Keep the second tap fixed. Relative steps allow immediate reversal at either zoom limit.
         const delta = a.y - (this.gestureSuppressed ? previous.y : reference.point.y);
-        this.chooseCamera(zoomCamera(this.camera, this.bounds, this.size, 2 ** (delta / ZOOM_PIXELS_PER_DOUBLING), reference.point));
+        const factor = 2 ** (delta / ZOOM_PIXELS_PER_DOUBLING);
+        this.chooseCamera(transform(this.camera, this.bounds, this.size, factor, reference.point, reference.point));
       } else {
         this.chooseCamera(this.tilted ? transformIslandCamera(reference.camera, this.bounds, this.size, 1, reference.point, a)
           : panCamera(reference.camera, this.bounds, this.size, dx, dy));
