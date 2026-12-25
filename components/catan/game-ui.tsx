@@ -293,7 +293,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const resetSettings = () => [
     viewControls.choose(null), mapTheme.setOverride(null), timeOfDay.setOverride(null),
     ambient.setEnabled(null), water.setEnabled(null), sounds.reset(), designs.reset(),
-    interactions.setHold(null), interactions.setVibration(null),
+    interactions.setHold(null), interactions.setVibration(null), interactions.setShowOtherReactions(null),
   ].every(Boolean);
   const send: Send = async (action) => {
     if (!me || !sendAction || submitting || pending.current) return false;
@@ -527,7 +527,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
             <footer className={`catan-screen-actions${mode ? " catan-placement-actions" : ""}`}>{islandActions}</footer>
             <div className="catan-tool-group">
               {me && !finished && <ReactionMenu key={game.id} game={game} me={me} local={local} reactions={reactions}
-                hidden={activeMenu !== null || scoreboardOpen} />}
+                showOthers={interactions.showOtherReactions ?? true} hidden={activeMenu !== null || scoreboardOpen} />}
               <div className="catan-island-tools">
                 <Button ref={fullscreenToggleRef} type="button" variant="ghost" size="icon" className="catan-fullscreen-toggle" aria-label={expanded ? "Vollbild der Insel schließen" : "Insel im Vollbild öffnen"} title={expanded ? "Zurück zur Spielansicht (Esc)" : "Insel maximieren"} onClick={() => {
                   setScoreboardOpen(false);

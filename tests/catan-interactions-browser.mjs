@@ -75,6 +75,7 @@ try {
   const end = page.getByRole("button", { name: "Zug beenden", exact: true });
   const hold = page.getByRole("checkbox", { name: "Zugende absichern" });
   const vibration = page.getByRole("checkbox", { name: "Vibration" });
+  const otherReactions = page.getByRole("checkbox", { name: "Reaktionen anderer Spieler" });
   const ends = () => page.evaluate(() => window.ends);
   const pulses = () => page.evaluate(() => window.pulses);
   const update = (props) => page.evaluate((options) => window.update(options), props);
@@ -83,6 +84,7 @@ try {
   const buildPiece = (building) => ({ move: { type: "build", building, position: positions[building] } });
   await expect(hold).toBeChecked();
   await expect(vibration).toBeChecked();
+  await expect(otherReactions).toBeChecked();
   await end.tap();
   assert.equal(await ends(), 0, "A fresh touch device protects the turn by default");
   await update(purchase);
@@ -181,6 +183,7 @@ try {
   assert.deepEqual(await pulses(), [16, 16], "An online player feels both free placements without a payment receipt");
   await load("?setup");
   await update({ local: true });
+  await expect(otherReactions).toHaveCount(0);
   await update({ local: true, ...buildPiece("settlement") });
   await update({ local: true, ...buildPiece("road") });
   assert.deepEqual(await pulses(), [16, 24], "A free build followed by a road and handoff gives one pulse per action");
@@ -192,8 +195,10 @@ try {
   await load("?blocked");
   await expect(hold).toBeChecked();
   await expect(vibration).toBeChecked();
+  await otherReactions.uncheck();
   await vibration.uncheck();
   await update(purchase);
+  await expect(otherReactions).not.toBeChecked();
   assert.deepEqual(await pulses(), [], "Opting out still works when storage is unavailable");
   await load("?unsupported");
   await expect(vibration).toHaveCount(0);

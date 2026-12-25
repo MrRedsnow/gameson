@@ -224,6 +224,7 @@ async function assertPresenceUpdates(page) {
 async function assertSettings(page, mode, theme) {
   const panel = settingsPanel(page);
   const threeD = mode === "detailed" || mode === "simple";
+  const local = await page.getByLabel("Lokales Spiel", { exact: true }).isChecked();
   await expect(panel.locator('[data-catan-view-option][aria-pressed="true"]')).toHaveAttribute("data-catan-view-option", mode);
   await expect(mapDesign(page)).toBeVisible();
   await expect(panel.getByRole("checkbox", { name: "Zugende absichern" })).toBeVisible();
@@ -233,6 +234,7 @@ async function assertSettings(page, mode, theme) {
     ["Tageszeit in 3D", threeD],
     ["Lebendige Insel", threeD],
     ["Bewegtes Wasser", threeD && theme !== "winter"],
+    ["Reaktionen anderer Spieler", !local],
     ["Regen", mode !== "battery"],
   ]) {
     const option = panel.getByLabel(name, { exact: true });
@@ -426,7 +428,7 @@ async function resetPreferences() {
   // Keep the automatically earned harbor design alongside unrelated data.
   const earned = await page.evaluate(() => localStorage.getItem("catan-island-designs"));
   if (earned) retained["catan-island-designs"] = earned;
-  const toggles = [["Regen", true], ["Lebendige Insel", true], ["Zugende absichern", false], ["Vibration", false]];
+  const toggles = [["Regen", true], ["Lebendige Insel", true], ["Zugende absichern", false], ["Vibration", false], ["Reaktionen anderer Spieler", true]];
   const checkbox = (name) => panel.getByRole("checkbox", { name, exact: true });
   await mapDesign(page).selectOption("classic");
   await assertSettings(page, "detailed", "classic");

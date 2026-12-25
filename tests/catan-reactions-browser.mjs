@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { PLAYER_COLORS } from "../lib/catan.ts";
+import { openSettings } from "./catan-settings-helpers.mjs";
 
 const baseURL = "http://localhost:3189";
 const browser = await chromium.launch();
@@ -67,6 +68,51 @@ async function cleanUp() {
   for (const seat of [...seats].reverse()) await command(seat, "leave");
 }
 
+async function checkReactionPreference() {
+  const [anna, ben, clara] = seats;
+  const panel = await openSettings(ben.page);
+  const option = panel.getByRole("checkbox", { name: "Reaktionen anderer Spieler", exact: true });
+  const close = panel.getByRole("button", { name: "Menü schließen", exact: true });
+  const picker = ben.page.locator("button.catan-reaction-toggle");
+  const fromAnna = ben.page.locator(`${flight}[data-player-id="${anna.id}"]`);
+  const send = reaction => anna.page.locator(`.catan-reaction-picker button[data-reaction="${reaction}"]`).click();
+
+  // Disable while Anna's balloon is in flight. Clara should still see it.
+  await expect(option).toBeChecked();
+  await expect(fromAnna).toHaveCount(1);
+  await option.uncheck();
+  await expect(fromAnna).toHaveCount(0, { timeout: 1000 });
+  await expect(clara.page.locator(`${flight}[data-reaction="love"] bdi`)).toHaveText(anna.name);
+  await close.click();
+
+  // Ben can still send and see his own reactions while hiding incoming ones.
+  await picker.click();
+  await send("smug");
+  await ben.page.locator('.catan-reaction-picker button[data-reaction="cheer"]').click();
+  await Promise.all(seats.map(({ page }) => expect(page.locator(`${flight}[data-reaction="cheer"] bdi`)).toHaveText(ben.name)));
+  await expect(clara.page.locator(`${flight}[data-reaction="smug"] bdi`)).toHaveText(anna.name);
+  await expect(fromAnna).toHaveCount(0);
+
+  await ben.page.reload();
+  await expect(picker).toBeEnabled({ timeout: 30000 });
+  await openSettings(ben.page);
+  await expect(option).not.toBeChecked();
+  await close.click();
+  const before = ben.received.length;
+  await send("pleading");
+  // Wait for delivery before checking absence so a slow WebSocket cannot pass this test.
+  await expect.poll(() => ben.received.length).toBe(before + 1);
+  await expect(clara.page.locator(`${flight}[data-reaction="pleading"] bdi`)).toHaveText(anna.name);
+  await expect(fromAnna).toHaveCount(0);
+
+  await openSettings(ben.page);
+  await option.check();
+  await close.click();
+  await expect(fromAnna).toHaveCount(0);
+  await send("angry");
+  await expect(ben.page.locator(`${flight}[data-reaction="angry"] bdi`)).toHaveText(anna.name);
+}
+
 try {
   await join("Anna", "map", ["angry", "angry", "despair"]);
   await join("Ben", "map", ["smug", "pleading"]);
@@ -118,6 +164,7 @@ try {
     await expect(page.locator(".catan-reaction-picker")).toHaveCount(0);
     await expect(page.locator(`${flight}[data-reaction="love"] bdi`)).toHaveText("Anna");
   }));
+  await checkReactionPreference();
   const phone = seats[1].page;
   await expect(phone.locator(flight)).toHaveCount(0);
   await phone.setViewportSize({ width: 320, height: 568 });

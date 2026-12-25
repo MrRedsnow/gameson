@@ -9,10 +9,10 @@ import { storePreference } from "./store-preference";
 
 const coarsePointer = typeof window !== "undefined" ? window.matchMedia?.("(pointer: coarse)") : undefined;
 
-function deviceOption(key: string) {
+function deviceOption(key: string, defaultValue?: boolean) {
   let unsaved: boolean | null | undefined;
   const read = () => {
-    const deviceDefault = coarsePointer?.matches ?? false;
+    const deviceDefault = defaultValue ?? coarsePointer?.matches ?? false;
     if (unsaved !== undefined) return unsaved ?? deviceDefault;
     try {
       const saved = window.localStorage.getItem(key);
@@ -42,6 +42,7 @@ function deviceOption(key: string) {
 
 const holdOption = deviceOption("catan-hold-end-turn");
 const vibrationOption = deviceOption("catan-vibration-enabled");
+const otherReactionsOption = deviceOption("catan-show-other-reactions", true);
 const vibrationSetting = () => typeof window.navigator.vibrate === "function" ? vibrationOption.read() : null;
 
 // One pulse per confirmed update, even when a new settlement also grants resources.
@@ -61,6 +62,7 @@ function vibrateForChange(before: CatanGame | CatanView, game: CatanGame | Catan
 export function useCatanInteractions(game: CatanView | null, animationBaseline = 0) {
   const hold = useSyncExternalStore(holdOption.subscribe, holdOption.read, () => false);
   const vibration = useSyncExternalStore(vibrationOption.subscribe, vibrationSetting, () => null);
+  const showOtherReactions = useSyncExternalStore(otherReactionsOption.subscribe, otherReactionsOption.read, () => true);
   const previous = useRef({ game, animationBaseline });
   useEffect(() => {
     const last = previous.current;
@@ -70,7 +72,10 @@ export function useCatanInteractions(game: CatanView | null, animationBaseline =
     }
     previous.current = { game, animationBaseline };
   }, [game, animationBaseline]);
-  return { hold, setHold: holdOption.write, vibration, setVibration: vibrationOption.write };
+  return {
+    hold, setHold: holdOption.write, vibration, setVibration: vibrationOption.write,
+    showOtherReactions: game ? showOtherReactions : null, setShowOtherReactions: otherReactionsOption.write,
+  };
 }
 
 // Observe local games once at page level, even when the previous hand stays visible during a build.

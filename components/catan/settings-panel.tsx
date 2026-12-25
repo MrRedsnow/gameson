@@ -124,6 +124,10 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
         <span><strong>Vibration</strong><small id={`${controlHelpId}-vibration`}>Wenn du Rohstoffe erhältst, baust, Karten kaufst, Angebote bekommst oder am Zug bist.</small></span>
         <input type="checkbox" aria-label="Vibration" aria-describedby={`${controlHelpId}-vibration`} checked={interactions.vibration} onChange={(event) => interactions.setVibration(event.target.checked)} />
       </label>}
+      {interactions.showOtherReactions !== null && <label className="catan-ambient-preference">
+        <span><strong>Reaktionen anderer Spieler</strong><small id={`${controlHelpId}-reactions`}>Du kannst weiterhin eigene Reaktionen senden und sehen.</small></span>
+        <input type="checkbox" aria-label="Reaktionen anderer Spieler" aria-describedby={`${controlHelpId}-reactions`} checked={interactions.showOtherReactions} onChange={(event) => interactions.setShowOtherReactions(event.target.checked)} />
+      </label>}
     </fieldset>}
     {spectatorSetting}
     {open && designs && controls.view !== "battery" && <fieldset className="catan-animation-preferences">

@@ -55,8 +55,8 @@ function origin(button: HTMLElement, stage: HTMLElement) {
   return { x: box.left + box.width / 2 - bounds.left, y: box.top + box.height / 2 - bounds.top, width: bounds.width };
 }
 
-export function ReactionMenu({ game, me, local, hidden, reactions }: {
-  game: CatanView; me: CatanPlayer; local: boolean; hidden: boolean; reactions?: CatanReactions;
+export function ReactionMenu({ game, me, local, hidden, showOthers, reactions }: {
+  game: CatanView; me: CatanPlayer; local: boolean; hidden: boolean; showOthers: boolean; reactions?: CatanReactions;
 }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -70,10 +70,15 @@ export function ReactionMenu({ game, me, local, hidden, reactions }: {
   const available = local || !!reactions;
   if (open && (hidden || !available)) setOpen(false);
   const [flights, setFlights] = useState<Flight[]>([]);
+  // Discard active balloons so turning reactions back on never replays them.
+  if (!showOthers && flights.some(flight => flight.playerId !== me.id)) {
+    setFlights(flights.filter(flight => flight.playerId === me.id));
+  }
   const serial = useRef(0);
   const recent = useRef<Lane[]>([]);
   const remove = useCallback((id: number) => setFlights(items => items.filter(item => item.id !== id)), []);
   const launch = useCallback((event: CatanReactionEvent) => {
+    if (!showOthers && event.playerId !== me.id) return;
     if (!stage || !button.current || document.hidden || event.gameId !== game.id) return;
     const player = game.players.find(entry => entry.id === event.playerId);
     if (!player) return;
@@ -102,7 +107,7 @@ export function ReactionMenu({ game, me, local, hidden, reactions }: {
       const oldest = own.length >= 12 ? own[0] : null;
       return [...previous.filter(item => item !== oldest).slice(-47), flight];
     });
-  }, [game.id, game.players, stage]);
+  }, [game.id, game.players, me.id, showOthers, stage]);
 
   useEffect(() => reactions?.subscribe(launch), [reactions, launch]);
   useEffect(() => {
