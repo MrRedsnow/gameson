@@ -3,21 +3,22 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { Group } from "three";
-import { createBoard } from "../lib/catan.ts";
+import { catanView, createBoard, createCatanGame } from "../lib/catan.ts";
 
 const { outputFiles } = await build({
   stdin: { resolveDir: new URL("../", import.meta.url).pathname, contents: `
     export { cargoRoutes, cargoFrame } from "./lib/catan-cargo";
     export { harborLayouts } from "./lib/catan-harbor";
     export { cargoVoyages } from "./components/catan/three/cargo";
-    export { MapCargo } from "./components/catan/map/cargo";
+    export { CatanBoard } from "./components/catan/board";
   ` },
-  bundle: true, packages: "external", platform: "node", format: "cjs", write: false,
+  bundle: true, packages: "external", platform: "node", format: "cjs", jsx: "automatic", write: false,
 });
-const { cargoRoutes, cargoFrame, harborLayouts, cargoVoyages, MapCargo } = runInNewContext(outputFiles[0].text + ";module.exports", {
+const { cargoRoutes, cargoFrame, harborLayouts, cargoVoyages, CatanBoard } = runInNewContext(outputFiles[0].text + ";module.exports", {
   require: createRequire(import.meta.url), module: { exports: {} },
-  document: { createElement: () => ({ getContext: () => ({ scale() {}, translate() {}, fill() {} }) }) }, Path2D: class {},
 });
 
 test("cargo moves between distinct piers clear of shore, boats and labels on every island size", () => {
@@ -82,26 +83,14 @@ test("3D cargo transfers the load, pauses through menus and leaves blade marks o
   }
 });
 
-test("the WebGL map uses the shared motion and releases textures after a style change", () => {
-  const board = createBoard(() => 0);
-  const state = { game: { board }, winter: false, water: true, shipStyle: "classic" };
-  const sprites = new Set(), drawn = [];
-  let mask;
-  const renderer = new MapCargo({
-    texture(canvas) { sprites.add(canvas); return canvas; },
-    release(texture) { assert.ok(sprites.delete(texture)); },
-    land(value) { mask = value; },
-    sprite(texture, x, y) { assert.equal(mask, false); drawn.push({ texture, x, y }); },
-  });
-  renderer.draw(state, 5);
-  assert.equal(drawn.length, 3);
-  assert.equal(mask, null);
-  const { point } = cargoFrame(cargoRoutes(board), 5);
-  assert.equal(drawn[1].x, point.x);
-  assert.equal(drawn[1].y, point.y);
-  renderer.draw({ ...state, shipStyle: "royal", water: false }, 6);
-  assert.equal(drawn.length, 5);
-  assert.ok(!sprites.has(drawn[1].texture));
-  renderer.dispose();
-  assert.equal(sprites.size, 0);
+test("2D keeps the original harbor boats and omits cargo for every 3D ship design", () => {
+  const seats = ["Robin", "Mara", "Lea", "Dana"].map((name, i) => ({ id: String(i), name }));
+  const game = catanView(createCatanGame(seats, 12, () => 0), "0");
+  for (const shipStyle of ["classic", "merchant", "royal"]) {
+    const markup = renderToStaticMarkup(createElement(CatanBoard, {
+      game, shipStyle, mode: null, choices: [], selected: null, onSelect() {},
+    }));
+    assert.doesNotMatch(markup, /data-catan-cargo/);
+    assert.equal(markup.split('href="/catan/boats-directions-v1.png"').length - 1, game.board.harbors.length);
+  }
 });

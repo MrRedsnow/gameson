@@ -4,6 +4,7 @@ export const buildingStyles = ["classic", "market", "palace"] as const;
 export const shipStyles = ["classic", "merchant", "royal"] as const;
 export type CatanBuildingStyle = typeof buildingStyles[number];
 export type CatanShipStyle = typeof shipStyles[number];
+export type DesignView = "2d" | "3d";
 type ShipReward = Exclude<CatanShipStyle, "classic">;
 export type Reward = Exclude<CatanShipStyle | CatanBuildingStyle, "classic">;
 export type DesignChoices = {
@@ -52,14 +53,19 @@ export function readDesigns(raw: string | null) {
   return { ship, weather: data?.weather !== false, earned, unseen, rounds };
 }
 
-export function roundDesigns(game: CatanView, device: ReturnType<typeof readDesigns>) {
+export function roundDesigns(game: CatanView, device: ReturnType<typeof readDesigns>, view: DesignView) {
   const scope = JSON.stringify([game.id, game.me?.id]);
   const round = device.rounds.find(entry => entry.scope === scope);
   const rewards = earnedDesigns(game);
   const buildings = rewards.filter(id => id === "market" || id === "palace");
   const newShips = rewards.filter(id => id === "merchant" || id === "royal").filter(id => !device.earned.includes(id));
-  const earned = [...buildings, ...device.earned, ...newShips];
-  const unseen = [...buildings.filter(id => !round?.seen.includes(id)), ...device.unseen, ...newShips];
+  // Ships can be earned in any view, but only 3D displays them and their badges.
+  const earned: Reward[] = [...buildings];
+  const unseen: Reward[] = buildings.filter(id => !round?.seen.includes(id));
+  if (view === "3d") {
+    earned.push(...device.earned, ...newShips);
+    unseen.push(...device.unseen, ...newShips);
+  }
   const available = (style?: CatanBuildingStyle): CatanBuildingStyle => buildings.find(id => id === style) ?? "classic";
   return {
     building: available(round?.building), building3d: available(round?.building3d),
@@ -70,15 +76,15 @@ export function roundDesigns(game: CatanView, device: ReturnType<typeof readDesi
 
 // A bounded history keeps local handoffs and resumed games independent,
 // without accumulating an entry per game in the browser indefinitely.
-export function saveDesigns(game: CatanView, raw: string | null, settingsOpen: boolean, choice?: Partial<DesignChoices>) {
+export function saveDesigns(game: CatanView, raw: string | null, settingsView: DesignView | null, choice?: Partial<DesignChoices>) {
   const device = readDesigns(raw);
-  const current = roundDesigns(game, device);
-  if (!choice && !current.newShips.length && !(settingsOpen && current.unseen.length)) return raw;
+  const current = roundDesigns(game, device, settingsView ?? "2d");
+  if (!choice && !current.newShips.length && !(settingsView && current.unseen.length)) return raw;
   const { building, building3d, ship, weather, scope, buildings, newShips } = { ...current, ...choice };
   const earned = [...device.earned, ...newShips];
-  const unseen = settingsOpen ? [] : [...device.unseen, ...newShips];
+  const unseen = settingsView === "3d" ? [] : [...device.unseen, ...newShips];
   let rounds = device.rounds;
-  if (settingsOpen && buildings.length) {
+  if (settingsView && buildings.length) {
     const entry = { scope, building, building3d, seen: buildings };
     rounds = [entry, ...rounds.filter(item => item.scope !== scope)].slice(0, 32);
   }

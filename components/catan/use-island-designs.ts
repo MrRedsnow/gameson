@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { CatanView } from "@/lib/catan";
-import { defaultDesigns, readDesigns, roundDesigns, saveDesigns, type DesignChoices, type Reward } from "@/lib/catan-rewards";
+import { defaultDesigns, readDesigns, roundDesigns, saveDesigns, type DesignChoices, type DesignView, type Reward } from "@/lib/catan-rewards";
 import { storePreference } from "./store-preference";
 
 const key = "catan-island-designs";
@@ -20,9 +20,9 @@ function subscribe(listener: () => void) {
   return () => { window.removeEventListener("storage", onStorage); window.removeEventListener(key, listener); };
 }
 
-function save(game: CatanView, settingsOpen: boolean, choice?: Partial<DesignChoices>) {
+function save(game: CatanView, settingsView: DesignView | null, choice?: Partial<DesignChoices>) {
   const raw = snapshot();
-  const next = saveDesigns(game, raw, settingsOpen, choice);
+  const next = saveDesigns(game, raw, settingsView, choice);
   if (raw === next && fallback === undefined) return true;
   const saved = storePreference(key, next);
   fallback = saved ? undefined : next;
@@ -30,9 +30,9 @@ function save(game: CatanView, settingsOpen: boolean, choice?: Partial<DesignCho
   return saved;
 }
 
-export function useIslandDesigns(game: CatanView, settingsOpen: boolean) {
+export function useIslandDesigns(game: CatanView, settingsOpen: boolean, view: DesignView) {
   const raw = useSyncExternalStore(subscribe, snapshot, () => null);
-  const designs = useMemo(() => roundDesigns(game, readDesigns(raw)), [game, raw]);
+  const designs = useMemo(() => roundDesigns(game, readDesigns(raw), view), [game, raw, view]);
   const { scope, unseen, newShips } = designs;
 
   // The settings banner names every new reward immediately. Keep its markers
@@ -45,11 +45,12 @@ export function useIslandDesigns(game: CatanView, settingsOpen: boolean) {
   }
 
   useEffect(() => {
-    if (newShips.length || (settingsOpen && unseen.length)) save(game, settingsOpen);
-  }, [game, settingsOpen, newShips, unseen]);
+    if (newShips.length || (settingsOpen && unseen.length)) save(game, settingsOpen ? view : null);
+  }, [game, settingsOpen, view, newShips, unseen]);
 
-  const change = (choice: Partial<DesignChoices>) => save(game, true, choice);
-  return { ...designs, newRewards: visit?.rewards ?? unseen, change, reset: () => change(defaultDesigns) };
+  const change = (choice: Partial<DesignChoices>) => save(game, view, choice);
+  const newRewards = visit?.rewards.filter(id => designs.earned.includes(id)) ?? unseen;
+  return { ...designs, newRewards, change, reset: () => change(defaultDesigns) };
 }
 
 export type IslandDesigns = ReturnType<typeof useIslandDesigns>;

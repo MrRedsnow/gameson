@@ -8,7 +8,7 @@ import { CATAN_MAP_THEMES, CATAN_MAP_THEME_LABELS, type CatanMapTheme } from "@/
 import type { IslandDesigns } from "./use-island-designs";
 import { CATAN_TIMES_OF_DAY, CATAN_TIME_OF_DAY_HELP, CATAN_TIME_OF_DAY_LABELS, type CatanTimeOfDay } from "@/lib/catan-time-of-day";
 import { DesignNotice, DesignSettings } from "./island-designs";
-import type { ViewControls } from "./island-view";
+import { is3DView, type ViewControls } from "./island-view";
 import type { useCatanInteractions } from "./interactions";
 import { Screen } from "./play-primitives";
 import type { useAmbientPreference } from "./use-ambient-preference";
@@ -83,7 +83,7 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
     bodyRef.current?.scrollTo(0, 0);
     bodyRef.current?.parentElement?.scrollTo(0, 0);
   }, [open]);
-  const is3d = !controls.no3d && (controls.view === "detailed" || controls.view === "simple");
+  const is3d = !controls.no3d && is3DView(controls.view);
   const winter = (mapTheme.override ?? defaultMapTheme) === "winter";
   const automaticTime = (timeOfDay.override ?? defaultTimeOfDay) === "auto";
   return <Screen title="Einstellungen" headingIcon={<Settings aria-hidden="true" />} onClose={onClose} bodyRef={bodyRef} className="catan-settings-screen">

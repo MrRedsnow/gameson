@@ -225,7 +225,8 @@ async function assertSettings(page, mode, theme) {
   await expect(panel.locator('[data-catan-view-option][aria-pressed="true"]')).toHaveAttribute("data-catan-view-option", mode);
   await expect(mapDesign(page)).toBeVisible();
   await expect(panel.getByRole("checkbox", { name: "Zugende absichern" })).toBeVisible();
-  for (const name of ["Gebäude", "Schiffe"]) await expect(panel.getByRole("group", { name, exact: true })).toBeVisible();
+  await expect(panel.getByRole("group", { name: "Gebäude", exact: true })).toBeVisible();
+  await expect(panel.getByRole("group", { name: "Schiffe" })).toHaveCount(threeD ? 1 : 0);
   for (const [name, shown] of [
     ["Tageszeit in 3D", threeD],
     ["Lebendige Insel", threeD],

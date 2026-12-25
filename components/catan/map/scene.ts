@@ -53,7 +53,7 @@ function sameContent(a: MapState, b: MapState) {
   return a.game.id === b.game.id && a.game.sequence === b.game.sequence && a.game.me?.id === b.game.me?.id &&
     a.baseline === b.baseline && a.mode === b.mode && a.selected === b.selected && a.disabled === b.disabled &&
     a.visible === b.visible && a.menuOpen === b.menuOpen && a.ambient === b.ambient && a.water === b.water &&
-    a.shipStyle === b.shipStyle && a.previewKind === b.previewKind && a.previewAtmosphere === b.previewAtmosphere &&
+    a.previewKind === b.previewKind && a.previewAtmosphere === b.previewAtmosphere &&
     a.choices.length === b.choices.length && a.choices.every((id, i) => id === b.choices[i]);
 }
 

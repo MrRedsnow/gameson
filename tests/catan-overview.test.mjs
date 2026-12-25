@@ -98,8 +98,9 @@ test("settings only offer controls supported by the selected view, with and with
       const buttons = [...html.matchAll(/data-catan-view-option="(\w+)" aria-pressed="(true|false)"/g)];
       assert.deepEqual(buttons.map(match => match[1]), available);
       assert.deepEqual(buttons.filter(match => match[2] === "true").map(match => match[1]), [view]);
-      assert.match(html, /Kartendesign[\s\S]*Inseldesigns[\s\S]*Gebäude[\s\S]*Schiffe/);
-      for (const label of ["Tageszeit in 3D", "Berliner Zeit", "Animationen in 3D", "Lebendige Insel", "Bewegtes Wasser"]) {
+      assert.match(html, /Kartendesign[\s\S]*Inseldesigns[\s\S]*Gebäude/);
+      assert.ok(html.includes(`Inseldesigns · 0/${view === "detailed" || view === "simple" ? 4 : 2} freigeschaltet`));
+      for (const label of ["Tageszeit in 3D", "Berliner Zeit", "Animationen in 3D", "Lebendige Insel", "Bewegtes Wasser", "Schiffe"]) {
         assert.equal(html.includes(label), view === "detailed" || view === "simple", `${view}: ${label}`);
       }
       assert.equal(html.includes("Wetterwechsel"), view !== "battery");

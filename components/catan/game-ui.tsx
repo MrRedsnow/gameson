@@ -12,7 +12,7 @@ import { useCatanActivity } from "./activity";
 import { useCatanSounds } from "./sound";
 import { useAmbientPreference } from "./use-ambient-preference";
 import { useWaterPreference } from "./use-water-preference";
-import { useIslandView } from "./island-view";
+import { is3DView, useIslandView } from "./island-view";
 import { useMapThemePreference } from "./use-map-theme-preference";
 import { useTimeOfDayPreference } from "./use-time-of-day-preference";
 import { CatanEventNotice } from "./event-notice";
@@ -281,7 +281,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
   const activity = useCatanActivity(game, afterNotificationSequence, onActivityRead);
   const sounds = useCatanSounds(game, animationBaseline);
   const interactions = useCatanInteractions(local ? null : game, animationBaseline);
-  const designs = useIslandDesigns(game, activeMenu === "einstellungen");
+  const designs = useIslandDesigns(game, activeMenu === "einstellungen", is3DView(viewControls.view) ? "3d" : "2d");
   const ambient = useAmbientPreference();
   const water = useWaterPreference();
   const mapTheme = useMapThemePreference();

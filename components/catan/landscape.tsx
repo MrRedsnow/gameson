@@ -1,6 +1,5 @@
-import type { CatanBuildingStyle, CatanShipStyle } from "@/lib/catan-rewards";
+import type { CatanBuildingStyle } from "@/lib/catan-rewards";
 import { BUILDING_ART } from "./building-art";
-import { cargoVessel } from "./cargo-art";
 import type { CSSProperties } from "react";
 import { PLAYER_COLORS, type Board, type Resource } from "@/lib/catan";
 import { HARBOR_BOAT_SIZE, harborMooringPath, type HarborLayout } from "@/lib/catan-harbor";
@@ -145,7 +144,7 @@ export function HarborSeaClip({ id, board, bounds }: { id: string; board: Board;
   return <clipPath id={`${id}-harbor-sea-clip`} clipPathUnits="userSpaceOnUse"><path d={`${sea}${land}`} clipRule="evenodd" /></clipPath>;
 }
 
-export function HarborIllustration({ id, layout, phase = 0, shipStyle = "classic" }: { id: string; layout: HarborLayout; phase?: number; shipStyle?: CatanShipStyle }) {
+export function HarborIllustration({ id, layout, phase = 0 }: { id: string; layout: HarborLayout; phase?: number }) {
   const motionStyle = { "--catan-boat-delay": `${-phase * 1.13}s`, "--catan-boat-period": `${5.5 + phase % 3}s` } as CSSProperties;
   const mooringStyle = { ...motionStyle, "--catan-mooring-from": `path("${harborMooringPath(layout, 0)}")`, "--catan-mooring-to": `path("${harborMooringPath(layout, 1)}")` } as CSSProperties;
   const atlasScale = HARBOR_BOAT_SIZE / 100;
@@ -162,10 +161,7 @@ export function HarborIllustration({ id, layout, phase = 0, shipStyle = "classic
         {/* A fixed local crop avoids nested viewports and cloned atlas bounds
             changing the animation's reference box as the map zooms. */}
         <g clipPath={`url(#${id}-boat-sprite-clip)`}>
-          {shipStyle === "classic" ? <image href="/catan/boats-directions-v1.png" x={-(layout.heading % 3 + .5) * HARBOR_BOAT_SIZE} y={-(Math.floor(layout.heading / 3) + .5) * HARBOR_BOAT_SIZE} width={300 * atlasScale} height={200 * atlasScale} preserveAspectRatio="none" />
-            : <g transform={`rotate(${Math.atan2(layout.pierAnchor.y - layout.boat.y, layout.pierAnchor.x - layout.boat.x) * 180 / Math.PI}) scale(1.15)`}>
-              {cargoVessel(shipStyle, false).map(([fill, d]) => <path key={d} d={d} fill={fill} />)}
-            </g>}
+          <image href="/catan/boats-directions-v1.png" x={-(layout.heading % 3 + .5) * HARBOR_BOAT_SIZE} y={-(Math.floor(layout.heading / 3) + .5) * HARBOR_BOAT_SIZE} width={300 * atlasScale} height={200 * atlasScale} preserveAspectRatio="none" />
         </g>
       </g>
     </g>

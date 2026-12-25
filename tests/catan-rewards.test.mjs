@@ -48,7 +48,7 @@ test("only this player's cities unlock 2D and 3D choices, with one badge per new
   const game = gameWithCities();
   const scope = JSON.stringify([game.id, "a"]);
   const settings = JSON.stringify({ rounds: [{ scope, building: "market", building3d: "palace", seen: ["market"] }] });
-  const current = (id, raw = settings) => roundDesigns(catanView(game, id), readDesigns(raw));
+  const current = (id, raw = settings) => roundDesigns(catanView(game, id), readDesigns(raw), "3d");
   for (const raw of [null, "{", "null", settings]) {
     assert.equal(current("a", raw).building, "classic");
     assert.equal(current("a", raw).building3d, "classic");
@@ -70,6 +70,27 @@ test("only this player's cities unlock 2D and 3D choices, with one badge per new
   assert.equal(current(null).building3d, "classic");
 });
 
+test("2D shows only building badges and preserves new ship rewards for 3D", () => {
+  const game = gameWithCities();
+  game.board.vertices.find(v => v.owner === "b").building = "city";
+  const view = catanView(game, "b");
+  assert.deepEqual(roundDesigns(view, readDesigns(null), "2d").unseen, ["market"]);
+  const saved = saveDesigns(view, null, "2d", { building: "market" });
+  const device = readDesigns(saved);
+  assert.deepEqual(roundDesigns(view, device, "2d").earned, ["market"]);
+  assert.deepEqual(roundDesigns(view, device, "2d").unseen, []);
+  assert.deepEqual(roundDesigns(view, device, "3d").unseen, ["merchant"]);
+  const selected = saveDesigns(view, saved, "3d", { ship: "merchant" });
+  assert.deepEqual(roundDesigns(view, readDesigns(selected), "3d").unseen, []);
+
+  const victory = { ...view, phase: "finished", winner: "b" };
+  const finished = saveDesigns(victory, selected, null);
+  const reopened = readDesigns(saveDesigns(victory, finished, "2d", { weather: false }));
+  assert.equal(reopened.ship, "merchant");
+  assert.deepEqual(roundDesigns(victory, reopened, "2d").unseen, []);
+  assert.deepEqual(roundDesigns(view, reopened, "3d").unseen, ["royal"]);
+});
+
 test("settings keep separate selections and read receipts for handoffs, reloads and rematches", () => {
   const game = gameWithCities();
   for (const id of ["a", "b"]) {
@@ -77,22 +98,22 @@ test("settings keep separate selections and read receipts for handoffs, reloads 
     Object.assign(vertex, { owner: id, building: "city" });
   }
   const a = catanView(game, "a"), b = catanView(game, "b");
-  const raw = saveDesigns(a, null, true, { building3d: "market" });
-  const both = saveDesigns(b, raw, true, { building: "market" });
+  const raw = saveDesigns(a, null, "3d", { building3d: "market" });
+  const both = saveDesigns(b, raw, "3d", { building: "market" });
   const device = readDesigns(both);
-  assert.equal(roundDesigns(a, device).building3d, "market");
-  assert.equal(roundDesigns(a, device).building, "classic");
-  assert.deepEqual(roundDesigns(a, device).unseen, []);
-  assert.equal(roundDesigns(b, device).building3d, "classic");
-  assert.equal(roundDesigns(b, device).building, "market");
-  const rematch = roundDesigns({ ...a, id: "next" }, device);
+  assert.equal(roundDesigns(a, device, "3d").building3d, "market");
+  assert.equal(roundDesigns(a, device, "2d").building, "classic");
+  assert.deepEqual(roundDesigns(a, device, "3d").unseen, []);
+  assert.equal(roundDesigns(b, device, "3d").building3d, "classic");
+  assert.equal(roundDesigns(b, device, "2d").building, "market");
+  const rematch = roundDesigns({ ...a, id: "next" }, device, "3d");
   assert.deepEqual(rematch.unseen, ["market"]);
   assert.equal(rematch.building3d, "classic");
-  const reset = readDesigns(saveDesigns(a, both, true, defaultDesigns));
-  assert.equal(roundDesigns(a, reset).building3d, "classic");
-  assert.deepEqual(roundDesigns(a, reset).unseen, []);
-  assert.equal(roundDesigns(b, reset).building, "market");
-  assert.equal(saveDesigns(catanView(game, null), null, true, defaultDesigns), null);
+  const reset = readDesigns(saveDesigns(a, both, "3d", defaultDesigns));
+  assert.equal(roundDesigns(a, reset, "3d").building3d, "classic");
+  assert.deepEqual(roundDesigns(a, reset, "3d").unseen, []);
+  assert.equal(roundDesigns(b, reset, "2d").building, "market");
+  assert.equal(saveDesigns(catanView(game, null), null, "3d", defaultDesigns), null);
 });
 
 test("the victory camera prefers the winner's city, supports settlements and returns to the previous view", () => {

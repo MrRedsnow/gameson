@@ -14,6 +14,10 @@ let unavailable = false;
 let checked = false;
 let hintSeen = false;
 
+export function is3DView(view: IslandView) {
+  return view === "detailed" || view === "simple";
+}
+
 // Some browsers expose the constructor even though context creation is
 // disabled. Probe once before downloading 3D assets or offering a switch to 3D.
 export function supports3D() {
@@ -56,7 +60,7 @@ export function useIslandView(game: string) {
   const [notice, setNotice] = useState("");
   const [no3d, setNo3d] = useState(unavailable);
   const requested = useSyncExternalStore(subscribe, () => readView(game), () => DEFAULT_VIEW);
-  const view = no3d && (requested === "detailed" || requested === "simple") ? "map" : requested;
+  const view = no3d && is3DView(requested) ? "map" : requested;
   const choose = useCallback((view: IslandView | null) => {
     setNotice("");
     fallbackGame = undefined;

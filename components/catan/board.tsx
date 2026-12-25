@@ -30,7 +30,6 @@ import type { CatanBuildingStyle, CatanShipStyle } from "@/lib/catan-rewards";
 import { useVictoryCamera } from "./victory-tour";
 import { TownLife } from "./town-life";
 import { LongestRoute } from "./longest-route";
-import { CargoVoyages } from "./cargo-voyages";
 import { IslandWeather } from "./island-weather";
 import { NumberLabel } from "./number-label";
 
@@ -100,8 +99,8 @@ const FieldArtwork = memo(function FieldArtwork({ artId, hex, name, points, bloc
   </>;
 });
 
-const HarborsAndRoads = memo(function HarborsAndRoads({ board, players, artId, ports, tilted, shipStyle }: {
-  board: CatanView["board"]; players: CatanView["players"]; artId: string; ports: Geometry["ports"]; tilted: boolean; shipStyle: CatanShipStyle;
+const HarborsAndRoads = memo(function HarborsAndRoads({ board, players, artId, ports, tilted }: {
+  board: CatanView["board"]; players: CatanView["players"]; artId: string; ports: Geometry["ports"]; tilted: boolean;
 }) {
   const color = (id: string) => PLAYER_COLORS[players.find((p) => p.id === id)!.color];
   return <>
@@ -117,7 +116,7 @@ const HarborsAndRoads = memo(function HarborsAndRoads({ board, players, artId, p
       const coursePaint = owners.length > 1 ? `url(#${ownerGradient}-course)` : ownerColors[0];
       const harborTitle = `${harbor.resource === "any" ? "Hafen für alle Rohstoffe, 3 zu 1" : `${RESOURCE_INFO[harbor.resource].label}-Hafen, 2 zu 1`}${owners.length ? ` · erschlossen von ${owners.map((owner) => players.find((player) => player.id === owner)?.name).join(", ")}` : ""}`;
       return <g key={harbor.edge} className="catan-harbor" data-catan-harbor={harbor.edge}><title>{harborTitle}</title>
-        {!tilted && <HarborIllustration shipStyle={shipStyle} id={artId} layout={ports[harborIndex]} phase={harbor.edge} />}
+        {!tilted && <HarborIllustration id={artId} layout={ports[harborIndex]} phase={harbor.edge} />}
         {owners.length > 1 && <defs>{[{ part: "anchor", left: 0, right: 24 }, { part: "course", left: x - 19, right: x + 19 }].map(({ part, left, right }) => <linearGradient key={part} id={`${ownerGradient}-${part}`} gradientUnits="userSpaceOnUse" x1={left} y1="0" x2={right} y2="0">
           <stop offset="0%" stopColor={ownerColors[0]} /><stop offset="50%" stopColor={ownerColors[0]} />
           <stop offset="50%" stopColor={ownerColors[1]} /><stop offset="100%" stopColor={ownerColors[1]} />
@@ -196,7 +195,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const waterEnabled = !viewControls || tilted ? waterChoice : !batteryChoice;
   const waterMotionEnabled = waterEnabled && !winterEnabled;
   const { active: webgl, canvas, mark, input, paint: paintMap, measure: measureMap } = useMap({
-    game, shipStyle, buildingStyle, bounds: boardBounds, ports, mode, disabled, choices, selected, winter: winterEnabled,
+    game, buildingStyle, bounds: boardBounds, ports, mode, disabled, choices, selected, winter: winterEnabled,
     ambient: ambientEnabled, water: waterMotionEnabled, previewKind: ambientPreviewKind,
     previewAtmosphere: ambientPreviewAtmosphere, baseline: animationBaseline, visible: islandVisible, menuOpen,
   }, tilted);
@@ -532,8 +531,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         }).join(" ")} vectorEffect="non-scaling-stroke" pointerEvents="none" aria-hidden="true" />
         {!tilted && <CatanAmbientIsland game={game} artId={artId} viewBox={viewBox} boardBounds={boardBounds} scale={scale} active={islandVisible} interacting={interactionActive && ambientEnabled} enabled={false} waterEnabled={false} winterEnabled={winterEnabled} effectsBusy={effectsBusy} cleanPasture={pastureReady} externalPedestrians previewKind={ambientPreviewKind} previewAtmosphere={ambientPreviewAtmosphere} />}
         <g ref={boardEffectsRef} className="catan-board-effects" pointerEvents="none" aria-hidden="true" />
-        {!tilted && <CargoVoyages board={board} shipStyle={shipStyle} winter={winterEnabled} active={scenicMotion && ambientEnabled} />}
-        <HarborsAndRoads board={board} players={game.players} artId={artId} ports={ports} tilted={tilted} shipStyle={shipStyle} />
+        <HarborsAndRoads board={board} players={game.players} artId={artId} ports={ports} tilted={tilted} />
         </>}
         <LongestRoute game={game} active={scenicMotion} tilted={tilted} />
         {!webgl && <>

@@ -59,6 +59,9 @@ async function exercise(view, width, height, reduce = false) {
   const shot = name => page.screenshot({ path: output + view + "-" + width + "-" + name + ".png", style: ".qa-controls{visibility:hidden!important}" });
   if (view === "svg") {
     await page.addInitScript(() => {
+      if (!localStorage.getItem("catan-island-designs")) {
+        localStorage.setItem("catan-island-designs", JSON.stringify({ earned: ["merchant"], ship: "merchant" }));
+      }
       const original = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function(type, options) {
         return type === "webgl2" ? null : original.call(this, type, options);
@@ -68,16 +71,17 @@ async function exercise(view, width, height, reduce = false) {
   const gameUrl = url + "&designGame=first" + (view === "svg" ? "&defaultMapTheme=classic" : "");
   await page.goto(gameUrl);
   const unlock = page.locator(".catan-unlock");
-  await expect(unlock).toHaveText(/^3/);
+  await expect(unlock).toHaveText(/^2/);
   const panel = await openSettings(page);
   await expect(unlock).toHaveCount(0);
   const design = name => panel.getByRole("button", { name: new RegExp(name) });
   const mode = name => panel.getByRole("button", { name, exact: true });
-  await expect(panel.locator(".catan-design-badge")).toHaveCount(3);
-  await expect(panel.locator(".catan-design-notice")).toContainText("Markthaus · Residenz · Kaufmann");
+  const ships = panel.getByRole("group", { name: "Schiffe" });
+  await expect(panel.locator(".catan-design-badge")).toHaveCount(2);
+  await expect(panel.locator(".catan-design-notice")).toHaveText(/Markthaus · Residenz$/);
+  await expect(ships).toHaveCount(0);
   await panel.locator(".catan-design-notice").click();
   await expect(design("Markthaus")).toBeFocused();
-  await expect(design("Königsflotte")).toBeDisabled();
   await expect(panel.locator('.catan-design-buildings image[href="/catan/building-designs-v1.png"]')).toHaveCount(4);
   if (view === "svg") await expect(mode("3D")).toHaveCount(0);
   else {
@@ -88,12 +92,20 @@ async function exercise(view, width, height, reduce = false) {
     await expect(design("Markthaus")).toHaveAttribute("aria-pressed", "false");
   }
   await design("Residenz").click();
-  await design("Kaufmann").click();
   await expect(design("Residenz")).toHaveAttribute("aria-pressed", "true");
   await panel.locator(".catan-designs").scrollIntoViewIfNeeded();
   assert.ok(await panel.locator(".catan-screen-body").evaluate(body => body.scrollWidth <= body.clientWidth + 1));
   await shot("designs");
   await panel.getByLabel("Wetterwechsel").uncheck();
+  if (view === "simple") {
+    await panel.locator('[data-catan-view-option="simple"]').click();
+    await expect(design("Kaufmann")).toHaveAttribute("data-new", "true");
+    await expect(design("Königsflotte")).toBeDisabled();
+    await design("Kaufmann").click();
+    await panel.locator('[data-catan-view-option="map"]').click();
+    await expect(ships).toHaveCount(0);
+    await expect(panel.locator(".catan-design-notice")).not.toContainText("Kaufmann");
+  }
   await selectView(page, view === "svg" ? "map" : view);
   const viewport = page.locator(".catan-board-viewport");
   await expect(viewport).toHaveAttribute("data-renderer", view === "simple" ? "3d" : view === "svg" ? "svg" : "webgl", { timeout: 15000 });
@@ -104,10 +116,10 @@ async function exercise(view, width, height, reduce = false) {
     await expect(page.locator('.catan-building-piece[data-design="palace"][data-building="city"]')).toHaveCount(3);
     await expect(page.locator('.catan-building-piece[data-design="palace"][data-building="settlement"]')).toHaveCount(1);
     await expect(page.locator('image[id$="-buildings-atlas"]')).toHaveAttribute("href", "/catan/building-designs-v1.png");
-    const vessel = page.locator('[data-catan-cargo="merchant"] > g').first();
-    await expect(vessel).toHaveAttribute("transform", /translate/);
-    const start = await vessel.getAttribute("transform");
-    await expect(vessel).not.toHaveAttribute("transform", start);
+    await expect(page.locator("[data-catan-cargo]")).toHaveCount(0);
+    const harbors = page.locator(".catan-harbor-illustration");
+    assert.ok(await harbors.count() > 0);
+    await expect(harbors.locator('.catan-ambient-boat image[href="/catan/boats-directions-v1.png"]')).toHaveCount(await harbors.count());
   }
   if (view !== "simple") {
     await expect(page.locator('.catan-town-life[data-design="palace"] [data-city-level="3"]')).toHaveCount(3);
@@ -136,26 +148,33 @@ async function exercise(view, width, height, reduce = false) {
   }
   await expect(page.locator('[data-catan-menu-panel="uebersicht"]')).toBeVisible();
   await expect.poll(camera).toEqual(before);
-  await expect(unlock).toHaveText(/^1/);
+  if (view === "simple") await expect(unlock).toHaveText(/^1/);
+  else await expect(unlock).toHaveCount(0);
   await page.reload();
   await openSettings(page);
-  await expect(panel.locator(".catan-design-badge")).toHaveCount(1);
-  await expect(design("Königsflotte")).toHaveAttribute("data-new", "true");
+  await expect(panel.locator(".catan-design-badge")).toHaveCount(view === "simple" ? 1 : 0);
+  if (view === "simple") {
+    await expect(design("Königsflotte")).toHaveAttribute("data-new", "true");
+    await expect(design("Kaufmann")).toHaveAttribute("aria-pressed", "true");
+    await expect(design("Königsflotte")).toBeEnabled();
+  } else await expect(ships).toHaveCount(0);
   if (view !== "svg") {
     await mode("3D").click();
     await expect(design("Markthaus")).toHaveAttribute("aria-pressed", "true");
     await mode("2D").click();
   }
   await expect(design("Residenz")).toHaveAttribute("aria-pressed", "true");
-  await expect(design("Kaufmann")).toHaveAttribute("aria-pressed", "true");
-  await expect(design("Königsflotte")).toBeEnabled();
   if (view === "battery") {
     await expect(panel.getByLabel("Wetterwechsel")).toHaveCount(0);
     await panel.locator('[data-catan-view-option="map"]').click();
   }
   await expect(panel.getByLabel("Wetterwechsel")).not.toBeChecked();
   await panel.getByRole("button", { name: "Auf Standard zurücksetzen" }).click();
-  await expect(design("Königsflotte")).toBeEnabled();
+  if (view === "svg") await expect(ships).toHaveCount(0);
+  else {
+    await expect(design("Königsflotte")).toBeEnabled();
+    if (view !== "simple") await expect(design("Königsflotte")).toHaveAttribute("data-new", "true");
+  }
   await expect(design("Residenz")).toBeEnabled();
   await expect(design("Residenz")).toHaveAttribute("aria-pressed", "false");
   await expect(panel.getByLabel("Wetterwechsel")).toBeChecked();
@@ -167,7 +186,8 @@ async function exercise(view, width, height, reduce = false) {
   await openSettings(page);
   await expect(design("Markthaus")).toBeDisabled();
   await expect(design("Residenz")).toBeDisabled();
-  await expect(design("Königsflotte")).toBeEnabled();
+  if (view === "svg") await expect(ships).toHaveCount(0);
+  else await expect(design("Königsflotte")).toBeEnabled();
   await page.goto(gameUrl.replace("designGame=first", "designGame=next"));
   await expect(unlock).toHaveText(/^2/);
   await page.close();

@@ -77,7 +77,7 @@ export function DesignSettings({ designs, is3d, no3d }: { designs: IslandDesigns
   const [model, setModel] = useState(is3d);
   const field = model ? "building3d" : "building";
   return <fieldset className="catan-designs">
-    <legend>Inseldesigns · {designs.earned.length}/4 freigeschaltet</legend>
+    <legend>Inseldesigns · {designs.earned.length}/{is3d ? 4 : 2} freigeschaltet</legend>
     <div role="group" aria-label="Gebäude">
       <div className="catan-design-heading">
         <strong>Gebäude</strong>
@@ -92,13 +92,13 @@ export function DesignSettings({ designs, is3d, no3d }: { designs: IslandDesigns
         <BuildingArt id={id} model={model} />
       </Choice>)}
     </div>
-    <div role="group" aria-label="Schiffe">
-      <strong>Schiffe</strong>
+    {is3d && <div role="group" aria-label="Schiffe">
+      <strong>Schiffe in 3D</strong>
       {shipStyles.map(id => <Choice key={id} id={id} designs={designs} selected={id === designs.ship}
         onSelect={() => designs.change({ ship: id })}>
         <ShipArt id={id} />
       </Choice>)}
-    </div>
-    <p>Deine Auswahl gilt für deine Ansicht der ganzen Insel. Schiffe bleiben in diesem Browser freigeschaltet.</p>
+    </div>}
+    <p>Deine Auswahl gilt für deine Ansicht der ganzen Insel.{is3d && " Schiffe bleiben in diesem Browser freigeschaltet."}</p>
   </fieldset>;
 }
