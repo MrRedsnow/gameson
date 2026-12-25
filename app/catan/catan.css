@@ -1069,6 +1069,8 @@
 .is-game-menu .catan-build-choice>svg:last-child { width:18px; height:18px; flex-basis:18px; }
 .is-game-menu .catan-build-choice>span { grid-template-columns:minmax(0,1fr); gap:4px; container-type:inline-size; }
 .is-game-menu .catan-build-choice strong { font-size:.9375rem; }
+.catan-build-title { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 10px; }
+.catan-build-title small { white-space:nowrap; font-variant-numeric:tabular-nums; }
 .is-game-menu .catan-build-choice .catan-cost { justify-content:flex-start; gap:9px; max-width:none; }
 .is-game-menu .catan-build-choice .catan-cost svg { width:21px; height:21px; }
 .is-game-menu .catan-build-choice .catan-cost b { font-size:1.0625rem; line-height:1.25; font-weight:800; color:#f2ece0; }

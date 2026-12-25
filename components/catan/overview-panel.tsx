@@ -5,7 +5,7 @@ import { ArrowLeft, Bell, BookOpen, ChartColumn, CheckCheck, ChevronRight, LockK
 import { Button } from "@/components/ui/button";
 import { GameBackLink } from "@/components/game-entry";
 import { CATAN_MENU_PATH } from "@/lib/catan-ux";
-import { COSTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, resourceCount, victoryPoints, type CatanView } from "@/lib/catan";
+import { COSTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, remainingPieces, resourceCount, victoryPoints, type CatanView } from "@/lib/catan";
 import { activitySummary, type CatanActivity } from "@/lib/catan-notifications";
 import { ResourceIcon } from "./board";
 import { BagText, Screen } from "./play-primitives";
@@ -138,7 +138,7 @@ export function OverviewPanel({ game, page, setPage, activity, unreadActivity, u
       <div><p>{p.developmentCount} Entwicklungskarten</p>
         {finished && p.robberMoves !== undefined && p.timesRobbed !== undefined && <p>Räuber versetzt: {p.robberMoves}× · Bestohlen: {p.timesRobbed}×</p>}
         {(game.longestRoad === p.id || game.largestArmy === p.id) && <p>{game.longestRoad === p.id ? "Längste Straße: +2 Punkte. " : ""}{game.largestArmy === p.id ? "Größte Rittermacht: +2 Punkte." : ""}</p>}
-        <p>Vorrat: {15 - p.pieces.road} Straßen · {5 - p.pieces.settlement} Siedlungen · {4 - p.pieces.city} Städte</p></div>
+        <p>Vorrat: {remainingPieces(p.pieces, "road")} Straßen · {remainingPieces(p.pieces, "settlement")} Siedlungen · {remainingPieces(p.pieces, "city")} Städte</p></div>
     </details>)}</div>
     </section>
     <section className="catan-overview-section catan-overview-history" aria-labelledby={historyId}>

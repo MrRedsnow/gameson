@@ -747,6 +747,27 @@ test("das Baumenü erklärt allgemeine Einschränkungen einmal und behält jede 
   assert.doesNotMatch(local, />Hand verdecken<\/button>/);
 });
 
+test("Das Baumenü zeigt den eigenen Restvorrat und gibt beim Stadtausbau eine Siedlung zurück", () => {
+  let game = foundedGame();
+  const active = game.players[game.currentPlayer].id;
+  const other = game.players.find(player => player.id !== active).id;
+  const stock = (viewer, road, settlement, city) => {
+    const html = ui(game, viewer);
+    for (const [kind, count] of Object.entries({ road, settlement, city })) {
+      assert.match(buildRow(html, kind), new RegExp(`>${count} übrig<`));
+    }
+    assert.match(buildRow(html, "development"), new RegExp(`>${game.deck.length} im Stapel<`));
+  };
+  stock(active, 13, 3, 4);
+  game.phase = "main";
+  game.players[game.currentPlayer].resources = emptyResources(5);
+  game = applyCatanAction(game, active, { type: "build", building: "road", position: legalRoads(game, active)[0] });
+  const position = game.board.vertices.find(v => v.owner === active && v.building === "settlement").id;
+  game = applyCatanAction(game, active, { type: "build", building: "city", position });
+  stock(active, 12, 4, 3);
+  stock(other, 13, 3, 4);
+});
+
 test("Baukosten markieren nur unzureichende Rohstoffe und zeigen benötigte Gesamtmengen", () => {
   const game = foundedGame(); const active = game.players[game.currentPlayer].id;
   game.phase = "main";
@@ -813,7 +834,10 @@ test("Vorrat, Kartenstapel und fehlende Bauplätze sperren Optionen bei neutrale
   view.players[view.currentPlayer].pieces.settlement = 5;
   view.deckCount = 0;
   for (const vertex of view.board.vertices) if (vertex.owner === active) vertex.building = "city";
-  const build = menu(render(CatanGameUI, { game: view, send, busy: false, local: false }), "bauen");
+  const html = render(CatanGameUI, { game: view, send, busy: false, local: false });
+  const build = menu(html, "bauen");
+  assert.match(buildRow(html, "road"), />0 übrig</);
+  assert.match(buildRow(html, "settlement"), />0 übrig</);
   assert.equal((build.match(/aria-disabled="true"/g) ?? []).length, 4);
   assert.match(build, /Keine Straßen mehr im Vorrat/);
   assert.match(build, /Keine Siedlungen mehr im Vorrat/);

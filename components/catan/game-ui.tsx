@@ -35,7 +35,7 @@ import { TradePanel, type TradeShortcut } from "./trade-panel";
 import type { Resource } from "@/lib/catan";
 import { useIslandFullscreen } from "./use-island-fullscreen";
 import { useFullscreenMenu, type FullscreenMenu } from "./use-fullscreen-menu";
-import { CHEAT_WINDOW_MS, COSTS, MAX_CHEAT_CARDS, MAX_TARGET_POINTS, MIN_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, canAfford, cheatCardLimit, cheatPenaltyCount, cheatResourceLimits, emptyResources, isTradeRecipient, legalCities, legalRoads, legalSettlements, mapVoteProgress, requiredDiscard, resourceCount, victoryPoints, type CatanView, type Resources } from "@/lib/catan";
+import { CHEAT_WINDOW_MS, COSTS, MAX_CHEAT_CARDS, MAX_TARGET_POINTS, MIN_TARGET_POINTS, PLAYER_COLORS, PLAYER_COLOR_NAMES, RESOURCES, RESOURCE_INFO, canAfford, cheatCardLimit, cheatPenaltyCount, cheatResourceLimits, emptyResources, isTradeRecipient, legalCities, legalRoads, legalSettlements, mapVoteProgress, remainingPieces, requiredDiscard, resourceCount, victoryPoints, type CatanView, type Resources } from "@/lib/catan";
 import { DEFAULT_CATAN_MAP_THEME, type CatanMapTheme } from "@/lib/catan-map-theme";
 import { DEFAULT_CATAN_TIME_OF_DAY, type CatanTimeOfDay } from "@/lib/catan-time-of-day";
 import { catanTurnStatus } from "@/lib/catan-status";
@@ -154,7 +154,8 @@ function BuildChoices({ game, busy, selected, onBuild, onTrade }: {
 }) {
   const buildId = useId();
   const restriction = buildPhaseUnavailable(game);
-  const hand = game.me!.resources;
+  const me = game.me!;
+  const pieces = game.players.find(player => player.id === me.id)!.pieces;
   return <>
     {restriction && <p className="catan-inline-hint" role="status">{restriction}</p>}
     <div className="catan-build-list">{(Object.keys(COSTS) as BuildKind[]).map((kind) => {
@@ -163,7 +164,12 @@ function BuildChoices({ game, busy, selected, onBuild, onTrade }: {
       const shortageId = shortage ? `${buildId}-missing-${kind}` : undefined;
       return <div key={kind} className="catan-build-option" data-available={!reason}>
         <button type="button" className="catan-build-choice" aria-pressed={selected === kind} aria-disabled={busy || Boolean(reason)} aria-describedby={shortageId} onClick={() => { if (!busy && !reason) onBuild(kind); }}>
-          <Icon aria-hidden="true" /><span><strong>{BUILDING_NAMES[kind]}{kind === "development" ? " kaufen" : ""}</strong><Cost cost={COSTS[kind]} available={hand} />
+          <Icon aria-hidden="true" /><span>
+            <span className="catan-build-title">
+              <strong>{BUILDING_NAMES[kind]}{kind === "development" ? " kaufen" : ""}</strong>
+              {kind !== "development" && <small>{remainingPieces(pieces, kind)} übrig</small>}
+            </span>
+            <Cost cost={COSTS[kind]} available={me.resources} />
             {reason && !restriction && !shortage && <small className="is-unavailable">{reason}</small>}
             {kind === "development" && <small>{game.deckCount} im Stapel</small>}
           </span>{selected === kind && <Check aria-hidden="true" />}

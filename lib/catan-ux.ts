@@ -1,4 +1,4 @@
-import { COSTS, DEVELOPMENT_INFO, RESOURCE_INFO, RESOURCES, legalCities, legalRoads, legalSettlements, type CatanView, type DevCard, type Development, type Resources } from "./catan";
+import { COSTS, DEVELOPMENT_INFO, RESOURCE_INFO, RESOURCES, legalCities, legalRoads, legalSettlements, remainingPieces, type CatanView, type DevCard, type Development, type Resources } from "./catan";
 
 export const CATAN_MENU_PATH = "/catan?menu=1";
 export type BuildKind = keyof typeof COSTS;
@@ -50,7 +50,7 @@ export function buildAvailability(game: CatanView, kind: BuildKind): { reason?: 
   const me = game.me!;
   const pieces = game.players.find((p) => p.id === me.id)!.pieces;
   if (kind === "development" && !game.deckCount) return { reason: "Der Kartenstapel ist leer." };
-  if (kind !== "development" && pieces[kind] >= { road: 15, settlement: 5, city: 4 }[kind]) return { reason: `Keine ${kind === "road" ? "Straßen" : kind === "city" ? "Städte" : "Siedlungen"} mehr im Vorrat.` };
+  if (kind !== "development" && !remainingPieces(pieces, kind)) return { reason: `Keine ${kind === "road" ? "Straßen" : kind === "city" ? "Städte" : "Siedlungen"} mehr im Vorrat.` };
   const shortage = resourceShortfall(me.resources, COSTS[kind]);
   if (shortage) return { reason: `Dir fehlen ${shortage.summary}.`, shortage };
   const positions = kind === "road" ? legalRoads(game, me.id) : kind === "settlement" ? legalSettlements(game, me.id) : kind === "city" ? legalCities(game, me.id) : null;

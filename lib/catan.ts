@@ -401,6 +401,11 @@ export function pieceCounts(game: Pick<CatanGame, "board">, playerId: string) {
     city: game.board.vertices.filter((v) => v.owner === playerId && v.building === "city").length,
   };
 }
+const PIECE_LIMITS = { road: 15, settlement: 5, city: 4 } as const;
+export function remainingPieces(pieces: ReturnType<typeof pieceCounts>, kind: keyof typeof PIECE_LIMITS) {
+  return Math.max(0, PIECE_LIMITS[kind] - pieces[kind]);
+}
+
 function canFitSetupSettlements(positions: number[], neighbors: number[][], count: number): boolean {
   if (positions.length < count) return false;
   // The hex corners form a bipartite graph, so at least half can be occupied together.
@@ -415,7 +420,7 @@ export function legalSettlements(
   playerId: string,
   setup = false,
 ): number[] {
-  if (pieceCounts(game, playerId).settlement >= 5) return [];
+  if (!remainingPieces(pieceCounts(game, playerId), "settlement")) return [];
   const positions = game.board.vertices.filter((v) => !v.owner
     && v.edges.every((id) => { const e = game.board.edges[id]; return !game.board.vertices[e.a === v.id ? e.b : e.a].owner; })
     && (setup || v.edges.some((id) => game.board.edges[id].owner === playerId))).map((v) => v.id);
@@ -436,7 +441,7 @@ export function legalSettlements(
   ));
 }
 export function legalRoads(game: Pick<CatanGame, "board">, playerId: string, setupVertex?: number | null): number[] {
-  if (pieceCounts(game, playerId).road >= 15) return [];
+  if (!remainingPieces(pieceCounts(game, playerId), "road")) return [];
   return game.board.edges.filter((e) => {
     if (e.owner) return false;
     if (setupVertex != null) return e.a === setupVertex || e.b === setupVertex;
@@ -447,7 +452,8 @@ export function legalRoads(game: Pick<CatanGame, "board">, playerId: string, set
   }).map((e) => e.id);
 }
 export function legalCities(game: Pick<CatanGame, "board">, playerId: string): number[] {
-  return pieceCounts(game, playerId).city >= 4 ? [] : game.board.vertices.filter((v) => v.owner === playerId && v.building === "settlement").map((v) => v.id);
+  if (!remainingPieces(pieceCounts(game, playerId), "city")) return [];
+  return game.board.vertices.filter((v) => v.owner === playerId && v.building === "settlement").map((v) => v.id);
 }
 export function longestRoadPath(board: Board, playerId: string): number[] {
   let best: number[] = [];
@@ -1032,7 +1038,7 @@ export function applyCatanAction(original: CatanGame, actorId: string, action: C
       if (card.type === "knight") { player.knights++; game.phase = "robber"; updateAwards(game); }
       if (card.type === "road_building") {
         assert(legalRoads(game, actorId).length, "Du hast keine Straße oder keinen freien Bauplatz mehr.");
-        game.freeRoads = Math.min(2, 15 - pieceCounts(game, actorId).road); game.phase = "free_roads";
+        game.freeRoads = Math.min(2, remainingPieces(pieceCounts(game, actorId), "road")); game.phase = "free_roads";
       }
       if (card.type === "plenty") {
         const bag = readResources(action.resources, game.playerTier);
