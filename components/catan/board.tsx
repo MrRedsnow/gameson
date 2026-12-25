@@ -312,7 +312,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
       draw(svg, frame, { x: left, y: top, width, height }, { ...size, islandFit });
     }
   }, [svgRef, left, top, width, height, tilted, draw, size, islandFit, webgl, paintMap]);
-  const { camera, viewBox, scale, reset, zoomBy, viewportProps, viewportRef, interactionActive } = useBoardCamera(boardBounds, { ...size, islandFit }, {
+  const { camera, viewBox, scale, reset, zoomBy, viewportProps, viewportRef, interactionActive, handleTap } = useBoardCamera(boardBounds, { ...size, islandFit }, {
     onFrame: paintCamera,
     onTouchLayer: webgl ? undefined : touchLayer, input,
     coordinateRef: cameraFrameRef, tilted,
@@ -425,31 +425,33 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     const nearest = placementPoints.reduce((best, target) => Math.hypot(target.x - point.x, target.y - point.y) < Math.hypot(best.x - point.x, best.y - point.y) ? target : best);
     if (Math.hypot(nearest.x - point.x, nearest.y - point.y) <= Math.max(22, hitRadius)) activate(nearest.id);
   };
-  const activateFromTap = (id: number, event: React.MouseEvent<SVGGElement> | null) => {
-    if (!event || event.detail === 0) {
+  const activateFromTap = (id: number, point: AmbientPoint | null) => {
+    if (!point) {
       if (mode === "robber") setInspect(null);
       activate(id); return;
     }
-    const point = tapPoint(event);
-    if (!point) return;
     inspectBuildingAt(point);
     activateAt(point, mode === "robber" ? id : undefined);
   };
-  const inspectFromTap = (id: number, event: React.MouseEvent<SVGGElement> | null) => {
-    if (!event || event.detail === 0) {
+  const inspectFromTap = (id: number, point: AmbientPoint | null) => {
+    if (!point) {
       inspectBuilding(id);
       if (mode === "city" && choices.includes(id)) activate(id);
       return;
     }
-    const point = tapPoint(event);
-    if (!point) return;
     const hit = inspectBuildingAt(point);
     if (tilted && mode === "city" && hit !== undefined && choices.includes(hit)) activate(hit);
     else activateAt(point);
   };
-  const interactive = (id: number, label: string, run?: (event: React.MouseEvent<SVGGElement> | null) => void) => ({
+  const interactive = (id: number, label: string, run?: (point: AmbientPoint | null) => void) => ({
     role: "button" as const, tabIndex: disabled ? -1 : 0, "aria-label": label, "aria-pressed": run ? undefined : selected === id, "aria-disabled": disabled,
-    onClick: (event: React.MouseEvent<SVGGElement>) => { if (!disabled) { event.stopPropagation(); if (run) run(event); else activateFromTap(id, event); } },
+    onClick: (event: React.MouseEvent<SVGGElement>) => {
+      if (disabled) return;
+      event.stopPropagation();
+      const point = event.detail ? tapPoint(event) : null;
+      if (event.detail && !point) return;
+      handleTap(event, () => run ? run(point) : activateFromTap(id, point));
+    },
     onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!disabled) { if (run) run(null); else activateFromTap(id, null); } } },
   });
   const highlight = (kind: "field" | "placement" | "building", id: number) => ({
@@ -489,7 +491,8 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
       }}><MapPin /></Button>}
   </>;
   return <section className="catan-board-panel" aria-label="Catan-Spielbrett">
-    <span className="sr-only" id={navigationHintId}>Insel verschieben. Mit zwei Fingern, dem Mausrad oder den Tasten Plus und Minus zoomen.</span>
+    <span className="sr-only" id={navigationHintId}>Insel verschieben. Mit zwei Fingern, dem Mausrad oder den Tasten Plus und Minus zoomen.
+      {!tilted && " Mit einem Finger zweimal tippen und beim zweiten Tipp nach oben zum Hineinzoomen oder nach unten zum Herauszoomen ziehen."}</span>
     {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex -- The map viewport groups selectable targets and handles keyboard zoom. */}
     <div className="catan-board-map"><div className="catan-board-viewport" role="group" tabIndex={0}
       ref={viewportRef}
@@ -504,7 +507,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
       data-interacting={interactionActive}
       data-catan-2d={tilted ? undefined : true}
       {...viewportProps}
-      onClick={() => setInspect(null)}
+      onClick={event => { if (inspection) handleTap(event, () => setInspect(null)); }}
     >
       {!tilted && <canvas className="catan-map-canvas" ref={canvas} aria-hidden="true" />}
       {!tilted && !webgl && (seaTarget ? createPortal(seaSurface, seaTarget) : seaTarget === undefined ? seaSurface : null)}
@@ -563,7 +566,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         {buildingTargets.map(({ vertex, body, tower }) => {
           const owner = game.players.find((player) => player.id === vertex.owner)!;
           const label = `${vertex.building === "city" ? "Stadt" : "Siedlung"} · ${owner.name}`;
-          return <g key={vertex.id} {...highlight("building", vertex.id)} className="catan-map-target" data-catan-building-target={vertex.id} {...interactive(vertex.id, `Besitzer ansehen: ${label}, Kreuzung ${vertex.id + 1}`, (event) => inspectFromTap(vertex.id, event))} aria-expanded={inspection?.id === vertex.id} aria-controls={infoId}>
+          return <g key={vertex.id} {...highlight("building", vertex.id)} className="catan-map-target" data-catan-building-target={vertex.id} {...interactive(vertex.id, `Besitzer ansehen: ${label}, Kreuzung ${vertex.id + 1}`, (point) => inspectFromTap(vertex.id, point))} aria-expanded={inspection?.id === vertex.id} aria-controls={infoId}>
             <rect className="catan-building-hit-area" {...body} fill="transparent" />
             {tower && <rect className="catan-tower-hit-area" {...tower} fill="transparent" />}
             {!webgl && <rect className="catan-target-focus" {...body} rx="5" fill="none" stroke="#fff5c3" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none" />}
@@ -609,7 +612,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         size={{ ...size, islandFit }} tilted={tilted} />}
       </div>
       <IslandWeather gameId={game.id} active={weatherEnabled && scenicMotion} night={tilted && time === "night"} serverOffsetMs={serverOffsetMs} />
-      {pingMode && <MapPingTarget toggle={pingToggle} ground={world} layer={pingLayer} keyboard={pingMode === "keyboard"} close={closePing} />}
+      {pingMode && <MapPingTarget toggle={pingToggle} ground={world} layer={pingLayer} keyboard={pingMode === "keyboard"} close={closePing} handleTap={handleTap} />}
       {!pingMode && viewControls?.notice && !viewControls.settingsOpen && <p className="catan-board-field-info" role="status">{viewControls.notice}</p>}
       {inspectedBuilding?.building && inspectedOwner && <p
         ref={infoRef}

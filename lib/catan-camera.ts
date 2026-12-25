@@ -10,6 +10,9 @@ export const MIN_BOARD_ZOOM = .55;
 export const MAX_BOARD_ZOOM = 6;
 const PAN_PREVIEW_THRESHOLD = 2;
 export const BOARD_PAN_THRESHOLD = 8;
+const DOUBLE_TAP_MS = 280;
+const DOUBLE_TAP_RADIUS = 32;
+const ZOOM_PIXELS_PER_DOUBLING = 120;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const positive = (value: number) => Number.isFinite(value) && value > 0 ? value : 1;
@@ -179,7 +182,9 @@ export class BoardGestureController {
   private pointers = new Map<number, ScreenPoint>();
   private reference: GestureReference | null = null;
   private cameraReference: CameraReference;
-  private earlyPan = false;
+  private touchStart: number | null = null;
+  private tap: { point: ScreenPoint; expires: number } | null = null;
+  private dragZoom = false;
   private preview: BoardCamera | null = null;
   private gestureSuppressed = false;
   private clickBlocked = false;
@@ -194,6 +199,8 @@ export class BoardGestureController {
 
   get hasInput() { return this.pointers.size > 0; }
   get interactionActive() { return this.pointers.size > 0 && this.gestureSuppressed; }
+  get pendingTap() { return this.tap; }
+  get isSecondTap() { return this.dragZoom; }
 
   // Preview touch movement without changing the saved camera or consuming a tap.
   get previewCamera(): BoardCamera | null { return this.preview; }
@@ -206,6 +213,9 @@ export class BoardGestureController {
 
   private rebase() {
     this.preview = null;
+    this.tap = null;
+    this.touchStart = null;
+    this.dragZoom = false;
     const entries = [...this.pointers.entries()].slice(0, 2);
     this.reference = !entries.length ? null : {
       camera: { ...this.camera },
@@ -239,12 +249,10 @@ export class BoardGestureController {
     return this.result();
   }
 
-  pointerDown(pointer: BoardPointer, earlyPan = false): BoardGestureResult {
+  pointerDown(pointer: BoardPointer, touch = false, now = performance.now()): BoardGestureResult {
     if (this.pointers.has(pointer.id)) return this.result();
-    if (!this.pointers.size) {
-      this.gestureSuppressed = false;
-      this.earlyPan = earlyPan;
-    }
+    const tap = this.tap;
+    if (!this.pointers.size) this.gestureSuppressed = false;
     this.pointers.set(pointer.id, { x: pointer.x, y: pointer.y });
     if (this.pointers.size > 1) {
       // Start a pinch at the position currently visible under both fingers.
@@ -253,11 +261,16 @@ export class BoardGestureController {
       this.clickBlocked = true;
     }
     this.rebase();
+    if (touch && !this.tilted && this.pointers.size === 1) {
+      this.touchStart = now;
+      this.dragZoom = !!tap && now <= tap.expires && distance(tap.point, pointer) <= DOUBLE_TAP_RADIUS;
+    }
     return this.result(this.gestureSuppressed ? [...this.pointers.keys()] : []);
   }
 
   pointerMove(pointer: BoardPointer): BoardGestureResult {
-    if (!this.pointers.has(pointer.id) || !this.reference) return this.result();
+    const previous = this.pointers.get(pointer.id);
+    if (!previous || !this.reference) return this.result();
     this.pointers.set(pointer.id, { x: pointer.x, y: pointer.y });
     const reference = this.reference;
     const a = this.pointers.get(reference.ids[0])!;
@@ -271,27 +284,38 @@ export class BoardGestureController {
       if (!this.gestureSuppressed) {
         const travel = Math.hypot(dx, dy);
         if (travel < BOARD_PAN_THRESHOLD) {
-          this.preview = this.earlyPan && !this.tilted && travel >= PAN_PREVIEW_THRESHOLD
+          this.preview = this.touchStart !== null && !this.dragZoom && travel >= PAN_PREVIEW_THRESHOLD
             ? panCamera(reference.camera, this.bounds, this.size, dx, dy) : null;
           return this.result();
         }
+        // Decide once. A sideways second drag is still a normal pan.
+        if (Math.abs(dx) > Math.abs(dy)) this.dragZoom = false;
         this.preview = null;
+      }
+      if (this.dragZoom) {
+        // Keep the second tap fixed. Relative steps allow immediate reversal at either zoom limit.
+        const delta = (this.gestureSuppressed ? previous.y : reference.point.y) - a.y;
+        this.chooseCamera(zoomCamera(this.camera, this.bounds, this.size, 2 ** (delta / ZOOM_PIXELS_PER_DOUBLING), reference.point));
+      } else {
+        this.chooseCamera(this.tilted ? transformIslandCamera(reference.camera, this.bounds, this.size, 1, reference.point, a)
+          : panCamera(reference.camera, this.bounds, this.size, dx, dy));
       }
       this.gestureSuppressed = true;
       this.clickBlocked = true;
-      this.chooseCamera(this.tilted ? transformIslandCamera(reference.camera, this.bounds, this.size, 1, reference.point, a)
-        : panCamera(reference.camera, this.bounds, this.size, dx, dy));
     }
     return this.result([...this.pointers.keys()]);
   }
 
-  pointerUp(id: number): BoardGestureResult {
-    if (!this.pointers.has(id)) return this.result();
+  pointerUp(id: number, now = performance.now()): BoardGestureResult {
+    const point = this.pointers.get(id);
+    if (!point) return this.result();
+    const firstTap = !this.gestureSuppressed && !this.dragZoom && this.touchStart !== null && now - this.touchStart <= DOUBLE_TAP_MS;
     this.pointers.delete(id);
     // A new complete, stationary single-pointer tap is the only pointer action that
     // unlocks clicks. Lifting one finger after pinching cannot become a tap.
     if (!this.pointers.size) this.clickBlocked = this.gestureSuppressed;
     this.rebase();
+    if (firstTap) this.tap = { point, expires: now + DOUBLE_TAP_MS };
     return this.result();
   }
 
@@ -307,6 +331,7 @@ export class BoardGestureController {
   lostPointerCapture(id: number): BoardGestureResult { return this.pointerCancel(id); }
 
   cancelAll(): BoardGestureResult {
+    this.tap = null;
     if (this.pointers.size) {
       this.gestureSuppressed = true;
       this.clickBlocked = true;

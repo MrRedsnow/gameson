@@ -17,7 +17,7 @@ await build({
 after(() => rm(output, { force: true }));
 const {
   fitCamera, cameraMetrics, constrainCamera, panCamera, zoomCamera, transformCamera,
-  BoardCameraFrameScheduler, BoardGestureController, MIN_BOARD_ZOOM,
+  BoardCameraFrameScheduler, BoardGestureController, MIN_BOARD_ZOOM, MAX_BOARD_ZOOM,
   islandOverviewFit, islandProjection, islandPoint, transformIslandCamera,
 } = createRequire(import.meta.url)(output);
 const bounds = { x: -400, y: -300, width: 800, height: 600 };
@@ -31,6 +31,10 @@ const samePoint = (actual, expected) => { near(actual.x, expected.x, "x"); near(
 const controller = () => new BoardGestureController(bounds, size);
 const down = (gesture, id, x, y) => gesture.pointerDown({ id, x, y });
 const move = (gesture, id, x, y) => gesture.pointerMove({ id, x, y });
+const tap = (gesture, duration = 60) => {
+  gesture.pointerDown({ id: 1, x: 236, y: 145 }, true, 0);
+  gesture.pointerUp(1, duration);
+};
 
 test("3D keeps outlying hulls and masts in the overview without shifting the 2D frame", () => {
   const center = fitCamera(bounds);
@@ -391,6 +395,78 @@ test("Ein gezielter Tap mit kleinem Fingerzittern bleibt eine Auswahl und verän
   assert.deepEqual(gesture.camera, before);
   assert.equal(gesture.interactionActive, false);
   assert.equal(gesture.suppressClick(), false);
+});
+
+test("Doppeltipp und Ziehen zoomt in 2D um den zweiten Tipp und sperrt die Auswahl", () => {
+  const gesture = controller();
+  const anchor = { id: 2, x: 245, y: 140 };
+  const before = gesture.setCamera({ x: 30, y: 20, zoom: 2 }).camera;
+  tap(gesture);
+  assert.ok(gesture.pendingTap);
+  gesture.pointerDown(anchor, true, 200);
+  assert.equal(gesture.pendingTap, null);
+  assert.equal(move(gesture, 2, 245, 134).interactionActive, false);
+  assert.equal(gesture.previewCamera, null);
+  const up = move(gesture, 2, 249, 50);
+  assert.deepEqual(up.capture, [2]);
+  assert.ok(up.camera.zoom > before.zoom);
+  samePoint(worldAt(up.camera, anchor), worldAt(before, anchor));
+  const back = move(gesture, 2, 260, 140);
+  near(back.camera.zoom, before.zoom);
+  const down = move(gesture, 2, 250, 210);
+  assert.ok(down.camera.zoom < before.zoom);
+  samePoint(worldAt(down.camera, anchor), worldAt(before, anchor));
+  gesture.pointerUp(2, 600);
+  assert.deepEqual(gesture.camera, down.camera);
+  assert.equal(gesture.pendingTap, null);
+  assert.equal(gesture.suppressClick(), true);
+  assert.equal(gesture.suppressClick(false), false);
+});
+
+test("Ein zweiter Tipp ohne Ziehen bleibt eine Auswahl und verändert die Kamera nicht", () => {
+  const gesture = controller();
+  tap(gesture);
+  gesture.pointerDown({ id: 2, x: 236, y: 145 }, true, 140);
+  move(gesture, 2, 235, 140);
+  gesture.pointerUp(2, 200);
+  assert.deepEqual(gesture.camera, fitCamera(bounds));
+  assert.equal(gesture.pendingTap, null);
+  assert.equal(gesture.suppressClick(), false);
+});
+
+test("Nur zwei nahe, zeitlich passende Touchkontakte in 2D starten den Einhandzoom", () => {
+  for (const scenario of ["3d", "mouse", "long", "late", "far", "blur", "sideways"]) {
+    const gesture = controller();
+    if (scenario === "3d") gesture.updateViewport(bounds, size, true);
+    const duration = scenario === "long" ? 600 : 60;
+    tap(gesture, duration);
+    if (scenario === "blur") gesture.cancelAll();
+    const x = scenario === "far" ? 100 : 236;
+    const gap = scenario === "late" ? 500 : 90;
+    gesture.pointerDown({ id: 2, x, y: 145 }, scenario !== "mouse", duration + gap);
+    if (scenario === "sideways") move(gesture, 2, x + 24, 146);
+    const result = move(gesture, 2, x, 75);
+    assert.equal(result.camera.zoom, 1, scenario);
+    assert.notEqual(result.camera.y, 0, scenario);
+  }
+});
+
+test("Einhandzoom kann an beiden Grenzen sofort umkehren und nahtlos in einen Pinch wechseln", () => {
+  const gesture = controller();
+  tap(gesture);
+  gesture.pointerDown({ id: 2, x: 236, y: 145 }, true, 160);
+  near(move(gesture, 2, 236, -400).camera.zoom, MAX_BOARD_ZOOM);
+  assert.ok(move(gesture, 2, 236, -395).camera.zoom < MAX_BOARD_ZOOM);
+  near(move(gesture, 2, 236, 300).camera.zoom, MIN_BOARD_ZOOM);
+  const before = move(gesture, 2, 236, 200).camera;
+  assert.ok(before.zoom > MIN_BOARD_ZOOM);
+  assert.deepEqual(gesture.pointerDown({ id: 3, x: 136, y: 200 }, true, 700).camera, before);
+  near(move(gesture, 3, 86, 200).camera.zoom, before.zoom * 1.5);
+  gesture.pointerUp(3);
+  near(move(gesture, 2, 236, 130).camera.zoom, before.zoom * 1.5);
+  gesture.pointerCancel(2);
+  assert.equal(gesture.pendingTap, null);
+  assert.equal(gesture.interactionActive, false);
 });
 
 test("Die 2D-Touchvorschau folgt ab zwei Pixeln dem Finger und geht bei acht Pixeln nahtlos ins Verschieben über", () => {

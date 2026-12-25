@@ -5,6 +5,7 @@ import { MapPin } from "lucide-react";
 import { PLAYER_COLORS, type CatanView } from "@/lib/catan";
 import { islandProjection, type BoardBounds, type BoardCameraFrame, type ScreenPoint, type ViewportSize } from "@/lib/catan-camera";
 import { isMapPingCoordinate, type CatanMapPingEvent, type CatanReactions } from "@/lib/catan-reactions";
+import type { BoardTapHandler } from "./use-board-camera";
 
 export type MapPingOptions = { local: boolean; reactions?: CatanReactions; showOthers: boolean; hidden: boolean };
 export type MapPingHandle = {
@@ -87,9 +88,9 @@ export function MapPingLayer({ ref, game, options, bounds, size, tilted }: {
 
 // This one-shot target sits above buildings and placements, but inside the
 // gesture controller so a pan or pinch still suppresses its following click.
-export function MapPingTarget({ toggle, ground, layer, keyboard, close }: {
+export function MapPingTarget({ toggle, ground, layer, keyboard, close, handleTap }: {
   toggle: RefObject<HTMLButtonElement | null>; ground: RefObject<SVGGElement | null>;
-  layer: RefObject<MapPingHandle | null>; keyboard: boolean; close: () => void;
+  layer: RefObject<MapPingHandle | null>; keyboard: boolean; close: () => void; handleTap: BoardTapHandler;
 }) {
   const target = useRef<HTMLButtonElement>(null);
   const [cursor, setCursor] = useState<ScreenPoint | null>(keyboard ? { x: 50, y: 50 } : null);
@@ -131,15 +132,19 @@ export function MapPingTarget({ toggle, ground, layer, keyboard, close }: {
       setCursor({ x: limit((cursor?.x ?? 50) + dx * step * 100 / rect.width), y: limit((cursor?.y ?? 50) + dy * step * 100 / rect.height) });
     }}
     onClick={event => {
+      event.stopPropagation();
       const matrix = ground.current?.getScreenCTM();
       if (!matrix) return;
       const rect = event.currentTarget.getBoundingClientRect();
       const point = event.detail === 0
         ? new DOMPoint(rect.left + rect.width * (cursor?.x ?? 50) / 100, rect.top + rect.height * (cursor?.y ?? 50) / 100)
         : new DOMPoint(event.clientX, event.clientY);
-      if (!layer.current?.place(point.matrixTransform(matrix.inverse()))) { setOutside(true); return; }
-      close();
-      if (!event.detail) toggle.current?.focus({ preventScroll: true });
+      const location = point.matrixTransform(matrix.inverse());
+      handleTap(event, () => {
+        if (!layer.current?.place(location)) { setOutside(true); return; }
+        close();
+        if (!event.detail) toggle.current?.focus({ preventScroll: true });
+      });
     }}>
     <span role="status">{outside ? "Näher an die Insel" : cursor ? "Pfeiltasten · Enter" : "Tippe auf die Karte"}</span>
     {cursor && <MapPin aria-hidden="true" style={{ left: cursor.x + "%", top: cursor.y + "%" }} />}

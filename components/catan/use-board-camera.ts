@@ -10,6 +10,7 @@ const WHEEL_IDLE_MS = 160;
 const sameCamera = (a: BoardCamera, b: BoardCamera) => a.x === b.x && a.y === b.y && a.zoom === b.zoom;
 
 export type CameraInput = { busy: () => boolean; cancel: () => void };
+export type BoardTapHandler = (event: React.MouseEvent, action: () => void) => void;
 type BoardCameraOptions = {
   input?: RefObject<CameraInput | null>;
   onFrame?: (frame: BoardCameraFrame, base: BoardCameraFrame | null, layerOnly: boolean) => void;
@@ -28,6 +29,7 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
   const [interactionActive, setInteractionActive] = useState(false);
   const interaction = useRef(false);
   const wheelIdle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settleTap = useRef<((tap: BoardGestureController["pendingTap"]) => void) | null>(null);
   const coordinateRect = useRef<DOMRect | null>(null);
   const capturedPointers = useRef(new Set<number>());
   const scheduler = useRef<BoardCameraFrameScheduler | null>(null);
@@ -199,6 +201,7 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
   }, [bounds, size, pointAt, publish, tilted]);
 
   const cancelAll = useCallback(() => {
+    settleTap.current?.(null);
     if (wheelIdle.current !== null) clearTimeout(wheelIdle.current);
     wheelIdle.current = null;
     coordinateRect.current = null;
@@ -246,6 +249,7 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
   }, [move, finish, cancel, cancelAll]);
 
   useEffect(() => () => {
+    settleTap.current?.(null);
     controller.current!.cancelAll();
     releaseCapture();
     scheduler.current!.cancel();
@@ -263,9 +267,12 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
         wheelIdle.current = null;
         publish({ camera: controller.current!.camera, capture: [], interactionActive: controller.current!.interactionActive }, true);
       }
-      const earlyPan = !tilted && event.pointerType === "touch";
-      const result = controller.current!.pointerDown({ id: event.pointerId, ...pointAt(event.clientX, event.clientY, true) }, earlyPan);
-      if (earlyPan && !result.interactionActive) onTouchLayer?.("prepare", result.camera.zoom);
+      const touch = event.pointerType === "touch";
+      const previousTap = controller.current!.pendingTap;
+      const result = controller.current!.pointerDown({ id: event.pointerId, ...pointAt(event.clientX, event.clientY, true) }, touch);
+      // A new contact elsewhere confirms the first tap immediately.
+      settleTap.current?.(controller.current!.isSecondTap ? null : previousTap);
+      if (touch && !tilted && !result.interactionActive) onTouchLayer?.("prepare", result.camera.zoom);
       if (!result.interactionActive) return;
       capture(result);
       publish(result);
@@ -288,7 +295,21 @@ export function useBoardCamera({ x, y, width, height }: BoardBounds, { width: vi
     },
   };
 
+  // The browser clicks the first tap before we know whether the next contact
+  // will zoom. Wait only for 2D touch actions and discard invalidated targets.
+  const handleTap: BoardTapHandler = (event, action) => {
+    const tap = controller.current!.pendingTap;
+    settleTap.current?.(null);
+    if (!tap || !event.detail) return action();
+    const target = event.currentTarget;
+    const timer = window.setTimeout(() => settleTap.current?.(controller.current!.pendingTap), tap.expires - performance.now());
+    settleTap.current = current => {
+      window.clearTimeout(timer);
+      settleTap.current = null;
+      if (current === tap && target.isConnected && !target.closest('[inert], [aria-disabled="true"]')) action();
+    };
+  };
   const reset = () => publish(controller.current!.setCamera(fitCamera(bounds)), true, true);
   const zoomBy = (factor: number) => publish(controller.current!.setCamera(zoomCamera(controller.current!.camera, bounds, size, factor)), true, true);
-  return { camera, viewBox: rendered.viewBox, scale: rendered.scale, reset, zoomBy, viewportRef, viewportProps, interactionActive };
+  return { camera, viewBox: rendered.viewBox, scale: rendered.scale, reset, zoomBy, viewportRef, viewportProps, interactionActive, handleTap };
 }

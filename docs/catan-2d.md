@@ -1,10 +1,16 @@
 # Catan 2D rendering checks
 
 The interactive surface uses the same view center and scale as the hit targets.
-The first two CSS pixels of touch movement trigger a synchronous camera preview.
+The first two CSS pixels of a single drag trigger a synchronous camera preview.
 Releasing before eight pixels restores the tap position. Crossing the drag threshold
 suppresses the click. The board keeps its display resolution while the wave pass
 has a separate mobile budget of 450,000 pixels at up to 30 updates per second.
+
+For one-handed zoom, tap twice and keep the finger down on the second tap.
+Drag up to zoom in or down to zoom out around that spot. The second touch
+must land within 32 CSS pixels and 280 ms of the first release. A horizontal
+drag still pans. Run `node tests/catan-touch-zoom-browser.mjs` against the
+Catan UX preview to check zoom, placement, pings and the unchanged 3D controls.
 
 ## Local measurements on 16 December 2026
 
