@@ -69,6 +69,8 @@ async function buildFirstCity() {
   await page.getByRole("button", { name: /^Stadt auf Kreuzung/ }).first().press("Enter");
   await page.getByRole("button", { name: "Bauen bestätigen", exact: true }).click();
   await expect(page.locator(".catan-unlock")).toHaveText(/^1/);
+  await expect(page.getByRole("button", { name: /^Besitzer ansehen: Stadt/ })).toHaveCount(1);
+  await expect(page.locator(".catan-town-life, .catan-town-walker")).toHaveCount(0);
   await openSettings(page);
   await expect(market).toHaveAttribute("data-new", "true");
   await expect(panel.getByRole("button", { name: /Residenz/ })).toBeDisabled();
@@ -159,7 +161,8 @@ async function exercise(view, width, height, reduce = false) {
     await expect(harbors.locator('.catan-ambient-boat image[href="/catan/boats-directions-v1.png"]')).toHaveCount(await harbors.count());
   }
   if (view !== "simple") {
-    await expect(page.locator('.catan-town-life[data-design="palace"] [data-city-level="3"]')).toHaveCount(3);
+    await expect(page.getByRole("button", { name: /^Besitzer ansehen: Stadt/ })).toHaveCount(3);
+    await expect(page.locator(".catan-town-life, .catan-town-walker")).toHaveCount(0);
   }
   await expect(page.locator(".catan-weather")).toHaveCount(0);
   const svg = page.locator(".catan-board");

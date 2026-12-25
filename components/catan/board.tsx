@@ -29,7 +29,6 @@ import { preloadAmbientArtwork, preloadBoardImages, type AmbientKind } from "@/l
 import { NumberBackdrop } from "./number-backdrop";
 import type { CatanBuildingStyle, CatanShipStyle } from "@/lib/catan-rewards";
 import { useVictoryCamera } from "./victory-tour";
-import { TownLife } from "./town-life";
 import { LongestRoute } from "./longest-route";
 import { IslandWeather } from "./island-weather";
 import { NumberLabel } from "./number-label";
@@ -561,7 +560,6 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
           <BuildingPiece id={artId} building={mode} colorIndex={game.me.color} x={buildingPreview.x} y={buildingPreview.y} winterEnabled={winterEnabled} buildingStyle={buildingStyle} />
         </g>}
         </>}
-        {!tilted && <TownLife game={game} style={buildingStyle} active={scenicMotion && ambientEnabled} />}
         {buildingTargets.map(({ vertex, body, tower }) => {
           const owner = game.players.find((player) => player.id === vertex.owner)!;
           const label = `${vertex.building === "city" ? "Stadt" : "Siedlung"} · ${owner.name}`;

@@ -117,12 +117,3 @@
   .catan-designs>div { grid-template-columns:1fr; }
   .catan-design-buildings { height:96px; }
 }
-@media (prefers-reduced-motion:no-preference) {
-  .catan-town-life[data-active=true] .catan-town-walker { animation:catan-town-walk 4s ease-in-out infinite alternate; }
-  .catan-town-life[data-active=true] .catan-town-lights { animation:catan-town-lights 2.3s ease-in-out infinite alternate; }
-}
-@keyframes catan-town-walk {
-  from { transform:translateX(-7px); }
-  to { transform:translateX(7px); }
-}
-@keyframes catan-town-lights { from { opacity:.55; } to { opacity:1; } }

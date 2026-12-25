@@ -1,9 +1,8 @@
-/* The WebGL canvas paints the board. Only these SVG decorations are visible,
-   and only when its input geometry has caught up with the camera. */
-.catan-board-viewport[data-renderer=webgl]:not([data-interacting=true]) .catan-board:has(.catan-longest-route,.catan-town-life) {
+/* Only show the SVG route over WebGL once the input geometry matches the camera. */
+.catan-board-viewport[data-renderer=webgl]:not([data-interacting=true]) .catan-board:has(.catan-longest-route) {
   opacity:1;
 }
-.catan-board[data-catan-input] [data-catan-ground] > :not(.catan-longest-route,.catan-town-life) {
+.catan-board[data-catan-input] [data-catan-ground] > :not(.catan-longest-route) {
   opacity:0;
 }
 
