@@ -2,6 +2,7 @@ import { PLAYER_COLORS, type Board, type Hex, type Vertex } from "@/lib/catan";
 import { HARBOR_BOAT_SIZE, type HarborLayout } from "@/lib/catan-harbor";
 import { robberMarkerOffset } from "@/lib/catan-presentation";
 import { harborOwners } from "../board-effects";
+import { BUILDING_ART } from "../building-art";
 import { CATAN_ROBBER_ARTWORK, CATAN_TERRAIN_ARTWORK, CITY_BASELINE, CITY_SIZE, ROAD_PAINTS, TERRAIN_CELLS } from "../landscape";
 import { mapBuildings, mapSymbols } from "./art-textures";
 import type { MapEffects, MapFrame, MapState, Painter, Sprite } from "./types";
@@ -182,7 +183,7 @@ export class MapArt {
     const [ground, robber, pier, boats, buildings] = await Promise.all([
       groundImages(p, state.winter),
       state.winter ? p.image(winter).catch(missingWinterImage).then(image => image ?? p.image(classic)) : p.image(classic),
-      p.image("/catan/harbor-atlas-v3.png"), p.image("/catan/boats-directions-v1.png"), p.image("/catan/buildings-v4.png"),
+      p.image("/catan/harbor-atlas-v3.png"), p.image("/catan/boats-directions-v1.png"), p.image(BUILDING_ART[state.buildingStyle].src),
     ]);
     if (generation !== this.generation) return;
     this.release();
@@ -191,8 +192,23 @@ export class MapArt {
     this.art = {
       terrain, pasture, crops: terrainCrops(terrain, pasture),
       symbols: mapSymbols(p, { terrain: terrainImage, pasture: pastureImage, robber, pier, boats }),
-      buildings: mapBuildings(p, buildings, state.winter, state.game.players.map(player => player.color)),
+      buildings: this.buildings(state, buildings),
     };
+  }
+
+  private buildings(state: MapState, image: HTMLImageElement) {
+    return mapBuildings(this.p, image, state.winter, state.game.players.map(player => player.color), state.buildingStyle);
+  }
+
+  // Only swap the building texture. Keep terrain, camera, animations and the
+  // previous sprites alive until the latest selection has finished loading.
+  async changeBuildings(state: MapState) {
+    const generation = ++this.generation;
+    const image = await this.p.image(BUILDING_ART[state.buildingStyle].src);
+    if (!this.art || generation !== this.generation) return;
+    const previous = this.art.buildings;
+    this.art.buildings = this.buildings(state, image);
+    this.p.release(previous.sprite);
   }
 
   private release() {

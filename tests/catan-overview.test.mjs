@@ -90,7 +90,7 @@ test("each player summary exposes resource, knight and road symbols with exact a
 
 test("settings only offer controls supported by the selected view, with and without WebGL", () => {
   const modes = ["detailed", "simple", "map", "battery"];
-  const designs = { weather: true, building: "classic", ship: "classic", earned: [], unseen: false };
+  const designs = { weather: true, building: "classic", building3d: "classic", ship: "classic", earned: [], newRewards: [] };
   for (const no3d of [false, true]) {
     const available = no3d ? modes.slice(2) : modes;
     for (const view of available) {

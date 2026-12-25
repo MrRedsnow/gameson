@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import type { Board, CatanView } from "@/lib/catan";
+import type { CatanBuildingStyle } from "@/lib/catan-rewards";
 import { ambientHarborExclusions, ambientRandom, segmentDistance, type AmbientPoint } from "@/lib/catan-ambient";
 import type { IslandTime } from "@/lib/catan-time-of-day";
 import { flyer } from "./ambient-fauna";
 import { Miniature as Animal } from "./ambient-model";
 import { buildingScale, facade, towerWindow } from "./building-layout";
 import { buildingYaw } from "./pieces";
+import { designWindows } from "./pieces-designs";
 import { Miniature, type Point } from "./pieces-model";
 
 type Glow = { point: Point; radius: number; color: number };
@@ -138,7 +140,7 @@ function windowBeams(windows: WindowLight[]) {
   return mesh;
 }
 
-function lanterns(group: THREE.Group, board: Board, winter: boolean, glows: Glow[], sources: LanternLight[], preview: Preview, detailed: boolean, night: boolean) {
+function lanterns(group: THREE.Group, board: Board, winter: boolean, glows: Glow[], sources: LanternLight[], preview: Preview, detailed: boolean, night: boolean, style: CatanBuildingStyle) {
   const model = new Miniature();
   const windows: WindowLight[] = [];
   function pane(center: Point, side = false) {
@@ -151,7 +153,7 @@ function lanterns(group: THREE.Group, board: Board, winter: boolean, glows: Glow
     const kind = preview?.id === v.id ? preview.kind : v.owner ? v.building : null;
     if (!kind) continue;
     model.setFrame(v.x, 0, v.y, buildingYaw, buildingScale[kind]);
-    const x = kind === "city" ? 9.2 : 4.2, z = 10.8;
+    const x = kind === "city" ? 9.2 : 4.2, z = style === "market" ? 12.5 : 10.8;
     model.round("#34233a", x, z, .1, 5.5, .65, .42, 5);
     model.round("#82502b", x, z, 5, 5.7, .92, 1.33, 5);
     model.round("#ffeda3", x, z, 5.7, 8.7, 1.19, 1.46, 5);
@@ -160,6 +162,10 @@ function lanterns(group: THREE.Group, board: Board, winter: boolean, glows: Glow
     glows.push({ point, radius: night ? 8 : 10, color: 0xff9d2c });
     sources.push({ kind: "house", point });
     if (night) {
+      if (style !== "classic") {
+        for (const center of designWindows(style, kind === "city")) pane(center);
+        continue;
+      }
       const { front, flank } = facade(kind);
       for (const side of [-1, 1]) {
         pane(front(side));
@@ -333,7 +339,7 @@ function bats(group: THREE.Group, site: AmbientPoint) {
   };
 }
 
-export function makeTimeScenery(game: CatanView, time: IslandTime, winter: boolean, detailed: boolean, preview: Preview = null) {
+export function makeTimeScenery(game: CatanView, time: IslandTime, winter: boolean, detailed: boolean, preview: Preview = null, style: CatanBuildingStyle = "classic") {
   const group = new THREE.Group();
   const motions: Motion[] = [];
   const lights: LanternLight[] = [];
@@ -359,7 +365,7 @@ export function makeTimeScenery(game: CatanView, time: IslandTime, winter: boole
       });
     } else {
       if (site) motions.push(bats(group, site));
-      lanterns(group, game.board, winter, glows, lights, preview, detailed, time === "night");
+      lanterns(group, game.board, winter, glows, lights, preview, detailed, time === "night", style);
       if (time === "night") {
         outdoorLanterns(group, game, winter, detailed, lights);
         for (const hex of game.board.hexes) {

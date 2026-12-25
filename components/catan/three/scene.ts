@@ -201,7 +201,7 @@ export async function createIslandScene(game: CatanView, winter: boolean, detail
     const previewChanged = before?.preview?.id !== state.preview?.id || before?.preview?.kind !== state.preview?.kind;
     if (changed || before?.time !== state.time || (previewChanged && (state.time === "evening" || state.time === "night"))) {
       if (scenery) release(scenery.group);
-      scenery = makeTimeScenery(state.game, state.time, winter, detailed, state.preview);
+      scenery = makeTimeScenery(state.game, state.time, winter, detailed, state.preview, state.buildingStyle);
       night.setLights(state.time === "night" ? [...scenery.lights, ...mines.lights, ...fields.lights] : []);
       world.add(scenery.group);
     }

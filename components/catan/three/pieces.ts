@@ -4,15 +4,13 @@ import { robberMarkerOffset } from "@/lib/catan-presentation";
 import type { CatanBuildingStyle, CatanShipStyle } from "@/lib/catan-rewards";
 import { buildingScale, facade, towerWindow } from "./building-layout";
 import { addCitySquares } from "./pieces-cities";
+import { glow, market, palace, snow, timber } from "./pieces-designs";
 import { harborGeometry } from "./pieces-harbors";
 import { Miniature, type Outline, type Point } from "./pieces-model";
 
 type Building = "settlement" | "city";
-const timber = "#4b2531";
 const plaster = "#ffe6b4";
 const stone = "#44364a";
-const snow = "#f4f9ff";
-const glow = "#ffdb58";
 const yaw = -Math.PI / 6;
 export { yaw as buildingYaw };
 const whitePlayerColor = PLAYER_COLORS[2];
@@ -115,40 +113,7 @@ function tower(model: Miniature, color: Color, winter: boolean, detailed: boolea
   model.cloth(color.clone().multiplyScalar(.78), [x-6, 42.8, z+5], [x-6, 34.8, z+5], [x-13, 38, z+6]);
 }
 
-// Add the selected design to the facade. The player's roof, plinth and
-// pennant stay intact, and the same silhouette is used for the preview.
-function decorateFacade(model: Miniature, style: CatanBuildingStyle, x: number, half: number, detailed: boolean) {
-  if (style === "market") {
-    const width = (half + .5) * 2;
-    for (let i = 0; i < 7; i++) {
-      const a = x + width * (i / 7 - .5), b = a + width / 7;
-      const color = i % 2 ? "#fff6df" : "#df2637";
-      model.cloth(color, [a, 11.9, 7.3], [a, 9.9, 12.6], [b, 9.9, 12.6], [b, 11.9, 7.3]);
-      model.cloth(color, [a, 9.9, 12.6], [a, 8.7, 12.6], [b, 8.7, 12.6], [b, 9.9, 12.6]);
-      if (detailed) model.cloth(color, [a, 8.7, 12.6], [(a+b)/2, 8, 12.6], [b, 8.7, 12.6]);
-    }
-    for (const side of [-1, 1]) {
-      const post = x + side * half;
-      model.beam(timber, [post, 7.2, 7], [post, 9.9, 12.4], .45);
-    }
-  } else if (style === "palace") {
-    const u = x + half + 1, z = 4;
-    const gold = "#ffc459", blue = "#2454ac";
-    const sides = detailed ? 10 : 6;
-    model.round(plaster, u, z, 2.4, 16, 2.85, 2.5, sides);
-    model.round(gold, u, z, 15.6, 16.7, 3.35, 3.85, sides);
-    model.round(blue, u, z, 16.7, 23.8, 3.85, .24, sides);
-    model.round(gold, u, z, 23.3, 24.7, .95, .48, 6);
-    if (detailed) {
-      model.round(gold, u, z, 8.5, 9, 2.86, 2.86, sides);
-      model.box(timber, [u, 12.4, z+2.55], [2, 3.7, .4]);
-      model.box(glow, [u, 12.4, z+2.8], [1.1, 2.7, .3]);
-      model.round("#3678d4", u, z, 18.6, 20.1, 3.15, 2.15, sides);
-    }
-  }
-}
-
-function buildingGeometry(kind: Building, playerColor: string, winter: boolean, detailed: boolean, style: CatanBuildingStyle) {
+export function buildingGeometry(kind: Building, playerColor: string, winter: boolean, detailed: boolean, style: CatanBuildingStyle) {
   const city = kind === "city";
   const model = new Miniature();
   model.setFrame(0, 0, 0, 0, buildingScale[kind]);
@@ -162,6 +127,21 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
   model.prism(stone, plinth, 0, 1.35);
   model.prism(trim, plinth, 1.35, 2.05);
   model.prism(color, plinth, 2.05, 2.8, .93);
+  if (style === "market") market(model, city, { color, trim, white, winter, detailed });
+  else if (style === "palace") palace(model, city, { color, trim, white, winter, detailed });
+  else classic(model, kind, color, trim, winter, detailed);
+
+  // The smoke animation and the top of each model share this anchor.
+  const [cx, cy, cz] = chimney[kind];
+  model.box("#b3422b", [cx, cy - 5.5, cz], [3.25, 10.4, 3.25]);
+  model.box(timber, [cx, cy - 1, cz], [4.1, 1.65, 4.1]);
+  model.box(winter ? snow : "#f68d48", [cx, cy - .25, cz], [4.2, .5, 4.2]);
+  model.box("#271524", [cx, cy, cz], [2.5, .12, 2.5]);
+  return model.geometry();
+}
+
+function classic(model: Miniature, kind: Building, color: Color, trim: Color, winter: boolean, detailed: boolean) {
+  const city = kind === "city";
   if (city) tower(model, color, winter, detailed);
 
   const { x, half, front, flank } = facade(kind);
@@ -216,13 +196,6 @@ function buildingGeometry(kind: Building, playerColor: string, winter: boolean, 
   }
   model.box(winter ? snow : trim, [x, peak + 1.8, 0], [1.85, 1.8, 18.8]);
   if (winter && detailed) christmasGable(model, x, half, peak, eave);
-  decorateFacade(model, style, x, half, detailed);
-  const [cx, cy, cz] = chimney[kind];
-  model.box("#b3422b", [cx, cy - 5.5, cz], [3.25, 10.4, 3.25]);
-  model.box(timber, [cx, cy - 1, cz], [4.1, 1.65, 4.1]);
-  model.box(winter ? snow : "#f68d48", [cx, cy - .25, cz], [4.2, .5, 4.2]);
-  model.box("#271524", [cx, cy, cz], [2.5, .12, 2.5]);
-  return model.geometry();
 }
 
 function roadGeometry(playerColor: string, detailed: boolean) {

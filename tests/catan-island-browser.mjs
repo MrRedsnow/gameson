@@ -11,6 +11,47 @@ await mkdir(output, { recursive: true });
 const browser = await chromium.launch();
 const errors = [];
 
+async function buildFirstCity() {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  page.on("pageerror", error => errors.push(error.message));
+  // Storage may be disabled on a shared device. Handoffs must still preserve
+  // this player's choice without giving the next seat the same rewards.
+  await page.addInitScript(() => {
+    localStorage.setItem("catan-island-view", "map");
+    Storage.prototype.setItem = () => { throw new DOMException("Storage blocked", "SecurityError"); };
+  });
+  await page.goto(url);
+  const panel = await openSettings(page);
+  const market = panel.getByRole("button", { name: /Markthaus/ });
+  await expect(market).toBeDisabled();
+  await selectView(page, "map");
+  await page.locator('[data-catan-menu-trigger="bauen"]').click();
+  const build = page.locator('[data-catan-menu-panel="bauen"]');
+  await build.locator(".catan-build-choice").filter({ has: page.getByText("Stadt", { exact: true }) }).click();
+  await build.getByRole("button", { name: "Stadt ausbauen", exact: true }).click();
+  await page.getByRole("button", { name: /^Stadt auf Kreuzung/ }).first().press("Enter");
+  await page.getByRole("button", { name: "Bauen bestätigen", exact: true }).click();
+  await expect(page.locator(".catan-unlock")).toHaveText(/^1/);
+  await openSettings(page);
+  await expect(market).toHaveAttribute("data-new", "true");
+  await expect(panel.getByRole("button", { name: /Residenz/ })).toBeDisabled();
+  await market.click();
+  const perspective = page.getByLabel("Perspektive");
+  const selectPlayer = async (index) => {
+    await panel.getByRole("button", { name: "Menü schließen" }).click();
+    await page.locator(".qa-controls summary").click();
+    await perspective.selectOption({ index });
+    await page.locator(".qa-controls summary").click();
+    await openSettings(page);
+  };
+  await selectPlayer(1);
+  await expect(market).toBeDisabled();
+  await selectPlayer(0);
+  await expect(market).toHaveAttribute("aria-pressed", "true");
+  await expect(market).not.toHaveAttribute("data-new");
+  await page.close();
+}
+
 async function exercise(view, width, height, reduce = false) {
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: reduce ? "reduce" : "no-preference" });
   page.on("pageerror", error => errors.push(error.message));
@@ -24,13 +65,28 @@ async function exercise(view, width, height, reduce = false) {
       };
     });
   }
-  await page.goto(view === "svg" ? url + "&defaultMapTheme=classic" : url);
-  await fixture(page, "island-designs");
-  await expect(page.locator(".catan-unlock")).toHaveCount(1);
+  const gameUrl = url + "&designGame=first" + (view === "svg" ? "&defaultMapTheme=classic" : "");
+  await page.goto(gameUrl);
+  const unlock = page.locator(".catan-unlock");
+  await expect(unlock).toHaveText(/^3/);
   const panel = await openSettings(page);
-  await expect(page.locator(".catan-unlock")).toHaveCount(0);
+  await expect(unlock).toHaveCount(0);
   const design = name => panel.getByRole("button", { name: new RegExp(name) });
+  const mode = name => panel.getByRole("button", { name, exact: true });
+  await expect(panel.locator(".catan-design-badge")).toHaveCount(3);
+  await expect(panel.locator(".catan-design-notice")).toContainText("Markthaus · Residenz · Kaufmann");
+  await panel.locator(".catan-design-notice").click();
+  await expect(design("Markthaus")).toBeFocused();
   await expect(design("Königsflotte")).toBeDisabled();
+  await expect(panel.locator('.catan-design-buildings image[href="/catan/building-designs-v1.png"]')).toHaveCount(4);
+  if (view === "svg") await expect(mode("3D")).toHaveCount(0);
+  else {
+    await mode("3D").click();
+    await expect(panel.locator('.catan-design-buildings image[href="/catan/building-previews-3d-v1.png"]')).toHaveCount(6);
+    await design("Markthaus").click();
+    await mode("2D").click();
+    await expect(design("Markthaus")).toHaveAttribute("aria-pressed", "false");
+  }
   await design("Residenz").click();
   await design("Kaufmann").click();
   await expect(design("Residenz")).toHaveAttribute("aria-pressed", "true");
@@ -45,6 +101,9 @@ async function exercise(view, width, height, reduce = false) {
   const motion = reduce || view === "battery" ? "none" : "catan-route-glint";
   await expect(page.locator(".catan-route-glint").first()).toHaveCSS("animation-name", motion);
   if (view === "svg") {
+    await expect(page.locator('.catan-building-piece[data-design="palace"][data-building="city"]')).toHaveCount(3);
+    await expect(page.locator('.catan-building-piece[data-design="palace"][data-building="settlement"]')).toHaveCount(1);
+    await expect(page.locator('image[id$="-buildings-atlas"]')).toHaveAttribute("href", "/catan/building-designs-v1.png");
     const vessel = page.locator('[data-catan-cargo="merchant"] > g').first();
     await expect(vessel).toHaveAttribute("transform", /translate/);
     const start = await vessel.getAttribute("transform");
@@ -77,8 +136,16 @@ async function exercise(view, width, height, reduce = false) {
   }
   await expect(page.locator('[data-catan-menu-panel="uebersicht"]')).toBeVisible();
   await expect.poll(camera).toEqual(before);
+  await expect(unlock).toHaveText(/^1/);
   await page.reload();
   await openSettings(page);
+  await expect(panel.locator(".catan-design-badge")).toHaveCount(1);
+  await expect(design("Königsflotte")).toHaveAttribute("data-new", "true");
+  if (view !== "svg") {
+    await mode("3D").click();
+    await expect(design("Markthaus")).toHaveAttribute("aria-pressed", "true");
+    await mode("2D").click();
+  }
   await expect(design("Residenz")).toHaveAttribute("aria-pressed", "true");
   await expect(design("Kaufmann")).toHaveAttribute("aria-pressed", "true");
   await expect(design("Königsflotte")).toBeEnabled();
@@ -89,13 +156,26 @@ async function exercise(view, width, height, reduce = false) {
   await expect(panel.getByLabel("Wetterwechsel")).not.toBeChecked();
   await panel.getByRole("button", { name: "Auf Standard zurücksetzen" }).click();
   await expect(design("Königsflotte")).toBeEnabled();
+  await expect(design("Residenz")).toBeEnabled();
   await expect(design("Residenz")).toHaveAttribute("aria-pressed", "false");
   await expect(panel.getByLabel("Wetterwechsel")).toBeChecked();
+  await mode("Menü schließen").click();
+  await openSettings(page);
+  await expect(panel.locator(".catan-design-badge, .catan-design-notice")).toHaveCount(0);
+  await mode("Menü schließen").click();
+  await fixture(page, "rich");
+  await openSettings(page);
+  await expect(design("Markthaus")).toBeDisabled();
+  await expect(design("Residenz")).toBeDisabled();
+  await expect(design("Königsflotte")).toBeEnabled();
+  await page.goto(gameUrl.replace("designGame=first", "designGame=next"));
+  await expect(unlock).toHaveText(/^2/);
   await page.close();
   console.log(view, width, height, reduce ? "reduced motion" : "normal", "passed");
 }
 
 try {
+  await buildFirstCity();
   await exercise("map", 1280, 900);
   await exercise("simple", 390, 844);
   await exercise("map", 320, 568, true);

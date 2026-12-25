@@ -8,6 +8,7 @@ const additionalArtwork = new Map(await Promise.all([
   "boats-directions-v1.png", "wildlife-atlas-v1.png", "field-forest-wildlife-v1.png", "clouds-atlas-v1.png",
   "sailboats-directions-v1.png", "pirate-ships-directions-v1.png", "terrain-atlas-v4.jpg", "sea-v4.jpg",
   "buildings-v4.png", "harbor-atlas-v3.png", "ambient-atlas-v1.png", "pasture-v2.png", "terrain-atlas-winter-v1.jpg", "pasture-winter-v1.jpg",
+  "building-designs-v1.png", "building-previews-3d-v1.png",
   "sea-ice-v1.jpg", "ice-actors-v1.png",
   "ambient-atlas-winter-v1.png", "wildlife-atlas-winter-v1.png", "field-forest-wildlife-winter-v1.png", "robber-winter-v1.png",
 ].map(async (name) => [
@@ -76,7 +77,7 @@ test("der echte Service Worker aktualisiert Inselgrafiken und liefert die gesamt
   }
   await lifecycle("install"); await lifecycle("activate");
   assert.ok(skipped && claimed); assert.equal(buckets.has("gameson-shell-v36"), false);
-  assert.deepEqual([...buckets.keys()], ["gameson-shell-v38"]);
+  assert.deepEqual([...buckets.keys()], ["gameson-shell-v39"]);
   for (const path of ["/datenschutz", "/nutzungsbedingungen"]) assert.ok(await caches.match(path), path);
   online = false; const fetchedBefore = fetches;
   for (const [path, expected] of offlineArtwork) {

@@ -1,4 +1,5 @@
-import type { CatanShipStyle } from "@/lib/catan-rewards";
+import type { CatanBuildingStyle, CatanShipStyle } from "@/lib/catan-rewards";
+import { BUILDING_ART } from "./building-art";
 import { cargoVessel } from "./cargo-art";
 import type { CSSProperties } from "react";
 import { PLAYER_COLORS, type Board, type Resource } from "@/lib/catan";
@@ -55,41 +56,60 @@ export const ROOF_SNOW = {
 };
 // Lift the plaster's midtones so façades read at island scale while retaining the dark recesses and painted highlights.
 export const WALL_LIGHTNESS = "0 .125 .274 .46 .628 .761 .866 .943 1";
-export const ROOF_TINTS = PLAYER_COLORS.slice(BUILDING_ATLAS_COLUMNS).map((color) => [1, 3, 5].map((offset) => {
-  // The green and blue channels carry the lighting of the original blue tiles.
-  const strength = parseInt(color.slice(offset, offset + 2), 16) / (255 * .68);
-  return `0 ${(.56 * strength).toFixed(4)} ${(.44 * strength).toFixed(4)} 0 0`;
-}).join(" "));
+// Retain the tile shading when replacing blue with the owner's color.
+// The deeper cobalt on the reward sheet carries more light in blue.
+function roofTints(green: number, saturation = 1) {
+  return PLAYER_COLORS.map((color) => {
+    const channels = [1, 3, 5].map(offset => parseInt(color.slice(offset, offset + 2), 16));
+    const mean = (channels[0] + channels[1] + channels[2]) / 3;
+    return channels.map(channel => {
+      const strength = (mean + (channel - mean) * saturation) / (255 * .68);
+      return `0 ${(green * strength).toFixed(4)} ${((1 - green) * strength).toFixed(4)} 0 0`;
+    }).join(" ");
+  });
+}
+export const ROOF_TINTS = roofTints(.56);
+export const DESIGN_TINTS = roofTints(.3, 1.65);
+export const DESIGN_INK = "#281e22";
 
-function BuildingRoofTints({ id }: { id: string }) {
-  return ROOF_TINTS.map((tint, index) => <filter key={index} id={`${id}-roof-${index + BUILDING_ATLAS_COLUMNS}`} x={-CITY_SIZE / 2} y={-CITY_SIZE * CITY_BASELINE} width={CITY_SIZE} height={CITY_SIZE} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
+function BuildingRoofTints({ id, classic }: { id: string; classic: boolean }) {
+  return (classic ? ROOF_TINTS : DESIGN_TINTS).map((tint, index) => classic && index < BUILDING_ATLAS_COLUMNS ? null :
+    <filter key={index} id={`${id}-roof-${index}`} x={-CITY_SIZE / 2} y={-CITY_SIZE * CITY_BASELINE} width={CITY_SIZE} height={CITY_SIZE} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
     {/* Blue in excess of red selects the roof while leaving the warm walls and foliage intact. */}
     <feColorMatrix in="SourceGraphic" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -6 0 6 0 -.22" result="roofMask" />
     <feColorMatrix in="SourceGraphic" values={`${tint}  0 0 0 1 0`} result="tint" />
     <feComposite in="tint" in2="roofMask" operator="in" result="tintedRoof" />
     <feComposite in="SourceGraphic" in2="roofMask" operator="out" result="rest" />
-    <feComposite in="tintedRoof" in2="rest" operator="arithmetic" k2="1" k3="1" />
+    <feComposite in="tintedRoof" in2="rest" operator="arithmetic" k2="1" k3="1" result="painted" />
+    {!classic && <>
+      <feMorphology in="SourceAlpha" operator="dilate" radius="1" result="edge" />
+      <feFlood floodColor={DESIGN_INK} />
+      <feComposite in2="edge" operator="in" result="outline" />
+      <feComposite in="painted" in2="outline" operator="over" />
+    </>}
   </filter>);
 }
 
 // Six scenes share one image request. Nested view boxes select the atlas cells;
 // the board's hexagonal clip paths trim them without stretching the terrain.
-export function LandscapeDefinitions({ id, cleanPasture = false, artwork = CATAN_TERRAIN_ARTWORK.classic, robberSrc = CATAN_ROBBER_ARTWORK.classic }: {
-  id: string; cleanPasture?: boolean; artwork?: typeof CATAN_TERRAIN_ARTWORK.classic; robberSrc?: string;
+export function LandscapeDefinitions({ id, cleanPasture = false, artwork = CATAN_TERRAIN_ARTWORK.classic, robberSrc = CATAN_ROBBER_ARTWORK.classic, buildingStyle = "classic" }: {
+  id: string; cleanPasture?: boolean; artwork?: typeof CATAN_TERRAIN_ARTWORK.classic; robberSrc?: string; buildingStyle?: CatanBuildingStyle;
 }) {
+  const classic = buildingStyle === "classic";
+  const atlas = BUILDING_ART[buildingStyle];
   return <>
     <NumberBackdropDefinitions id={id} cells={TERRAIN_CELLS} terrainSrc={artwork.terrainSrc} pastureSrc={cleanPasture ? artwork.pastureSrc : undefined} />
     <image id={`${id}-terrain-atlas`} href={artwork.terrainSrc} width="324" height="216" preserveAspectRatio="none" />
-    <image id={`${id}-buildings-atlas`} href="/catan/buildings-v4.png" width={BUILDING_ATLAS_COLUMNS * 100} height="200" preserveAspectRatio="none" />
-    {Object.entries(BUILDING_WALLS).map(([building, paths]) => <clipPath key={building} id={`${id}-${building}-walls`} clipPathUnits="userSpaceOnUse"><path d={paths.join(" ")} /></clipPath>)}
-    <filter id={`${id}-wall-light`} x="0" y="0" width="100" height="100" filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
+    <image id={`${id}-buildings-atlas`} href={atlas.src} width={classic ? BUILDING_ATLAS_COLUMNS * 100 : atlas.width} height={classic ? 200 : atlas.height} preserveAspectRatio="none" />
+    {classic && Object.entries(BUILDING_WALLS).map(([building, paths]) => <clipPath key={building} id={`${id}-${building}-walls`} clipPathUnits="userSpaceOnUse"><path d={paths.join(" ")} /></clipPath>)}
+    {classic && <filter id={`${id}-wall-light`} x="0" y="0" width="100" height="100" filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
       <feComponentTransfer>
         <feFuncR type="table" tableValues={WALL_LIGHTNESS} />
         <feFuncG type="table" tableValues={WALL_LIGHTNESS} />
         <feFuncB type="table" tableValues={WALL_LIGHTNESS} />
       </feComponentTransfer>
-    </filter>
-    <BuildingRoofTints id={id} />
+    </filter>}
+    <BuildingRoofTints id={id} classic={classic} />
     <image id={`${id}-harbor-atlas`} href="/catan/harbor-atlas-v3.png" width="200" height="100" preserveAspectRatio="none" />
     <clipPath id={`${id}-boat-sprite-clip`} clipPathUnits="userSpaceOnUse"><rect x={-HARBOR_BOAT_SIZE / 2} y={-HARBOR_BOAT_SIZE / 2} width={HARBOR_BOAT_SIZE} height={HARBOR_BOAT_SIZE} /></clipPath>
     <image id={`${id}-robber`} href={robberSrc} width="40" height="40" />
@@ -153,25 +173,29 @@ export function HarborIllustration({ id, layout, phase = 0, shipStyle = "classic
   </g>;
 }
 
-export function BuildingPiece({ id, building, colorIndex, x, y, winterEnabled = false }: { id: string; building: "settlement" | "city"; colorIndex: number; x: number; y: number; winterEnabled?: boolean }) {
+export function BuildingPiece({ id, building, colorIndex, x, y, winterEnabled = false, buildingStyle = "classic" }: { id: string; building: "settlement" | "city"; colorIndex: number; x: number; y: number; winterEnabled?: boolean; buildingStyle?: CatanBuildingStyle }) {
   const city = building === "city";
   const size = city ? CITY_SIZE : 44;
-  const tinted = colorIndex >= BUILDING_ATLAS_COLUMNS;
+  const design = buildingStyle === "classic" ? null : BUILDING_ART[buildingStyle][building];
+  const tinted = !!design || colorIndex >= BUILDING_ATLAS_COLUMNS;
   const cropX = (tinted ? BLUE_ROOF_COLUMN : colorIndex) * 100;
   const cropY = city ? 100 : 0;
   const atlas = `#${id}-buildings-atlas`;
   // The two atlas rows have different transparent margins below the buildings.
   const baseline = city ? CITY_BASELINE : .88;
-  return <g className="catan-building-piece" data-building={building} transform={`translate(${x} ${y})`} aria-hidden="true">
+  const frame = design?.frame ?? { x: 0, y: 0, width: 100, height: 100 };
+  const crop = design ?? { x: cropX, y: cropY, width: 100, height: 100 };
+  return <g className="catan-building-piece" data-building={building} data-design={buildingStyle} transform={`translate(${x} ${y})`} aria-hidden="true">
     <ellipse cy="9" rx={city ? 24 : 16} ry="4" fill="#142725" opacity=".3" />
     <g transform="translate(0 11)"><g className="catan-building-structure" filter={tinted ? `url(#${id}-roof-${colorIndex})` : undefined}>
-      <svg x={-size / 2} y={-size * baseline} width={size} height={size} viewBox={`${cropX} ${cropY} 100 100`} overflow="hidden">
+      <svg x={size * (frame.x / 100 - .5)} y={size * (frame.y / 100 - baseline)} width={size * frame.width / 100} height={size * frame.height / 100}
+        viewBox={`${crop.x} ${crop.y} ${crop.width} ${crop.height}`} preserveAspectRatio="none" overflow="hidden">
         <use href={atlas} />
-        <g transform={`translate(${cropX} ${cropY})`} clipPath={`url(#${id}-${building}-walls)`} filter={`url(#${id}-wall-light)`}>
+        {!design && <g transform={`translate(${cropX} ${cropY})`} clipPath={`url(#${id}-${building}-walls)`} filter={`url(#${id}-wall-light)`}>
           <use href={atlas} x={-cropX} y={-cropY} />
-        </g>
+        </g>}
       </svg>
-      {winterEnabled && <path data-catan-roof-snow="" d={ROOF_SNOW[building]} transform={`translate(${-size / 2} ${-size * baseline}) scale(${size / 100})`} fill="#f1f2ee" fillOpacity=".93" stroke="#c6c9c9" strokeWidth=".65" strokeLinejoin="round" pointerEvents="none" />}
+      {winterEnabled && <path data-catan-roof-snow="" d={design?.snow ?? ROOF_SNOW[building]} transform={`translate(${-size / 2} ${-size * baseline}) scale(${size / 100})`} fill="#f1f2ee" fillOpacity=".93" stroke="#c6c9c9" strokeWidth=".65" strokeLinejoin="round" pointerEvents="none" />}
     </g></g>
   </g>;
 }

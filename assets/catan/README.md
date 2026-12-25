@@ -9,6 +9,8 @@ The current v4 terrain, sea and buildings and v2 clean pasture are built-in Imag
 | Terrain | [terrain-atlas-v4.jpg](../../public/catan/terrain-atlas-v4.jpg) | 1536 × 1024 | Six square cells in a 3 × 2 grid: wood, wool, grain / brick, ore, desert. |
 | Sea | [sea-v4.jpg](../../public/catan/sea-v4.jpg) | 1254 × 1254 | One square texture covering the map viewport, shared by the animated sea and static fallback. |
 | Buildings | [buildings-v4.png](../../public/catan/buildings-v4.png) | 1774 × 887 | Transparent 4 × 2 atlas: settlements above cities; columns are coral, blue, ivory and purple. |
+| Building rewards | [building-designs-v1.png](../../public/catan/building-designs-v1.png) | 1254 × 1254 | Market above palace, settlement on the left and city on the right. |
+| 3D building previews | [building-previews-3d-v1.png](../../public/catan/building-previews-3d-v1.png) | 768 × 512 | Classic, market and palace from left to right, with settlements above cities. |
 | Harbor piers | [harbor-atlas-v3.png](../../public/catan/harbor-atlas-v3.png) | 1774 × 887 | The left transparent cell supplies the weathered T-shaped pier; the original right-hand boat remains a source reference. |
 | Directional boats | [boats-directions-v1.png](../../public/catan/boats-directions-v1.png) | 1536 × 1024 | Transparent 3 × 2 atlas: newly painted views facing right, lower-right, lower-left / left, upper-left, upper-right. |
 | Clouds and shadows | [clouds-atlas-v1.png](../../public/catan/clouds-atlas-v1.png) | 1254 × 1254 | Transparent 2 × 2 atlas: two wispy ivory clouds above their matching soft slate-blue shadow silhouettes. |
@@ -30,6 +32,24 @@ Terrain and sea are encoded as JPEG at quality 85 with MozJPEG, retaining their 
 All current assets are precached by the [service worker](../../public/sw.js) for offline play after the app has been loaded online. Earlier [terrain-atlas-v2.jpg](../../public/catan/terrain-atlas-v2.jpg), [sea-v2.jpg](../../public/catan/sea-v2.jpg) and [robber-v1.png](../../public/catan/robber-v1.png) remain as source references in `public/catan/`; the board no longer loads them and the service worker does not precache them.
 
 The robber is drawn at 40 × 40 board units at (x − 20, y − 29), horizontally centered and close to the middle of its field. Only the occupied landscape is fully desaturated and darkened to 74% brightness; its terrain detail remains visible. Its number moves below the character to y + 29 and uses light ink with a stronger dark stroke, including on grain. The desert has no visible text label, whether occupied by the robber or not; its accessible field title remains. A dedicated SVG layer follows buildings and construction effects, and allows pointer events to pass through to the field and placement targets. Moving the robber restores the old field's normal colors automatically.
+
+## Building rewards
+
+The first and third cities in each game unlock the market and palace for both views. The two views have independent style settings. [Building art](../../components/catan/building-art.ts) defines the 2D crops and snow placement. The SVG and WebGL maps tint the cobalt roofs, awnings and flags in the owner's color.
+
+The [3D models](../../components/catan/three/pieces-designs.ts) use the same geometry for the board and placement previews. Run `node scripts/catan-building-previews.mjs` after changing the models to render the settings atlas from the detailed meshes with daylight and blue player paint.
+
+<details>
+<summary>2D sprite sheet prompt for built-in ImageGen with transparent background</summary>
+
+> Use case: stylized-concept. A production-ready transparent PNG square 2 by 2 sprite atlas of FOUR different medieval island buildings, original game artwork for a colorful illustrated board. No text. Perfectly regular square 2 by 2 grid with invisible divisions. Each quadrant contains one completely separate centered icon, maximum 84% of its cell size. Clear gutters, transparent margins, nothing touches. Equal square cells. No background, no ground or grass, no cast shadows, no people, no interface or framing. Crisp polished hand-painted miniature sprites in three quarter isometric view (from front and right, looking down about 25 degrees). All facing the same way. Readable at 48px, intentional chunky appealing silhouettes, dark warm brown ink contour, rich ambient occlusion, warm cream stone or plaster and dark timber, warm amber lit windows. In ALL four, make ALL roofs and cloth markings large bold areas of saturated COBALT BLUE with bright azure highlights for player color. Nothing else is blue.
+> TOP LEFT = a single small open merchant stall cottage, one story timber structure, wide BLUE hipped tile roof, cheerful BLUE and cream striped scalloped awning across front, a few fruit baskets. No tower, no flag.
+> TOP RIGHT = a larger upgraded guild market town hall, broad two-story half timbered plaster building under blue hipped tiled roof with a prominent square clock tower rising on its left, topped by blue pyramidal roof and a small fluttering blue pennant, two blue and ivory striped awnings over open arcade, a few crates.
+> BOTTOM LEFT = one small round ivory stone residential keep with one large cobalt blue conical roof, tiny golden finial, round arched oak gate, gold trim, no flag.
+> BOTTOM RIGHT = magnificent upgraded palace castle of warm ivory stone, clustered three round towers with big conical cobalt BLUE roofs, gold trim and finials, central arched gate and blue pennant on tall central tower.
+> Each sprite is compact, self-contained on a narrow stone doorstep, fully visible including finials. Keep centers at 25%,75% in x and y. Clean transparent negative space. No other objects.
+
+</details>
 
 ## Winter artwork
 

@@ -24,7 +24,7 @@ import { ScoreCup, ScoreLaurel, VictoryTrim } from "./score-art";
 import { NavigationHammer, NavigationMap, NavigationPlayers } from "./navigation-art";
 import { CardsPanel } from "./cards-panel";
 import { useVictoryTour } from "./victory-tour";
-import { useIslandDesigns } from "./island-designs";
+import { useIslandDesigns } from "./use-island-designs";
 import { SettingsPanel } from "./settings-panel";
 import { OverviewPanel, type OverviewPage } from "./overview-panel";
 import { ResourceAmounts, Screen, type Send } from "./play-primitives";
@@ -497,7 +497,8 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
       <section className="catan-screen catan-island-screen" inert={activeMenu !== null}>
         <div className="catan-island-canvas">
           <CatanBoard key={game.mapVote?.id ?? "accepted"} game={game} mode={mode} choices={choices} selected={selected} onSelect={selectPlace} disabled={busy} onInspect={sounds.preview} menuOpen={activeMenu !== null} islandVisible animationBaseline={animationBaseline} ambientEnabled={ambient.enabled} waterEnabled={water.enabled} winterEnabled={winterEnabled} timeOfDay={timeOfDay.override ?? defaultTimeOfDay} serverOffsetMs={serverOffsetMs} seaTarget={seaTarget} controlsTarget={controlsTarget} fullscreen={expanded}
-            endTour={endTour} newDesign={designs.unseen} buildingStyle={designs.building} shipStyle={designs.ship} weatherEnabled={designs.weather}
+            endTour={endTour} newDesigns={designs.unseen.length} buildingStyle={designs.building} buildingStyle3d={designs.building3d}
+            shipStyle={designs.ship} weatherEnabled={designs.weather}
             viewControls={{ ...viewControls, settingsId: `${menuId}-einstellungen`, settingsOpen: activeMenu === "einstellungen",
               openSettings: () => { viewControls.checkSupport(); selectTab("einstellungen"); } }}
           />

@@ -89,12 +89,15 @@ function fixture(name: string) {
   game.phase = name === "roll" ? "roll" : "main"; game.dice = name === "roll" ? null : [3, 3];
   let viewer = game.players[0].id;
   if (name === "island-designs") {
+    game.id = query.get("designGame") ?? game.id;
     const { board } = game;
     const ring = board.hexes.find(hex => hex.q === 0 && hex.r === 0)!.vertices;
     for (const v of board.vertices) { v.owner = null; v.building = null; }
     for (const edge of board.edges) edge.owner = ring.includes(edge.a) && ring.includes(edge.b) ? viewer : null;
     const port = board.edges[board.harbors[0].edge];
     for (const id of [ring[0], ring[3], port.a]) Object.assign(board.vertices[id], { owner: viewer, building: "city" });
+    const settlement = legalSettlements(game, viewer, true)[0];
+    Object.assign(board.vertices[settlement], { owner: viewer, building: "settlement" });
     game.longestRoad = viewer;
   }
   if (name === "build-settlement") {
@@ -156,8 +159,8 @@ function fixture(name: string) {
 }
 
 function Preview() {
-  const [scenario, setScenario] = useState("rich");
-  const [state, setState] = useState(() => fixture("rich"));
+  const [scenario, setScenario] = useState(query.has("designGame") ? "island-designs" : "rich");
+  const [state, setState] = useState(() => fixture(scenario));
   const [error, setError] = useState("");
   const [largeText, setLargeText] = useState(false);
   const [rejectAction, setRejectAction] = useState(false);

@@ -11,6 +11,7 @@ const output = resolve(outputDir, "app.js");
 const detailStyles = ["online-status.css", "statistics.css", "statistics-charts.css", "island-designs.css", "island-weather.css", "longest-route.css", "scoreboard.css", "resource-feedback.css", "event-notice.css", "cheat-notice.css", "board-effects.css", "ambient-island.css", "interactions.css", "development-art.css"];
 const artwork = new Set([
   "terrain-atlas-v4.jpg", "sea-v4.jpg", "buildings-v4.png", "harbor-atlas-v3.png", "boats-directions-v1.png",
+  "building-designs-v1.png", "building-previews-3d-v1.png",
   "robber-v2.png", "ambient-atlas-v1.png", "wildlife-atlas-v1.png", "field-forest-wildlife-v1.png",
   "pasture-v2.png", "clouds-atlas-v1.png", "sailboats-directions-v1.png", "pirate-ships-directions-v1.png",
   "terrain-atlas-winter-v1.jpg", "pasture-winter-v1.jpg", "sea-ice-v1.jpg",

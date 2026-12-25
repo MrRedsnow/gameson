@@ -7,15 +7,16 @@ import { build } from "esbuild";
 import { createBoard, legalSettlements } from "../lib/catan.ts";
 
 const require = createRequire(import.meta.url);
-const { Color, Vector3, Vector4 } = require("three");
+const { Box3, Color, Vector3, Vector4 } = require("three");
 const { outputFiles } = await build({
   stdin: { contents: `
-    export { makeBuildingPreview, makePieces } from "./components/catan/three/pieces";
+    export { chimneyTop, makeBuildingPreview, makePieces } from "./components/catan/three/pieces";
     export { buildingTarget } from "./components/catan/three/building-layout";
+    export { makeTimeScenery } from "./components/catan/three/time-scenery";
   `, resolveDir: resolve(import.meta.dirname, "..") },
   bundle: true, write: false, platform: "node", packages: "external", format: "iife", globalName: "api",
 });
-const { makeBuildingPreview, makePieces, buildingTarget } = runInNewContext(outputFiles[0].text + ";api", { require });
+const { makeBuildingPreview, makePieces, buildingTarget, chimneyTop, makeTimeScenery } = runInNewContext(outputFiles[0].text + ";api", { require });
 
 function town(...counts) {
   const board = createBoard(() => 0);
@@ -38,7 +39,7 @@ function hasPaint(mesh, paint) {
   return false;
 }
 
-test("Market and palace decorations match their previews and fit the existing 3D hit areas", () => {
+test("Market and palace replace the classic model, match their previews and fit the existing 3D hit areas", () => {
   for (const detailed of [false, true]) for (const winter of [false, true]) {
     const game = town(1);
     const next = legalSettlements({ board: game.board }, game.me.id, true)[0];
@@ -58,7 +59,11 @@ test("Market and palace decorations match their previews and fit the existing 3D
         }
         const classic = makeBuildingPreview(game, id, building, winter, detailed, new Vector4());
         const base = classic.children[0].geometry.attributes;
-        assert.deepEqual(color.array.slice(0, 180), base.color.array.slice(0, 180), "Preserve the player-colored plinth");
+        const plinth = 3 * 66 * 3; // Three octagonal prisms of 66 vertices, each with RGB paint.
+        assert.deepEqual(color.array.slice(0, plinth), base.color.array.slice(0, plinth), "Preserve the player-colored plinth");
+        assert.ok(hasPaint(classic.children[0], "#ffe6b4"));
+        assert.ok(!hasPaint(body, "#ffe6b4"), "The classic plaster house must not remain underneath");
+        assert.ok(hasPaint(body, "#f4f9ff") === winter);
         assert.ok(position.count - base.position.count <= (detailed ? 550 : 250));
         preview.position.set(0, 0, 0);
         preview.updateMatrixWorld();
@@ -75,6 +80,30 @@ test("Market and palace decorations match their previews and fit the existing 3D
         }
       }
     }
+  }
+});
+
+test("The smoke and night beams align with the chimney, lanterns and windows of each new model", () => {
+  for (const style of ["market", "palace"]) for (const kind of ["settlement", "city"]) for (const detailed of [true, false]) {
+    const game = town(0);
+    const preview = makeBuildingPreview(game, 0, kind, true, detailed, new Vector4(), undefined, style);
+    preview.updateMatrixWorld();
+    const { position, color } = preview.children[0].geometry.attributes;
+    const { lights } = makeTimeScenery(game, "night", true, detailed, { id: 0, kind }, style);
+    const beams = lights.filter(light => light.kind === "window");
+    assert.equal(beams.length, 2);
+    function checkAnchor(center, paint) {
+      const bounds = new Box3();
+      const vertex = new Vector3(), sample = new Color();
+      for (let i = 0; i < position.count; i++) {
+        if (sample.fromBufferAttribute(color, i).getHex() !== paint) continue;
+        vertex.fromBufferAttribute(position, i).applyMatrix4(preview.matrixWorld);
+        if (center.distanceTo(vertex) < 4) bounds.expandByPoint(vertex);
+      }
+      assert.ok(!bounds.isEmpty() && bounds.getCenter(vertex).distanceTo(center) < .001);
+    }
+    checkAnchor(chimneyTop(kind).add(preview.position), 0x271524);
+    for (const beam of beams) checkAnchor(new Vector3(...beam.point), 0xffdb58);
   }
 });
 

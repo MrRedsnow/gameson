@@ -5,9 +5,9 @@ import { BatteryCharging, Box, Check, ChevronDown, Map as MapIcon, Pyramid, Rota
 import { Button } from "@/components/ui/button";
 import { GameFooter } from "@/components/gameson-footer";
 import { CATAN_MAP_THEMES, CATAN_MAP_THEME_LABELS, type CatanMapTheme } from "@/lib/catan-map-theme";
-import type { IslandDesigns } from "@/lib/catan-rewards";
+import type { IslandDesigns } from "./use-island-designs";
 import { CATAN_TIMES_OF_DAY, CATAN_TIME_OF_DAY_HELP, CATAN_TIME_OF_DAY_LABELS, type CatanTimeOfDay } from "@/lib/catan-time-of-day";
-import { DesignSettings } from "./island-designs";
+import { DesignNotice, DesignSettings } from "./island-designs";
 import type { ViewControls } from "./island-view";
 import type { useCatanInteractions } from "./interactions";
 import { Screen } from "./play-primitives";
@@ -87,6 +87,7 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
   const winter = (mapTheme.override ?? defaultMapTheme) === "winter";
   const automaticTime = (timeOfDay.override ?? defaultTimeOfDay) === "auto";
   return <Screen title="Einstellungen" headingIcon={<Settings aria-hidden="true" />} onClose={onClose} bodyRef={bodyRef} className="catan-settings-screen">
+    {open && designs && <DesignNotice rewards={designs.newRewards} />}
     <fieldset className="catan-view-options">
       <legend>Anzeigemodus</legend>
       <div>{MODES.filter(({ format }) => !controls.no3d || format === "2D").map(({ id, format, label, Icon }) =>
@@ -125,7 +126,11 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
       </label>}
     </fieldset>}
     {spectatorSetting}
-    {open && designs && <DesignSettings designs={designs} showWeather={controls.view !== "battery"} />}
+    {open && designs && controls.view !== "battery" && <fieldset className="catan-animation-preferences">
+      <legend>Inselwetter</legend>
+      <label className="catan-ambient-preference"><span><strong>Wetterwechsel</strong><small>Regen, Gewitter, Sonnenstrahlen und im Winter Schnee</small></span><input type="checkbox" aria-label="Wetterwechsel" checked={designs.weather} onChange={event => designs.change({ weather: event.target.checked })} /></label>
+    </fieldset>}
+    {open && designs && <DesignSettings key={is3d ? "3d" : "2d"} designs={designs} is3d={is3d} no3d={controls.no3d} />}
     {open && <ResetSettings onReset={onReset} />}
     {open && <GameFooter />}
   </Screen>;

@@ -112,6 +112,11 @@ export class MapScene {
   }
 
   sync(state: MapState) {
+    if (state.buildingStyle !== this.state.buildingStyle) {
+      void this.art.changeBuildings(state).then(this.invalidate, error => {
+        if (!this.abort.signal.aborted && this.state.buildingStyle === state.buildingStyle) this.fail(error);
+      });
+    }
     if (!sameContent(this.state, state)) {
       if (state.mode !== this.state.mode || state.game.sequence !== this.state.game.sequence) {
         this.hover = null;

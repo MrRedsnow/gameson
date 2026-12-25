@@ -48,6 +48,16 @@ test("all refined graphics are precached and obsolete versions are no longer dow
   }
 });
 
+test("building reward sheets fit the 2D artwork and 3D preview crops with transparent backgrounds", async () => {
+  for (const [file, width, height] of [
+    ["building-designs-v1.png", 1254, 1254], ["building-previews-3d-v1.png", 768, 512],
+  ]) {
+    const bytes = await read(file);
+    assert.deepEqual(dimensions(bytes, file), [width, height]);
+    assert.equal(bytes[25], 6);
+  }
+});
+
 test("winter artwork fits the existing terrain, pasture and sea dimensions", async () => {
   const terrain = "terrain-atlas-winter-v1.jpg";
   const pasture = "pasture-winter-v1.jpg";

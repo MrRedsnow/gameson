@@ -2,7 +2,7 @@ import type { CatanView } from "@/lib/catan";
 import type { BoardCameraFrame } from "@/lib/catan-camera";
 import type { AmbientKind } from "@/lib/catan-ambient";
 import type { HarborLayout } from "@/lib/catan-harbor";
-import type { CatanShipStyle } from "@/lib/catan-rewards";
+import type { CatanBuildingStyle, CatanShipStyle } from "@/lib/catan-rewards";
 import type { BoardMode } from "../board";
 
 type Rect = { x: number; y: number; width: number; height: number };
@@ -10,6 +10,7 @@ export type MapState = {
   game: CatanView;
   bounds: Rect;
   ports: HarborLayout[];
+  buildingStyle: CatanBuildingStyle;
   shipStyle?: CatanShipStyle;
   mode: BoardMode;
   disabled: boolean;

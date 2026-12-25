@@ -125,6 +125,8 @@ export class MapAmbient {
     } else if (now < this.nextCheck) return;
     const status = { available: true, blocked: frame.busy, mobile: this.compact.matches, winterEnabled: winter };
     const plan = (kind: AmbientKind) => {
+      // Only the original cottages have chimneys.
+      if (kind === "smoke" && state.buildingStyle !== "classic") return null;
       if ((kind === "sheep" && !this.art.ambient) || (kind === "sailboat" && !this.art.sailboat) ||
         (kind === "pirate_ship" && !this.art.pirate_ship) || (isAmbientIceActor(kind) && !this.art.ice)) return null;
       return createAmbientScene(kind, game, frame.viewport, this.random);
@@ -183,7 +185,7 @@ export class MapAmbient {
       }
     }
     for (const scene of this.scenes) {
-      if (scene.kind === "pedestrian" || (state.menuOpen && state.winter && scene.kind === "smoke")) continue;
+      if (scene.kind === "pedestrian" || (scene.kind === "smoke" && (state.buildingStyle !== "classic" || (state.menuOpen && state.winter)))) continue;
       const offshore = isAmbientSeaActor(scene.kind) || isAmbientIceActor(scene.kind);
       if (offshore) this.p.land(false);
       drawActor(this.p, this.art, state, scene, now, mobile);

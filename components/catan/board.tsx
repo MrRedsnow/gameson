@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { Anchor, LocateFixed, Settings, Trophy } from "lucide-react";
+import { Anchor, LocateFixed, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PLAYER_COLORS, RESOURCE_INFO, type CatanAction, type CatanView, type Hex, type Resource } from "@/lib/catan";
 import { islandOverviewFit, islandProjection, type BoardCameraFrame } from "@/lib/catan-camera";
@@ -67,13 +67,13 @@ function boardGeometry(board: CatanView["board"]) {
 
 type Geometry = ReturnType<typeof boardGeometry>;
 
-const BoardDefinitions = memo(function BoardDefinitions({ artId, geometry, board, players, artwork, pastureReady, robberSrc }: {
+const BoardDefinitions = memo(function BoardDefinitions({ artId, geometry, board, players, artwork, pastureReady, robberSrc, buildingStyle }: {
   artId: string; geometry: Geometry; board: CatanView["board"]; players: CatanView["players"];
-  artwork: typeof CATAN_TERRAIN_ARTWORK.classic; pastureReady: boolean; robberSrc: string;
+  artwork: typeof CATAN_TERRAIN_ARTWORK.classic; pastureReady: boolean; robberSrc: string; buildingStyle: CatanBuildingStyle;
 }) {
   const { boardBounds: { y: top, height }, seaClipBounds, polygons } = geometry;
   return <defs>
-    <LandscapeDefinitions id={artId} cleanPasture={pastureReady} artwork={artwork} robberSrc={robberSrc} />
+    <LandscapeDefinitions id={artId} cleanPasture={pastureReady} artwork={artwork} robberSrc={robberSrc} buildingStyle={buildingStyle} />
     <HarborSeaClip id={artId} board={board} bounds={seaClipBounds} />
     {/* The SVG outline sits above the 3D model. Fade the back corner behind the hood. */}
     <linearGradient id={`${artId}-robber-edge`} x2="0" y2="1">
@@ -142,12 +142,12 @@ const HarborsAndRoads = memo(function HarborsAndRoads({ board, players, artId, p
   </>;
 });
 
-const Buildings = memo(function Buildings({ board, players, artId, winterEnabled, upgrading }: {
-  board: CatanView["board"]; players: CatanView["players"]; artId: string; winterEnabled: boolean; upgrading?: number;
+const Buildings = memo(function Buildings({ board, players, artId, winterEnabled, upgrading, buildingStyle }: {
+  board: CatanView["board"]; players: CatanView["players"]; artId: string; winterEnabled: boolean; upgrading?: number; buildingStyle: CatanBuildingStyle;
 }) {
   return <>{board.vertices.filter((v) => v.owner && upgrading !== v.id).map((v) => <g key={v.id} data-catan-building={v.id}>
     <title>{`${players.find((p) => p.id === v.owner)!.name}: ${v.building === "city" ? "Stadt" : "Siedlung"} auf Kreuzung ${v.id + 1}`}</title>
-    <BuildingPiece id={artId} building={v.building === "city" ? "city" : "settlement"} colorIndex={players.find((p) => p.id === v.owner)!.color} x={v.x} y={v.y} winterEnabled={winterEnabled} />
+    <BuildingPiece id={artId} building={v.building === "city" ? "city" : "settlement"} colorIndex={players.find((p) => p.id === v.owner)!.color} x={v.x} y={v.y} winterEnabled={winterEnabled} buildingStyle={buildingStyle} />
   </g>)}</>;
 });
 
@@ -171,17 +171,17 @@ const HexNumber = memo(function HexNumber({ artId, hex, blocked = false, tilted 
   </> : null;
 });
 
-export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, onInspect, fullscreen = false, menuOpen = false, islandVisible = true, animationBaseline = 0, ambientEnabled: ambientChoice = true, waterEnabled: waterChoice = true, winterEnabled = false, endTour, newDesign, weatherEnabled = true, buildingStyle = "classic", shipStyle = "classic", timeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs, viewControls, seaTarget, controlsTarget, ambientPreviewKind, ambientPreviewAtmosphere = false }: {
+export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, onInspect, fullscreen = false, menuOpen = false, islandVisible = true, animationBaseline = 0, ambientEnabled: ambientChoice = true, waterEnabled: waterChoice = true, winterEnabled = false, endTour, newDesigns = 0, weatherEnabled = true, buildingStyle = "classic", buildingStyle3d = buildingStyle, shipStyle = "classic", timeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs, viewControls, seaTarget, controlsTarget, ambientPreviewKind, ambientPreviewAtmosphere = false }: {
   game: CatanView; mode: BoardMode; choices: number[]; selected: number | null;
   onSelect: (id: number) => void; disabled: boolean; onInspect?: (resource: Resource) => void; fullscreen?: boolean; menuOpen?: boolean; islandVisible?: boolean; animationBaseline?: number; ambientEnabled?: boolean; waterEnabled?: boolean; seaTarget?: HTMLElement | null; controlsTarget?: HTMLElement | null;
   viewControls?: ViewControls & { settingsId: string; settingsOpen: boolean; openSettings: () => void }; ambientPreviewKind?: AmbientKind; ambientPreviewAtmosphere?: boolean; winterEnabled?: boolean;
-  endTour?: () => void; newDesign?: boolean; weatherEnabled?: boolean; buildingStyle?: CatanBuildingStyle; shipStyle?: CatanShipStyle;
+  endTour?: () => void; newDesigns?: number; weatherEnabled?: boolean; buildingStyle?: CatanBuildingStyle; buildingStyle3d?: CatanBuildingStyle; shipStyle?: CatanShipStyle;
   timeOfDay?: CatanTimeOfDay; serverOffsetMs?: number;
 }) {
   const artId = `catan-${useId().replace(/:/g, "")}`;
   const time = useIslandTime(viewControls?.view === "simple" || viewControls?.view === "detailed", timeOfDay, serverOffsetMs);
   const { active: tilted, draw, measure: measureScene, world, surface, loading } = useIslandScene(viewControls, {
-    game, time, menuOpen, buildingStyle, shipStyle, baseline: animationBaseline, visible: islandVisible,
+    game, time, menuOpen, buildingStyle: buildingStyle3d, shipStyle, baseline: animationBaseline, visible: islandVisible,
     ambient: ambientChoice, water: waterChoice && !winterEnabled,
     previewKind: ambientPreviewKind, previewAtmosphere: ambientPreviewAtmosphere,
     preview: !disabled && game.me && (mode === "settlement" || mode === "city") && selected !== null && choices.includes(selected)
@@ -196,7 +196,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const waterEnabled = !viewControls || tilted ? waterChoice : !batteryChoice;
   const waterMotionEnabled = waterEnabled && !winterEnabled;
   const { active: webgl, canvas, mark, input, paint: paintMap, measure: measureMap } = useMap({
-    game, shipStyle, bounds: boardBounds, ports, mode, disabled, choices, selected, winter: winterEnabled,
+    game, shipStyle, buildingStyle, bounds: boardBounds, ports, mode, disabled, choices, selected, winter: winterEnabled,
     ambient: ambientEnabled, water: waterMotionEnabled, previewKind: ambientPreviewKind,
     previewAtmosphere: ambientPreviewAtmosphere, baseline: animationBaseline, visible: islandVisible, menuOpen,
   }, tilted);
@@ -460,15 +460,17 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
     zoomBy(event.key === "+" ? BOARD_ZOOM_STEP : 1 / BOARD_ZOOM_STEP);
   };
   const navigationHintId = `${artId}-navigation-hint`;
+  const unlockLabel = newDesigns === 1 ? "Ein neues Inseldesign freigeschaltet" : `${newDesigns} neue Inseldesigns freigeschaltet`;
   const seaSurface = <CatanSeaBackground width={seaViewport.width} height={seaViewport.height} size={Math.max(seaViewport.width, seaViewport.height)} x={0} y={0} active={islandVisible && seaViewport.measured} ambientEnabled={false} waterEnabled={false} />;
   // Only the controls move into the shared toolbar; the camera and map stay mounted.
   const controls = <div className="catan-board-controls">
     {viewControls && <Button type="button" variant="outline" size="icon" className="catan-settings-button"
       data-catan-menu-trigger="einstellungen" data-catan-view={viewControls.view} aria-busy={loading}
-      aria-label="Einstellungen öffnen" title="Einstellungen" aria-haspopup="dialog"
+      aria-label="Einstellungen öffnen" title={newDesigns ? unlockLabel : "Einstellungen"} aria-haspopup="dialog"
+      aria-describedby={newDesigns ? `${artId}-unlocks` : undefined}
       aria-expanded={viewControls.settingsOpen} aria-controls={viewControls.settingsId} onClick={viewControls.openSettings}>
       <Settings aria-hidden="true" />
-      {newDesign && <span className="catan-unlock" title="Neues Inseldesign freigeschaltet"><Trophy aria-hidden="true" /><span className="sr-only" role="status">Neues Inseldesign freigeschaltet</span></span>}
+      {newDesigns > 0 && <span className="catan-unlock"><span aria-hidden="true">{newDesigns}</span><span id={`${artId}-unlocks`} className="sr-only" role="status">{unlockLabel}</span></span>}
     </Button>}
     <Button type="button" variant="outline" size="icon" className="catan-map-overview" aria-label="Ganze Insel anzeigen und zentrieren" title="Ganze Insel zentrieren" onClick={() => { reset(); setInspect(null); }}><LocateFixed /></Button>
   </div>;
@@ -504,7 +506,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
             <stop offset="100%" stopColor="#ffbd61" stopOpacity="0" />
           </radialGradient>
         </defs>}
-        {!webgl && <BoardDefinitions artId={artId} geometry={geometry} players={game.players} board={board} artwork={artwork} pastureReady={pastureReady} robberSrc={robberSrc} />}
+        {!webgl && <BoardDefinitions artId={artId} geometry={geometry} players={game.players} board={board} artwork={artwork} pastureReady={pastureReady} robberSrc={robberSrc} buildingStyle={buildingStyle} />}
         <g ref={world} data-catan-ground="">
         {!webgl && !tilted && <g aria-hidden="true" className="catan-shoreline" pointerEvents="none">
           <path data-catan-coast="shallows" d={shoreline} fill="none" stroke="#79b9ac" strokeOpacity=".23" strokeWidth="12" strokeLinejoin="round" />
@@ -540,13 +542,12 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         {mode === "robber" && board.hexes.filter((hex) => choices.includes(hex.id) && hex.id !== selected).map((hex) => <circle key={`robber-choice-${hex.id}`} cx={hex.x} cy={hex.y} r="46" fill="none" stroke="#fff5c3" strokeDasharray="4 6" strokeWidth="2" pointerEvents="none" aria-hidden="true" />)}
         {selectedHex && <polygon className="catan-hex-selection" points={selectedHex.vertices.map((id) => `${board.vertices[id].x},${board.vertices[id].y}`).join(" ")} fill="none" stroke="#fff5c3" strokeWidth="3" strokeLinejoin="round" vectorEffect="non-scaling-stroke" pointerEvents="none" aria-hidden="true" />}
         {!tilted && <use className="catan-ambient-pedestrians" href={`#${artId}-ambient-pedestrians`} pointerEvents="none" aria-hidden="true" />}
-        {!tilted && <Buildings board={board} players={game.players} artId={artId} winterEnabled={winterEnabled} upgrading={mode === "city" ? buildingPreview?.id : undefined} />}
+        {!tilted && <Buildings board={board} players={game.players} artId={artId} winterEnabled={winterEnabled} buildingStyle={buildingStyle} upgrading={mode === "city" ? buildingPreview?.id : undefined} />}
         {!tilted && buildingPreview && game.me && (mode === "settlement" || mode === "city") && <g className="catan-building-preview" pointerEvents="none" aria-hidden="true" data-catan-building-preview={buildingPreview.id}>
-          <BuildingPiece id={artId} building={mode} colorIndex={game.me.color} x={buildingPreview.x} y={buildingPreview.y} winterEnabled={winterEnabled} />
+          <BuildingPiece id={artId} building={mode} colorIndex={game.me.color} x={buildingPreview.x} y={buildingPreview.y} winterEnabled={winterEnabled} buildingStyle={buildingStyle} />
         </g>}
         </>}
-        {!tilted && <TownLife game={game} style={buildingStyle} active={scenicMotion && ambientEnabled}
-          preview={buildingPreview ? { id: buildingPreview.id, city: mode === "city" } : undefined} />}
+        {!tilted && <TownLife game={game} style={buildingStyle} active={scenicMotion && ambientEnabled} />}
         {buildingTargets.map(({ vertex, body, tower }) => {
           const owner = game.players.find((player) => player.id === vertex.owner)!;
           const label = `${vertex.building === "city" ? "Stadt" : "Siedlung"} · ${owner.name}`;

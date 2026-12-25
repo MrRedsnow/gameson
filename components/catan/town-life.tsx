@@ -10,20 +10,8 @@ function Awning() {
   </>;
 }
 
-function Spire() {
-  return <g stroke="#452913" strokeWidth=".75" strokeLinejoin="round">
-    <path d="M-4 0V-10H4V0L0 2Z" fill="#ffdf97" />
-    <path d="M0-10H4V0L0 2" fill="#be7431" stroke="none" />
-    <path d="M-6-10 0-22 6-10 0-8Z" fill="#234779" />
-    <path d="M-5-10 0-20 0-9Z" fill="#609cd0" stroke="none" />
-    <path d="M-6-10 0-8 6-10" fill="none" stroke="#ffd04b" strokeWidth="1.6"/>
-    <path d="M-1-2V-5Q0-8 1-5V-2Z" fill="#42271c"/>
-    <circle cy="-22" r="1.6" fill="#ffdc61"/>
-  </g>;
-}
-
-function Square({ level, offset }: { level: number; offset: number }) {
-  return <g data-city-level={level}>
+function ClassicSquare({ level }: { level: number }) {
+  return <>
     <g transform="translate(-14 1) scale(.63)">
       <path d="M-8 4H8V15H-8Z" fill="#754027" stroke="#4e2f17"/>
       <path d="M-9 10H9V14H-9Z" fill="#d58a45"/>
@@ -42,6 +30,12 @@ function Square({ level, offset }: { level: number; offset: number }) {
         <circle cx="-14" cy="3" r="1.1"/><circle cx="-6" cy="5" r="1.1"/><circle cx="2" cy="4" r="1.1"/><circle cx="10" cy="2" r="1.1"/>
       </g>
     </g>}
+  </>;
+}
+
+function Square({ level, offset, classic }: { level: number; offset: number; classic: boolean }) {
+  return <g data-city-level={level}>
+    {classic && <ClassicSquare level={level} />}
     {["#ea9d3e", "#36a996", "#e86340"].slice(0,level).map((fill, i) =>
       <g key={fill} transform={`translate(${i * 3 - 4} ${11 + i * 1.8})`}>
         <g className="catan-town-walker" style={{ animationDelay: -(offset % 5 + i * 2.3) + "s" }}>
@@ -53,18 +47,14 @@ function Square({ level, offset }: { level: number; offset: number }) {
   </g>;
 }
 
-export const TownLife = memo(function TownLife({ game, style, active, preview }: {
-  game: CatanView; style: CatanBuildingStyle; active: boolean; preview?: { id: number; city: boolean };
+export const TownLife = memo(function TownLife({ game, style, active }: {
+  game: CatanView; style: CatanBuildingStyle; active: boolean;
 }) {
   const levels = new Map(game.players.map(player => [player.id, Math.min(3, player.pieces.city)]));
   const houses = game.board.vertices.map(v => {
-    const planned = preview?.id === v.id;
-    const city = planned ? preview.city : v.building === "city";
-    if (!city && (style === "classic" || (!v.building && !planned))) return null;
+    if (v.building !== "city" || !v.owner) return null;
     return <g transform={`translate(${v.x} ${v.y})`} key={v.id}>
-      {style === "market" && <g transform={city ? "translate(-4 -10) scale(.83)" : "translate(-6 -3) scale(.7)"}><Awning /></g>}
-      {style === "palace" && <g transform={city ? "translate(10 -4)" : "translate(7 2) scale(.75)"}><Spire /></g>}
-      {city && !planned && v.owner && <Square level={levels.get(v.owner) || 1} offset={v.id} />}
+      <Square level={levels.get(v.owner) || 1} offset={v.id} classic={style === "classic"} />
     </g>;
   });
   return houses.some(Boolean) ? <g className="catan-town-life" data-active={active} data-design={style} pointerEvents="none" aria-hidden="true">{houses}</g> : null;

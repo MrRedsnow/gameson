@@ -1,7 +1,9 @@
 import { Children, isValidElement, type ReactNode, type SVGProps } from "react";
 import { RESOURCES, type Harbor, type Hex } from "@/lib/catan";
+import type { CatanBuildingStyle } from "@/lib/catan-rewards";
+import { BUILDING_ART } from "../building-art";
 import {
-  BLUE_ROOF_COLUMN, BUILDING_ATLAS_COLUMNS, BUILDING_WALLS, ROOF_SNOW, ROOF_TINTS, TERRAIN_CELLS, WALL_LIGHTNESS,
+  BLUE_ROOF_COLUMN, BUILDING_ATLAS_COLUMNS, BUILDING_WALLS, DESIGN_INK, DESIGN_TINTS, ROOF_SNOW, ROOF_TINTS, TERRAIN_CELLS, WALL_LIGHTNESS,
 } from "../landscape";
 import { cargoVessel } from "../cargo-art";
 import { numberBackdropCanvas } from "../number-backdrop";
@@ -217,14 +219,14 @@ const WALL_CHANNEL = Uint8ClampedArray.from({ length: 256 }, (_, value) => {
   return 255 * (WALL_TABLE[left] + (pos - left) * (WALL_TABLE[left + 1] - WALL_TABLE[left]));
 });
 
-export function mapBuildings(p: Painter, image: HTMLImageElement, winter: boolean, colors: number[]) {
+export function mapBuildings(p: Painter, image: HTMLImageElement, winter: boolean, colors: number[], style: CatanBuildingStyle) {
   const size = 444, gutter = 6, pitch = size + gutter * 2;
   // Seats and their colors are fixed for the lifetime of a game. Allocate
   // both pieces for every seat, including any not built yet.
   const rows = Math.ceil(colors.length / BUILDING_ATLAS_COLUMNS);
   const columns = Math.ceil(colors.length / rows);
-  const originals = colors.filter(color => color < BUILDING_ATLAS_COLUMNS);
-  const tints = colors.filter(color => color >= BUILDING_ATLAS_COLUMNS);
+  const originals = style === "classic" ? colors.filter(color => color < BUILDING_ATLAS_COLUMNS) : [];
+  const tints = style === "classic" ? colors.filter(color => color >= BUILDING_ATLAS_COLUMNS) : colors;
   if (tints.length && !originals.includes(BLUE_ROOF_COLUMN)) originals.push(BLUE_ROOF_COLUMN);
   const cell = (index: number, row: number): Crop => ({
     x: index % columns * pitch + gutter,
@@ -237,14 +239,31 @@ export function mapBuildings(p: Painter, image: HTMLImageElement, winter: boolea
   const sourceHeight = image.naturalHeight / 2;
   const crops: Crop[][] = [];
   for (const [row, kind] of (["settlement", "city"] as const).entries()) {
+    const design = style === "classic" ? null : BUILDING_ART[style][kind];
     const walls = new Path2D(BUILDING_WALLS[kind].join(" "));
-    const snow = new Path2D(ROOF_SNOW[kind]);
+    const snow = new Path2D(design?.snow ?? ROOF_SNOW[kind]);
     const cells: Crop[] = [];
     colors.forEach((color, i) => { cells[color] = cell(i, row); });
     crops.push(cells);
     // When blue isn't in play, its source can use the first tint's slot.
     for (const color of originals) {
       const { x, y } = cells[color] ?? cells[tints[0]];
+      if (design) {
+        const { frame } = design;
+        patch.clearRect(0, 0, size, size);
+        patch.drawImage(image, design.x, design.y, design.width, design.height,
+          frame.x * size / 100, frame.y * size / 100, frame.width * size / 100, frame.height * size / 100);
+        canvas.drawImage(patch.canvas, x, y);
+        // Bake one ink edge into the source before deriving the player colors.
+        patch.globalCompositeOperation = "source-in";
+        patch.fillStyle = DESIGN_INK;
+        patch.fillRect(0, 0, size, size);
+        patch.globalCompositeOperation = "source-over";
+        canvas.globalCompositeOperation = "destination-over";
+        for (const dx of [-8, 0, 8]) for (const dy of [-8, 0, 8]) canvas.drawImage(patch.canvas, x + dx, y + dy);
+        canvas.globalCompositeOperation = "source-over";
+        continue;
+      }
       canvas.drawImage(image, color * sourceWidth, row * sourceHeight, sourceWidth, sourceHeight, x, y, size, size);
       const pixels = canvas.getImageData(x, y, size, size);
       const data = pixels.data;
@@ -266,7 +285,7 @@ export function mapBuildings(p: Painter, image: HTMLImageElement, winter: boolea
       const original = canvas.getImageData(blue.x, blue.y, size, size);
       const tinted = canvas.createImageData(size, size);
       for (const color of tints) {
-        const matrix = ROOF_TINTS[color - BUILDING_ATLAS_COLUMNS].split(" ").map(Number);
+        const matrix = (design ? DESIGN_TINTS : ROOF_TINTS)[color].split(" ").map(Number);
         const src = original.data, dst = tinted.data;
         dst.set(src);
         for (let i = 0; i < src.length; i += 4) {
