@@ -18,6 +18,9 @@ const state = (revision, lobbyId = session.lobbyId) => ({
   lobby: { id: lobbyId, name: "Freunde", hostPlayerId: "a", targetPoints: 12, discoverable: true, revision },
   members: [{ id: "a", name: "Anna" }], me: { id: "a", name: "Anna" }, game: null,
 });
+const playing = (revision, id = "island") => ({
+  ...state(revision), game: { id, phase: "main", players: [{ id: "a" }, { id: "b" }, { id: "c" }] },
+});
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
 class Socket {
@@ -38,7 +41,7 @@ class Socket {
 function harness(t, { unavailable = false, initialState = null, autoHttp = false, random = .5 } = {}) {
   let now = 0; let timerId = 0; let wake = null;
   const timers = new Map(); const sockets = []; const attempts = []; const requests = [];
-  const received = []; const connections = []; const revoked = [];
+  const received = []; const connections = []; const revoked = []; const reactionReady = []; const reactions = [];
   const environment = {
     origin: "https://gameson.test",
     createSocket(url) { attempts.push({ url, at: now }); if (unavailable) return null; const socket = new Socket(); sockets.push(socket); return socket; },
@@ -59,11 +62,13 @@ function harness(t, { unavailable = false, initialState = null, autoHttp = false
     initialState,
     onState(value, metadata) { received.push({ revision: value.lobby.revision, ...metadata }); },
     onConnection(value) { connections.push(value); },
+    onReactionReady(value) { reactionReady.push(value); },
+    onReaction(value) { reactions.push(value); },
     onRevoked(status, message) { revoked.push({ status, message }); },
   }, environment);
   t.after(() => controller.dispose());
   return {
-    controller, timers, sockets, attempts, requests, received, connections, revoked,
+    controller, timers, sockets, attempts, requests, received, connections, revoked, reactionReady, reactions,
     respond(index, value, status = 200) { requests[index].resolve({ ok: status >= 200 && status < 300, status, json: async () => value }); return flush(); },
     fail(index) { requests[index].reject(new Error("Offline")); return flush(); },
     async advanceTo(time) {
@@ -129,6 +134,74 @@ test("ignores malformed, cross-lobby and unauthenticated state frames", async (t
   assert.deepEqual(env.received, []); assert.deepEqual(env.connections, []);
   socket.receive({ type: "hello", state: state(1) });
   assert.deepEqual(env.received, [{ revision: 1, baseline: true }]);
+});
+
+test("reactions require an authenticated socket, preserve repeated taps and never advance the game", async t => {
+  const env = harness(t);
+  const socket = env.sockets[0];
+  const send = env.controller.sendReaction;
+  const event = { gameId: "island", playerId: "b", reaction: "smug" };
+  await env.respond(0, playing(2));
+  assert.equal(send("island", "angry"), false);
+  socket.open();
+  socket.receive({ type: "reaction", ...event });
+  assert.equal(send("island", "angry"), false);
+  assert.deepEqual(env.reactionReady, []);
+  socket.receive({ type: "hello", state: playing(2) });
+  socket.receive({ type: "hello", state: playing(2) });
+  assert.deepEqual(env.reactionReady, [true]);
+  assert.equal(send("old", "smug"), false);
+  assert.equal(send("island", "unknown"), false);
+  const reactions = ["angry", "smug", "despair", "pleading", "cheer", "love", "love"];
+  for (const reaction of reactions) assert.equal(send("island", reaction), true);
+  assert.deepEqual(socket.sent.slice(1), reactions.map(reaction => ({ type: "reaction", gameId: "island", reaction })));
+  assert.deepEqual(env.reactions, [], "the sender already displays its own reactions locally");
+  for (const invalid of [{ gameId: "old" }, { playerId: "stranger" }, { playerId: null }, { reaction: "custom" }, { reaction: ["love"] }]) {
+    socket.receive({ type: "reaction", ...event, ...invalid });
+  }
+  const another = { ...event, playerId: "c", reaction: "pleading" };
+  for (const value of [event, event, another]) socket.receive({ type: "reaction", ...value });
+  assert.deepEqual(env.reactions, [event, event, another]);
+  assert.deepEqual(env.received, [{ revision: 2, baseline: true }]);
+  assert.equal(env.requests.length, 2, "reactions do not cause any HTTP requests");
+
+  const final = playing(3);
+  final.game.phase = "finished";
+  socket.receive({ type: "state", state: final });
+  socket.receive({ type: "reaction", ...event });
+  assert.equal(send("island", "smug"), false);
+  socket.receive({ type: "state", state: playing(4, "next") });
+  socket.receive({ type: "reaction", ...event });
+  assert.equal(send("island", "smug"), false);
+  assert.equal(send("next", "smug"), true);
+  assert.deepEqual(env.reactions, [event, event, another]);
+});
+
+test("a failed reaction send disables only push and reconnects without replaying old reactions", async t => {
+  const env = harness(t);
+  const socket = env.sockets[0];
+  const send = env.controller.sendReaction;
+  socket.open();
+  socket.receive({ type: "hello", state: playing(1) });
+  await env.respond(0, playing(1));
+  socket.send = () => { throw new Error("Socket lost"); };
+  assert.equal(send("island", "despair"), false);
+  assert.deepEqual(env.connections, [true]);
+  assert.deepEqual(env.reactionReady, [true, false]);
+  await env.respond(1, playing(2));
+  assert.equal(send("island", "love"), false);
+  await env.advanceTo(1_000);
+  const reopened = env.sockets[1];
+  reopened.open();
+  assert.equal(send("island", "angry"), false);
+  reopened.receive({ type: "hello", state: playing(2) });
+  assert.deepEqual(reopened.sent, [{ type: "authenticate", token: session.token }]);
+  assert.equal(send("island", "cheer"), true);
+  socket.receive({ type: "reaction", gameId: "island", playerId: "c", reaction: "love" });
+  assert.deepEqual(env.reactions, []);
+  env.controller.dispose();
+  assert.equal(send("island", "cheer"), false);
+  assert.deepEqual(env.reactionReady, [true, false, true, false]);
 });
 
 test("falls back every 2500ms and treats the first successful state as a baseline", async (t) => {
@@ -241,6 +314,7 @@ test("push revocation cancels all channels and reports the exact status once", a
   socket.receive({ type: "revoked", status: 404, message: "Diese Lobby gibt es nicht mehr." });
   socket.receive({ type: "revoked", status: 401, message: "Erneut beitreten" });
   assert.deepEqual(env.revoked, [{ status: 404, message: "Diese Lobby gibt es nicht mehr." }]);
+  assert.deepEqual(env.reactionReady, [true, false]);
   assert.deepEqual(env.connections, [true, false]); assert.equal(env.timers.size, 0);
   assert.equal(env.requests[0].options.signal.aborted, true);
   await env.respond(0, state(2)); await env.advanceTo(60000);

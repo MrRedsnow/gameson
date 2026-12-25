@@ -16,6 +16,8 @@ import { is3DView, useIslandView } from "./island-view";
 import { useMapThemePreference } from "./use-map-theme-preference";
 import { useTimeOfDayPreference } from "./use-time-of-day-preference";
 import { CatanEventNotice } from "./event-notice";
+import { ReactionMenu } from "./reactions";
+import type { CatanReactions } from "@/lib/catan-reactions";
 import { CheatNotice } from "./cheat-notice";
 import { CatanScoreboard, CatanStatusPlayerStats } from "./scoreboard";
 import { TurnTimer } from "./online-status";
@@ -179,9 +181,9 @@ function BuildChoices({ game, busy, selected, onBuild, onTrade }: {
   </>;
 }
 
-export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local, offline = false, online, onAbortVote, onHide, onRematch, lobbyHref, spectatorSetting, afterNotificationSequence, onActivityRead, animationBaseline = 0, defaultMapTheme = DEFAULT_CATAN_MAP_THEME, defaultTimeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs }: {
+export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local, offline = false, online, reactions, onAbortVote, onHide, onRematch, lobbyHref, spectatorSetting, afterNotificationSequence, onActivityRead, animationBaseline = 0, defaultMapTheme = DEFAULT_CATAN_MAP_THEME, defaultTimeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs }: {
   game: CatanView; send?: Send; busy: boolean; local: boolean; offline?: boolean; onHide?: () => void; onRematch?: () => void; lobbyHref?: string;
-  online?: CatanOnlineState; onAbortVote?: (vote: boolean) => Promise<boolean>;
+  online?: CatanOnlineState; reactions?: CatanReactions; onAbortVote?: (vote: boolean) => Promise<boolean>;
   spectatorSetting?: ReactNode;
   afterNotificationSequence?: number; onActivityRead?: (sequence: number) => void;
   animationBaseline?: number; defaultMapTheme?: CatanMapTheme; defaultTimeOfDay?: CatanTimeOfDay; serverOffsetMs?: number;
@@ -523,14 +525,18 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
           <div className="catan-island-toolbar">
             <div ref={setControlsTarget} className="catan-island-map-controls" />
             <footer className={`catan-screen-actions${mode ? " catan-placement-actions" : ""}`}>{islandActions}</footer>
-            <div className="catan-island-tools">
-              <Button ref={fullscreenToggleRef} type="button" variant="ghost" size="icon" className="catan-fullscreen-toggle" aria-label={expanded ? "Vollbild der Insel schließen" : "Insel im Vollbild öffnen"} title={expanded ? "Zurück zur Spielansicht (Esc)" : "Insel maximieren"} onClick={() => {
-                setScoreboardOpen(false);
-                fullscreen.toggle();
-              }}>
-                {expanded ? <Minimize2 /> : <Maximize2 />}
-              </Button>
-              <Button variant="ghost" size="icon" className="catan-sound-toggle" aria-label={sounds.enabled ? "Soundeffekte ausschalten" : "Soundeffekte einschalten"} aria-pressed={sounds.enabled} title="Soundeffekte für Rohstoffe, Würfeln, Bauen, Handel und Spielaktionen" onClick={() => void sounds.toggle()}>{sounds.enabled ? <Volume2 /> : <VolumeX />}</Button>
+            <div className="catan-tool-group">
+              {me && !finished && <ReactionMenu key={game.id} game={game} me={me} local={local} reactions={reactions}
+                hidden={activeMenu !== null || scoreboardOpen} />}
+              <div className="catan-island-tools">
+                <Button ref={fullscreenToggleRef} type="button" variant="ghost" size="icon" className="catan-fullscreen-toggle" aria-label={expanded ? "Vollbild der Insel schließen" : "Insel im Vollbild öffnen"} title={expanded ? "Zurück zur Spielansicht (Esc)" : "Insel maximieren"} onClick={() => {
+                  setScoreboardOpen(false);
+                  fullscreen.toggle();
+                }}>
+                  {expanded ? <Minimize2 /> : <Maximize2 />}
+                </Button>
+                <Button variant="ghost" size="icon" className="catan-sound-toggle" aria-label={sounds.enabled ? "Soundeffekte ausschalten" : "Soundeffekte einschalten"} aria-pressed={sounds.enabled} title="Soundeffekte für Rohstoffe, Würfeln, Bauen, Handel und Spielaktionen" onClick={() => void sounds.toggle()}>{sounds.enabled ? <Volume2 /> : <VolumeX />}</Button>
+              </div>
             </div>
           </div>
         </section>

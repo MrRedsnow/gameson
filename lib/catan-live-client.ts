@@ -1,4 +1,5 @@
-import type { CatanLobbyState, CatanLiveServerMessage } from "./catan-live";
+import type { CatanLobbyState, CatanLiveClientMessage, CatanLiveServerMessage } from "./catan-live";
+import { isCatanReaction, type CatanReaction, type CatanReactionEvent } from "./catan-reactions";
 import type { GameSession } from "./game-session";
 
 const POLL_MS = 2500;
@@ -17,6 +18,8 @@ export type CatanLiveCallbacks = {
   initialState?: CatanLobbyState | null;
   onState: (state: CatanLobbyState, metadata: { baseline: boolean }) => void;
   onConnection: (connected: boolean) => void;
+  onReactionReady?: (ready: boolean) => void;
+  onReaction?: (event: CatanReactionEvent) => void;
   onRevoked: (status: 401 | 404, message: string) => void;
 };
 
@@ -33,6 +36,7 @@ export type CatanLiveEnvironment = {
 
 export type CatanLiveConnection = {
   refresh: (options?: { baseline?: boolean }) => Promise<void>;
+  sendReaction: (gameId: string, reaction: CatanReaction) => boolean;
   dispose: () => void;
 };
 
@@ -80,6 +84,12 @@ export function startCatanLive(session: Pick<GameSession, "lobbyId" | "token">, 
   let pending: { controller: AbortController; baseline: boolean; timer?: Timer; cancel: () => void; promise: Promise<void> } | null = null;
 
   const clear = (timer: Timer | undefined) => { if (timer !== undefined) env.clearTimeout(timer); };
+  // HTTP polling can still deliver game states while live reactions are unavailable.
+  const setPushHealthy = (ready: boolean) => {
+    if (pushHealthy === ready) return;
+    pushHealthy = ready;
+    callbacks.onReactionReady?.(ready);
+  };
   const reportConnection = () => {
     const connected = httpHealthy || pushHealthy;
     if (!stopped && reportedConnection !== connected) {
@@ -116,7 +126,7 @@ export function startCatanLive(session: Pick<GameSession, "lobbyId" | "token">, 
     removeSocketListeners?.(); removeSocketListeners = null;
     const current = socket; socket = null;
     try { current?.close(); } catch { /* A failed socket is already unusable. */ }
-    pushHealthy = false;
+    setPushHealthy(false);
   };
   const dispose = () => {
     if (stopped) return;
@@ -128,7 +138,7 @@ export function startCatanLive(session: Pick<GameSession, "lobbyId" | "token">, 
   };
   const revoke = (status: 401 | 404, message: string) => {
     if (stopped) return;
-    httpHealthy = pushHealthy = false; reportConnection();
+    httpHealthy = false; setPushHealthy(false); reportConnection();
     dispose();
     callbacks.onRevoked(status, message);
   };
@@ -189,6 +199,22 @@ export function startCatanLive(session: Pick<GameSession, "lobbyId" | "token">, 
     void refresh();
     scheduleReconnect();
   };
+  function activePlayer(gameId: string, playerId: string) {
+    const game = latest?.game;
+    return typeof gameId === "string" && typeof playerId === "string" && game?.id === gameId
+      && game.phase !== "finished" && !game.winner && Array.isArray(game.players)
+      && game.players.some(player => player?.id === playerId);
+  }
+  function sendReaction(gameId: string, reaction: CatanReaction) {
+    const current = socket;
+    if (stopped || !pushHealthy || !current || !latest || !isCatanReaction(reaction) || !activePlayer(gameId, latest.me.id)) return false;
+    if (current.readyState !== WebSocket.OPEN) { lostSocket(current); return false; }
+    // Reactions are transient. A later socket must never replay a failed send.
+    try {
+      current.send(JSON.stringify({ type: "reaction", gameId, reaction } satisfies CatanLiveClientMessage));
+      return true;
+    } catch { lostSocket(current); return false; }
+  }
   const schedulePing = (current: LiveSocket) => {
     clear(pingTimer);
     pingTimer = env.setTimeout(() => {
@@ -225,9 +251,12 @@ export function startCatanLive(session: Pick<GameSession, "lobbyId" | "token">, 
         if (data.type === "state" && !pushHealthy) return;
         if (data.type === "hello") {
           clear(handshakeTimer); handshakeTimer = undefined;
-          pushHealthy = true; reconnectAttempt = 0; schedulePing(current); schedulePoll();
+          setPushHealthy(true); reconnectAttempt = 0; schedulePing(current); schedulePoll();
         }
         reportConnection(); accept(data.state, data.type === "hello");
+      } else if (data.type === "reaction" && pushHealthy) {
+        const { gameId, playerId, reaction } = data;
+        if (isCatanReaction(reaction) && activePlayer(gameId, playerId)) callbacks.onReaction?.({ gameId, playerId, reaction });
       } else if (data.type === "pong" && pushHealthy && pongTimer !== undefined) {
         clear(pongTimer); pongTimer = undefined; schedulePing(current);
       }
@@ -249,5 +278,5 @@ export function startCatanLive(session: Pick<GameSession, "lobbyId" | "token">, 
   });
   void refresh({ baseline: true });
   connect();
-  return { refresh, dispose };
+  return { refresh, sendReaction, dispose };
 }

@@ -2,6 +2,7 @@ import { catanWakeAt } from "../lib/catan-online-server";
 import { authenticateCatanToken, catanLobbyGame, catanLobbyMembers, catanLobbyView, readActiveCatanLobby, readCatanLobby, type CatanLobby, type CatanLobbyDatabase } from "../lib/catan-lobby-server";
 import type { CatanLiveServerMessage } from "../lib/catan-live";
 import type { CatanLobbyPublication } from "../lib/catan-live-server";
+import { isCatanReaction, type CatanReaction } from "../lib/catan-reactions";
 
 type LiveSocket = WebSocket & { serializeAttachment(value: unknown): void; deserializeAttachment(): Attachment | null };
 type Attachment = { lobbyId: string; deadline: number; revision: number; memberId?: string; tokenHash?: string; authenticatedAt?: number };
@@ -16,11 +17,14 @@ type LiveContext = {
   };
 };
 type LiveEnv = { DB: CatanLobbyDatabase };
+type ReactionSeat = { tokenHash: string; nextAt: number };
 const AUTH_TIMEOUT_MS = 10000;
 // Clients ping every 30 seconds. Allow for background timer throttling, but never
 // advertise a half-open connection indefinitely after a network interruption.
 const PRESENCE_TIMEOUT_MS = 90000;
 const SCHEDULED_LOBBY = "pendingCheatLobby";
+const REACTION_INTERVAL_MS = 80;
+const REACTION_BURST = 16;
 
 /** Public changes are broadcast through one hibernating object per lobby. D1 owns all mutations. */
 export class CatanLobbyLive {
@@ -28,6 +32,7 @@ export class CatanLobbyLive {
   private latest: CatanLobby | null = null;
   private revision = 0;
   private lobbyId: string | null = null;
+  private reactionRound?: { revision: number; gameId: string; players: Map<string, ReactionSeat> };
 
   constructor(private ctx: LiveContext, private env: LiveEnv) {
     for (const socket of ctx.getWebSockets()) {
@@ -80,6 +85,40 @@ export class CatanLobbyLive {
       if (!member) { this.revoke(socket, 401); continue; }
       if (lobby.revision <= attachment.revision) continue;
       if (this.send(socket, { type: "state", state: catanLobbyView(lobby, member) })) socket.serializeAttachment({ ...attachment, revision: lobby.revision });
+    }
+  }
+
+  private async relayReaction(origin: LiveSocket, sender: Attachment, gameId: string, reaction: CatanReaction) {
+    if (!sender.memberId || !sender.tokenHash || sender.lobbyId !== this.lobbyId) return;
+    // Rebuild the audience once per revision, including after hibernation.
+    // A flurry of taps never parses the board repeatedly or writes game state.
+    if (this.reactionRound?.revision !== this.revision) {
+      const lobby = this.latest ?? await readCatanLobby(sender.lobbyId, this.env.DB);
+      if (!lobby || lobby.revision !== this.revision) return;
+      this.latest ??= lobby;
+      const game = catanLobbyGame(lobby);
+      if (!game || game.phase === "finished" || game.winner) return;
+      const previous = this.reactionRound?.gameId === game.id ? this.reactionRound.players : undefined;
+      const players = new Map<string, ReactionSeat>();
+      for (const { id, tokenHash } of catanLobbyMembers(lobby)) {
+        if (!game.players.some(player => player.id === id)) continue;
+        players.set(id, { tokenHash, nextAt: previous?.get(id)?.nextAt ?? 0 });
+      }
+      this.reactionRound = { revision: lobby.revision, gameId: game.id, players };
+    }
+    const round = this.reactionRound;
+    const player = round.players.get(sender.memberId);
+    if (round.gameId !== gameId || player?.tokenHash !== sender.tokenHash) return;
+    // Allow rapid bursts, sharing the budget across all tabs for one seat.
+    const now = Date.now();
+    if (player.nextAt - now >= REACTION_INTERVAL_MS * REACTION_BURST) return;
+    player.nextAt = Math.max(now, player.nextAt) + REACTION_INTERVAL_MS;
+    for (const socket of this.ctx.getWebSockets()) {
+      if (socket === origin || socket.readyState !== WebSocket.OPEN) continue;
+      const target = socket.deserializeAttachment();
+      if (!target?.memberId || !target.tokenHash || target.lobbyId !== sender.lobbyId ||
+          round.players.get(target.memberId)?.tokenHash !== target.tokenHash) continue;
+      this.send(socket, { type: "reaction", gameId, playerId: sender.memberId, reaction });
     }
   }
 
@@ -146,14 +185,18 @@ export class CatanLobbyLive {
   async webSocketMessage(socket: LiveSocket, message: string | ArrayBuffer) {
     return this.serial(async () => {
       if (typeof message !== "string" || message.length > 512) { this.revoke(socket, 401); return; }
-      let parsed: { type?: unknown; token?: unknown };
+      let parsed: { type?: unknown; token?: unknown; gameId?: unknown; reaction?: unknown };
       try { parsed = JSON.parse(message); if (!parsed || typeof parsed !== "object") throw new Error("Invalid message"); }
       catch { this.revoke(socket, 401); return; }
       const attachment = socket.deserializeAttachment();
       if (!attachment) { this.revoke(socket, 401); return; }
       if (attachment.memberId) {
         if (parsed.type === "ping") this.send(socket, { type: "pong" });
-        else { try { socket.close(1008, "Ungültige Live-Nachricht"); } catch { /* Already closed. */ } }
+        else if (parsed.type === "reaction") {
+          if (typeof parsed.gameId === "string" && isCatanReaction(parsed.reaction)) {
+            await this.relayReaction(socket, attachment, parsed.gameId, parsed.reaction);
+          }
+        } else { try { socket.close(1008, "Ungültige Live-Nachricht"); } catch { /* Already closed. */ } }
         return;
       }
       if (Date.now() >= attachment.deadline || parsed.type !== "authenticate" || typeof parsed.token !== "string") { this.revoke(socket, 401); return; }

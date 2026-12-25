@@ -8,7 +8,7 @@ const fixture = process.env.CATAN_QA_FIXTURE ?? "catan-ux.tsx";
 const port = Number(process.env.CATAN_QA_PORT ?? 3002);
 const outputDir = resolve(root, `.wrangler/ux-preview-${port}`);
 const output = resolve(outputDir, "app.js");
-const detailStyles = ["online-status.css", "statistics.css", "statistics-charts.css", "island-designs.css", "island-weather.css", "longest-route.css", "scoreboard.css", "resource-feedback.css", "event-notice.css", "cheat-notice.css", "board-effects.css", "ambient-island.css", "interactions.css", "development-art.css"];
+const detailStyles = ["online-status.css", "statistics.css", "statistics-charts.css", "island-designs.css", "island-weather.css", "reactions.css", "longest-route.css", "scoreboard.css", "resource-feedback.css", "event-notice.css", "cheat-notice.css", "board-effects.css", "ambient-island.css", "interactions.css", "development-art.css"];
 const artwork = new Set([
   "terrain-atlas-v4.jpg", "sea-v4.jpg", "buildings-v4.png", "harbor-atlas-v3.png", "boats-directions-v1.png",
   "building-designs-v1.png", "building-previews-3d-v1.png",

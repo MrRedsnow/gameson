@@ -86,13 +86,16 @@ after(async () => { await Promise.allSettled(publicationRetries); db.close(); de
 
 // Model a hibernation wake-up: only the socket attachment and the last
 // automatic ping response survive. The Worker must verify the seat against D1.
-function connectedPlayer({ lobbyId, token }) {
+function socketSeat({ lobbyId, token }) {
   const { members, revision } = db.prepare("SELECT members, revision FROM catan_lobbies WHERE id = ?").get(lobbyId);
   const tokenHash = createHash("sha256").update(token).digest("hex");
   const memberId = JSON.parse(members).find(member => member.tokenHash === tokenHash).id;
-  const seat = { lobbyId, memberId, tokenHash, revision };
+  return { lobbyId, memberId, tokenHash, revision };
+}
+function connectedPlayer(session) {
+  const seat = socketSeat(session);
   const socket = { readyState: WebSocket.OPEN, deserializeAttachment: () => seat, ping: new Date() };
-  liveRooms.set(lobbyId, new CatanLobbyLive({
+  liveRooms.set(seat.lobbyId, new CatanLobbyLive({
     getWebSockets: () => [socket], setWebSocketAutoResponse() {},
     getWebSocketAutoResponseTimestamp: () => socket.ping,
   }, { DB: globalThis.catanTestDB }));
@@ -177,6 +180,39 @@ test("zu zweit startet die kleine Insel automatisch und manuell, bei Gleichstand
     assert.equal(resolved.game.phase, "setup_settlement");
     assert.equal(confirmed(await get(guest.session)).game.phase, "setup_settlement");
   }
+});
+
+test("after hibernation reactions recheck player tokens, bound bursts per seat and stop on a finished game", async () => {
+  const host = await create("Reaktionen nach Pause");
+  const { lobbyId } = host.session;
+  const guest = confirmed(await join(lobbyId, "Ben"));
+  const { game } = confirmed(await command(host.session, "start")).state;
+  const seat = socketSeat(host.session);
+  const peer = socketSeat(guest.session);
+  const socket = attachment => {
+    const messages = [];
+    return { readyState: WebSocket.OPEN, deserializeAttachment: () => attachment, messages,
+      send(data) { messages.push(JSON.parse(data)); } };
+  };
+  const origin = socket(seat), tab = socket(seat), receiver = socket(peer);
+  const expired = socket({ ...seat, tokenHash: peer.tokenHash });
+  let queries = 0;
+  const DB = { prepare(sql) { queries++; return globalThis.catanTestDB.prepare(sql); } };
+  const wake = () => new CatanLobbyLive({
+    getWebSockets: () => [origin, tab, receiver, expired], setWebSocketAutoResponse() {},
+  }, { DB });
+  const room = wake();
+  const message = JSON.stringify({ type: "reaction", gameId: game.id, reaction: "pleading" });
+  await room.webSocketMessage(expired, message);
+  assert.equal(receiver.messages.length, 0);
+  for (let i = 0; i < 80; i++) await room.webSocketMessage(i % 2 ? origin : tab, message);
+  assert.equal(queries, 1, "Only the cold wake reads the lobby.");
+  assert.ok(receiver.messages.length >= 8 && receiver.messages.length < 32);
+  assert.equal(expired.messages.length, 0);
+  const received = receiver.messages.length;
+  db.prepare("UPDATE catan_lobbies SET game = json_set(game, '$.phase', 'finished') WHERE id = ?").run(lobbyId);
+  await wake().webSocketMessage(origin, message);
+  assert.equal(receiver.messages.length, received);
 });
 
 test("concurrent HTTP refreshes settle an expired attempt once if the live alarm was missed", async () => {

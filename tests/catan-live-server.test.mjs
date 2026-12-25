@@ -131,6 +131,51 @@ test("spectator lists follow authenticated player sockets, independently of save
   pending.socket.close();
 });
 
+test("reactions travel between players without echo, history, spoofed identity or cross-lobby messages", async () => {
+  const host = await create("Reaktionen");
+  const guest = await join(host.session, "Ben");
+  const third = await join(host.session, "Clara");
+  const other = await create("Andere Reaktionen");
+  const started = (await command(host.session, "start")).body.state;
+  const gameId = started.game.id;
+  const live = await Promise.all([host, guest, third, other].map(seat => connect(seat.session)));
+  const [anna, ben, clara, stranger] = live;
+  await Promise.all(live.map(client => client.next(message => message.type === "hello")));
+  const pending = await connect(host.session, null);
+  const reaction = (reaction, playerId) => ({ type: "reaction", gameId, reaction, playerId });
+  const a = host.state.me.id, b = guest.state.me.id;
+  const receive = client => client.next(message => message.type === "reaction");
+  const reactions = client => client.messages.map(message => message.value).filter(message => message.type === "reaction");
+
+  anna.send({ ...reaction("angry", b), gameId: "old-round" });
+  anna.send(reaction("invalid", b));
+  anna.send({ ...reaction("smug", b), name: "Ben", color: "red" });
+  ben.send(reaction("despair", a));
+  assert.deepEqual(await receive(anna), reaction("despair", b));
+  assert.deepEqual(await receive(ben), reaction("smug", a));
+  assert.deepEqual(new Set([await receive(clara), await receive(clara)]), new Set([reaction("smug", a), reaction("despair", b)]));
+  assert.deepEqual(reactions(anna), [reaction("despair", b)]);
+  assert.deepEqual(reactions(ben), [reaction("smug", a)]);
+  assert.deepEqual(reactions(stranger), []);
+  assert.deepEqual(reactions(pending), []);
+  pending.send(reaction("love", a));
+  assert.equal((await pending.next()).type, "revoked");
+
+  const fresh = await connect(guest.session);
+  assert.equal((await fresh.next()).type, "hello");
+  const burst = ["angry", "smug", "despair", "pleading", "cheer", "love", "love"];
+  for (const emoji of burst) anna.send({ type: "reaction", gameId, reaction: emoji });
+  for (const emoji of burst) {
+    for (const peer of [ben, clara, fresh]) assert.deepEqual(await receive(peer), reaction(emoji, a));
+  }
+  assert.equal(reactions(anna).length, 1);
+  assert.equal(reactions(stranger).length, 0);
+  const after = (await get(host.session)).body;
+  assert.equal(after.lobby.revision, started.lobby.revision);
+  assert.deepEqual(after.game, started.game);
+  for (const client of [...live, fresh]) client.socket.close();
+});
+
 test("four clients receive builds, public cheat reports and automatic settlement with private receipts", async () => {
   const a = await create("Vier Live-Geräte"); const b = await join(a.session, "Ben"); const c = await join(a.session, "Clara"); const d = await join(a.session, "David");
   const seats = [a, b, c, d];

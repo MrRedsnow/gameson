@@ -24,6 +24,7 @@ import { CATAN_MENU_PATH } from "@/lib/catan-ux";
 import { CATAN_DEFAULT_PLAYER_TIER, CATAN_MAX_PLAYERS, CATAN_PLAYER_MODES, CATAN_PLAYER_TIERS, isCatanPlayerMode, type CatanPlayerTier } from "@/lib/catan-player-count";
 import { describeLobby, parseGameSession, resolveOnlineGameStartup, type GameSession } from "@/lib/game-session";
 import { startCatanLive, type CatanLiveConnection } from "@/lib/catan-live-client";
+import { createCatanReactions, type CatanReactions } from "@/lib/catan-reactions";
 import type { CatanListedRound, CatanLobbyOverview, CatanLobbyState } from "@/lib/catan-live";
 import { CATAN_MAP_THEMES, CATAN_MAP_THEME_LABELS, DEFAULT_CATAN_MAP_THEME, isCatanMapTheme } from "@/lib/catan-map-theme";
 import { CATAN_TIMES_OF_DAY, CATAN_TIME_OF_DAY_HELP, CATAN_TIME_OF_DAY_LABELS, DEFAULT_CATAN_TIME_OF_DAY, isCatanTimeOfDay, withServerOffset } from "@/lib/catan-time-of-day";
@@ -292,6 +293,7 @@ function CatanEntry() {
   const unsavedColor = useRef<number | null | undefined>(undefined);
   const stateRef = useRef<LobbyState | null>(null); const locked = useRef(false);
   const liveRef = useRef<{ session: GameSession; connection: CatanLiveConnection } | null>(null);
+  const [reactions, setReactions] = useState<CatanReactions>();
   const pendingLeave = useRef<{ session: GameSession; completed: boolean } | null>(null);
   const completeOnlineLeave = useCallback(() => {
     setSession(null); setState(null); stateRef.current = null;
@@ -369,10 +371,13 @@ function CatanEntry() {
   }, [acceptState]);
   useEffect(() => {
     if (!session) return;
+    const channel = createCatanReactions((gameId, reaction) => live.sendReaction(gameId, reaction));
     const live = startCatanLive(session, {
       initialState: stateRef.current ?? undefined,
       onState: (next, { baseline }) => acceptState(next, baseline),
       onConnection: setConnected,
+      onReaction: channel.receive,
+      onReactionReady: ready => setReactions(ready ? channel : undefined),
       onRevoked: (_status, message) => {
         if (pendingLeave.current?.session === session) {
           pendingLeave.current.completed = true;
@@ -564,6 +569,7 @@ function CatanEntry() {
       <Button className="catan-primary" onClick={() => setUnlocked(actor)}>Ich bin {localGame.players.find((p) => p.id === actor)!.name}</Button>
     </section> : active ? <CatanGameUI key={localGame ? `${localGame.id}-${viewActor}` : state!.game!.id}
       online={localGame ? undefined : state?.online}
+      reactions={localGame ? undefined : reactions}
       onAbortVote={localGame ? undefined : vote => post("abortVote", { gameId: active.id, vote })}
       spectatorSetting={!localGame && (state?.game?.phase !== "finished" || state.lobby.spectatorsAllowed) ? spectatorSetting : undefined}
       game={localGame ? catanView(localGame, viewActor!) : state!.game!} defaultMapTheme={gameMapTheme} defaultTimeOfDay={localGame ? DEFAULT_CATAN_TIME_OF_DAY : timeOfDay} serverOffsetMs={localGame ? undefined : state?.serverOffsetMs} animationBaseline={animationBaseline} send={localGame ? sendLocal : (move) => post("move", { move })} busy={busy || Boolean(session && !connected)} local={Boolean(localGame)} offline={Boolean(session && !connected)} afterNotificationSequence={localGame ? localSeen[viewActor!] ?? localGame.sequence : undefined} onActivityRead={localGame ? readLocalActivity : undefined} onHide={() => { buildHandoff.finish(); setUnlocked(null); }} onRematch={localGame ? () => { buildHandoff.finish(); setNames([...localGame.players].sort((a, b) => a.color - b.color).map((p) => p.name)); setTarget(localGame.targetPoints); setLocalGame(null); setMode("local"); store(LOCAL_KEY, null); setLocalSaved(false); } : isHost ? () => void post("reset") : undefined} /> : state ? <>
