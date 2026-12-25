@@ -499,6 +499,7 @@ export function CatanGameUI({ game, send: sendAction, busy: externalBusy, local,
       <section className="catan-screen catan-island-screen" inert={activeMenu !== null}>
         <div className="catan-island-canvas">
           <CatanBoard key={game.mapVote?.id ?? "accepted"} game={game} mode={mode} choices={choices} selected={selected} onSelect={selectPlace} disabled={busy} onInspect={sounds.preview} menuOpen={activeMenu !== null} islandVisible animationBaseline={animationBaseline} ambientEnabled={ambient.enabled} waterEnabled={water.enabled} winterEnabled={winterEnabled} timeOfDay={timeOfDay.override ?? defaultTimeOfDay} serverOffsetMs={serverOffsetMs} seaTarget={seaTarget} controlsTarget={controlsTarget} fullscreen={expanded}
+            mapPings={me && !finished ? { local, reactions, showOthers: interactions.showOtherReactions ?? true, hidden: scoreboardOpen } : undefined}
             endTour={endTour} newDesigns={designs.unseen.length} buildingStyle={designs.building} buildingStyle3d={designs.building3d}
             shipStyle={designs.ship} weatherEnabled={designs.weather}
             viewControls={{ ...viewControls, settingsId: `${menuId}-einstellungen`, settingsOpen: activeMenu === "einstellungen",

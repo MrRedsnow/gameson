@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { Anchor, LocateFixed, Settings } from "lucide-react";
+import { Anchor, LocateFixed, MapPin, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PLAYER_COLORS, RESOURCE_INFO, type CatanAction, type CatanView, type Hex, type Resource } from "@/lib/catan";
 import { islandOverviewFit, islandProjection, type BoardCameraFrame } from "@/lib/catan-camera";
@@ -18,6 +18,7 @@ import { DEFAULT_CATAN_TIME_OF_DAY, type CatanTimeOfDay } from "@/lib/catan-time
 import { buildingTarget } from "./three/building-layout";
 import { useMap } from "./map/use-map";
 import { webglCameraFrames } from "./resource-flights";
+import { MapPingLayer, MapPingTarget, type MapPingHandle, type MapPingOptions } from "./map-pings";
 import { useBoardCamera } from "./use-board-camera";
 import { useConstructionPlayback } from "./use-construction-playback";
 import { CatanSeaBackground } from "./sea-background";
@@ -170,12 +171,12 @@ const HexNumber = memo(function HexNumber({ artId, hex, blocked = false, tilted 
   </> : null;
 });
 
-export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, onInspect, fullscreen = false, menuOpen = false, islandVisible = true, animationBaseline = 0, ambientEnabled: ambientChoice = true, waterEnabled: waterChoice = true, winterEnabled = false, endTour, newDesigns = 0, weatherEnabled = true, buildingStyle = "classic", buildingStyle3d = buildingStyle, shipStyle = "classic", timeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs, viewControls, seaTarget, controlsTarget, ambientPreviewKind, ambientPreviewAtmosphere = false }: {
+export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, onInspect, fullscreen = false, menuOpen = false, islandVisible = true, animationBaseline = 0, ambientEnabled: ambientChoice = true, waterEnabled: waterChoice = true, winterEnabled = false, endTour, newDesigns = 0, weatherEnabled = true, buildingStyle = "classic", buildingStyle3d = buildingStyle, shipStyle = "classic", timeOfDay = DEFAULT_CATAN_TIME_OF_DAY, serverOffsetMs, viewControls, seaTarget, controlsTarget, mapPings, ambientPreviewKind, ambientPreviewAtmosphere = false }: {
   game: CatanView; mode: BoardMode; choices: number[]; selected: number | null;
   onSelect: (id: number) => void; disabled: boolean; onInspect?: (resource: Resource) => void; fullscreen?: boolean; menuOpen?: boolean; islandVisible?: boolean; animationBaseline?: number; ambientEnabled?: boolean; waterEnabled?: boolean; seaTarget?: HTMLElement | null; controlsTarget?: HTMLElement | null;
   viewControls?: ViewControls & { settingsId: string; settingsOpen: boolean; openSettings: () => void }; ambientPreviewKind?: AmbientKind; ambientPreviewAtmosphere?: boolean; winterEnabled?: boolean;
   endTour?: () => void; newDesigns?: number; weatherEnabled?: boolean; buildingStyle?: CatanBuildingStyle; buildingStyle3d?: CatanBuildingStyle; shipStyle?: CatanShipStyle;
-  timeOfDay?: CatanTimeOfDay; serverOffsetMs?: number;
+  timeOfDay?: CatanTimeOfDay; serverOffsetMs?: number; mapPings?: MapPingOptions;
 }) {
   const artId = `catan-${useId().replace(/:/g, "")}`;
   const time = useIslandTime(viewControls?.view === "simple" || viewControls?.view === "detailed", timeOfDay, serverOffsetMs);
@@ -222,6 +223,12 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const [size, setSize] = useState({ width: 360, height: 300, measured: false });
   const [worldSize, setWorldSize] = useState({ width: 360, height: 300, measured: false });
   const [inspect, setInspect] = useState<BoardInspection | null>(null);
+  const pingLayer = useRef<MapPingHandle>(null);
+  const pingToggle = useRef<HTMLButtonElement>(null);
+  const [pingMode, setPingMode] = useState<"tap" | "keyboard" | null>(null);
+  const closePing = useCallback(() => setPingMode(null), []);
+  const canPing = mapPings?.local || !!mapPings?.reactions;
+  if (pingMode && (!canPing || menuOpen || mapPings?.hidden)) setPingMode(null);
   const cameraFrameRef = useRef<HTMLDivElement>(null);
   const mapLayerRef = useRef<HTMLDivElement>(null);
   const panClip = useRef("");
@@ -266,6 +273,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   useLayoutEffect(() => () => touchLayer("release", 0), [touchLayer, tilted, islandVisible, webgl]);
 
   const paintCamera = useCallback((frame: BoardCameraFrame, base: BoardCameraFrame | null, layerOnly: boolean) => {
+    pingLayer.current?.paint(frame);
     const svg = svgRef.current;
     if (svg) {
       if (webgl) webglCameraFrames.set(svg, frame);
@@ -462,7 +470,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   const unlockLabel = newDesigns === 1 ? "Ein neues Inseldesign freigeschaltet" : `${newDesigns} neue Inseldesigns freigeschaltet`;
   const seaSurface = <CatanSeaBackground width={seaViewport.width} height={seaViewport.height} size={Math.max(seaViewport.width, seaViewport.height)} x={0} y={0} active={islandVisible && seaViewport.measured} ambientEnabled={false} waterEnabled={false} />;
   // Only the controls move into the shared toolbar; the camera and map stay mounted.
-  const controls = <div className="catan-board-controls">
+  const controls = <><div className="catan-board-controls">
     {viewControls && <Button type="button" variant="outline" size="icon" className="catan-settings-button"
       data-catan-menu-trigger="einstellungen" data-catan-view={viewControls.view} aria-busy={loading}
       aria-label="Einstellungen öffnen" title={newDesigns ? unlockLabel : "Einstellungen"} aria-haspopup="dialog"
@@ -472,7 +480,15 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
       {newDesigns > 0 && <span className="catan-unlock"><span aria-hidden="true">{newDesigns}</span><span id={`${artId}-unlocks`} className="sr-only" role="status">{unlockLabel}</span></span>}
     </Button>}
     <Button type="button" variant="outline" size="icon" className="catan-map-overview" aria-label="Ganze Insel anzeigen und zentrieren" title="Ganze Insel zentrieren" onClick={() => { reset(); setInspect(null); }}><LocateFixed /></Button>
-  </div>;
+  </div>
+    {mapPings && <Button ref={pingToggle} type="button" className="catan-map-ping-toggle" variant="ghost" size="icon"
+      disabled={!canPing} aria-label="Karten-Ping" aria-pressed={!!pingMode}
+      title={!canPing ? "Karten-Pings benötigen eine Live-Verbindung" : pingMode ? "Karten-Ping abbrechen" : "Stelle auf der Karte markieren"}
+      onClick={event => {
+        setInspect(null);
+        setPingMode(pingMode ? null : event.detail === 0 ? "keyboard" : "tap");
+      }}><MapPin /></Button>}
+  </>;
   return <section className="catan-board-panel" aria-label="Catan-Spielbrett">
     <span className="sr-only" id={navigationHintId}>Insel verschieben. Mit zwei Fingern, dem Mausrad oder den Tasten Plus und Minus zoomen.</span>
     {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex -- The map viewport groups selectable targets and handles keyboard zoom. */}
@@ -590,9 +606,13 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         </g>
         </g>
       </svg>
-      </div></div>
+      </div>
+      {mapPings && <MapPingLayer key={game.id} ref={pingLayer} game={game} options={mapPings} bounds={boardBounds}
+        size={{ ...size, islandFit }} tilted={tilted} />}
+      </div>
       <IslandWeather gameId={game.id} active={weatherEnabled && scenicMotion} night={tilted && time === "night"} serverOffsetMs={serverOffsetMs} />
-      {viewControls?.notice && !viewControls.settingsOpen && <p className="catan-board-field-info" role="status">{viewControls.notice}</p>}
+      {pingMode && <MapPingTarget toggle={pingToggle} ground={world} layer={pingLayer} keyboard={pingMode === "keyboard"} close={closePing} />}
+      {!pingMode && viewControls?.notice && !viewControls.settingsOpen && <p className="catan-board-field-info" role="status">{viewControls.notice}</p>}
       {inspectedBuilding?.building && inspectedOwner && <p
         ref={infoRef}
         id={infoId}

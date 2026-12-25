@@ -1,7 +1,7 @@
 import type { CatanPhase, CatanView } from "./catan";
 import type { CatanMapTheme } from "./catan-map-theme";
 import type { CatanPlayerMode, CatanPlayerTier } from "./catan-player-count";
-import type { CatanReaction, CatanReactionEvent } from "./catan-reactions";
+import type { CatanMapPingEvent, CatanReactionEvent } from "./catan-reactions";
 import type { CatanTimeOfDay } from "./catan-time-of-day";
 
 export type CatanLobbyPlayer = { id: string; name: string; preferredColor?: number };
@@ -43,12 +43,15 @@ export type CatanListedRound = CatanLobbyOverview["rounds"][number] & { lobbyId:
 
 export type CatanSpectatorState = { serverNow: number; lobby: CatanPublicLobby; game: CatanView };
 
+export type CatanTransientMessage =
+  | ({ type: "reaction" } & Omit<CatanReactionEvent, "playerId">)
+  | ({ type: "map_ping"; mapId?: string } & Omit<CatanMapPingEvent, "playerId">);
 export type CatanLiveClientMessage =
   | { type: "authenticate"; token: string }
   | { type: "ping" }
-  | { type: "reaction"; gameId: string; reaction: CatanReaction };
+  | CatanTransientMessage;
 export type CatanLiveServerMessage =
   | { type: "hello" | "state"; state: CatanLobbyState }
   | { type: "pong" }
-  | ({ type: "reaction" } & CatanReactionEvent)
+  | (CatanTransientMessage & { playerId: string })
   | { type: "revoked"; status: 401 | 404; message: string };

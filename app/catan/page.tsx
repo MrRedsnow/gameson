@@ -371,12 +371,16 @@ function CatanEntry() {
   }, [acceptState]);
   useEffect(() => {
     if (!session) return;
-    const channel = createCatanReactions((gameId, reaction) => live.sendReaction(gameId, reaction));
+    const channel = createCatanReactions(
+      (gameId, reaction) => live.sendReaction(gameId, reaction),
+      (gameId, x, y) => live.sendMapPing(gameId, x, y),
+    );
     const live = startCatanLive(session, {
       initialState: stateRef.current ?? undefined,
       onState: (next, { baseline }) => acceptState(next, baseline),
       onConnection: setConnected,
       onReaction: channel.receive,
+      onMapPing: channel.receiveMapPing,
       onReactionReady: ready => setReactions(ready ? channel : undefined),
       onRevoked: (_status, message) => {
         if (pendingLeave.current?.session === session) {

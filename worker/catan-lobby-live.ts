@@ -1,8 +1,8 @@
 import { catanWakeAt } from "../lib/catan-online-server";
 import { authenticateCatanToken, catanLobbyGame, catanLobbyMembers, catanLobbyView, readActiveCatanLobby, readCatanLobby, type CatanLobby, type CatanLobbyDatabase } from "../lib/catan-lobby-server";
-import type { CatanLiveServerMessage } from "../lib/catan-live";
+import type { CatanLiveServerMessage, CatanTransientMessage } from "../lib/catan-live";
 import type { CatanLobbyPublication } from "../lib/catan-live-server";
-import { isCatanReaction, type CatanReaction } from "../lib/catan-reactions";
+import { isCatanReaction, isMapPingCoordinate } from "../lib/catan-reactions";
 
 type LiveSocket = WebSocket & { serializeAttachment(value: unknown): void; deserializeAttachment(): Attachment | null };
 type Attachment = { lobbyId: string; deadline: number; revision: number; memberId?: string; tokenHash?: string; authenticatedAt?: number };
@@ -17,14 +17,16 @@ type LiveContext = {
   };
 };
 type LiveEnv = { DB: CatanLobbyDatabase };
-type ReactionSeat = { tokenHash: string; nextAt: number };
+type ReactionSeat = { tokenHash: string; nextAt: Record<CatanTransientMessage["type"], number> };
 const AUTH_TIMEOUT_MS = 10000;
 // Clients ping every 30 seconds. Allow for background timer throttling, but never
 // advertise a half-open connection indefinitely after a network interruption.
 const PRESENCE_TIMEOUT_MS = 90000;
 const SCHEDULED_LOBBY = "pendingCheatLobby";
-const REACTION_INTERVAL_MS = 80;
-const REACTION_BURST = 16;
+const REACTION_LIMITS = {
+  reaction: { intervalMs: 80, burst: 16 },
+  map_ping: { intervalMs: 500, burst: 3 },
+};
 
 /** Public changes are broadcast through one hibernating object per lobby. D1 owns all mutations. */
 export class CatanLobbyLive {
@@ -32,7 +34,7 @@ export class CatanLobbyLive {
   private latest: CatanLobby | null = null;
   private revision = 0;
   private lobbyId: string | null = null;
-  private reactionRound?: { revision: number; gameId: string; players: Map<string, ReactionSeat> };
+  private reactionRound?: { revision: number; gameId: string; mapId?: string; players: Map<string, ReactionSeat> };
 
   constructor(private ctx: LiveContext, private env: LiveEnv) {
     for (const socket of ctx.getWebSockets()) {
@@ -88,7 +90,7 @@ export class CatanLobbyLive {
     }
   }
 
-  private async relayReaction(origin: LiveSocket, sender: Attachment, gameId: string, reaction: CatanReaction) {
+  private async relayReaction(origin: LiveSocket, sender: Attachment, message: CatanTransientMessage) {
     if (!sender.memberId || !sender.tokenHash || sender.lobbyId !== this.lobbyId) return;
     // Rebuild the audience once per revision, including after hibernation.
     // A flurry of taps never parses the board repeatedly or writes game state.
@@ -102,23 +104,26 @@ export class CatanLobbyLive {
       const players = new Map<string, ReactionSeat>();
       for (const { id, tokenHash } of catanLobbyMembers(lobby)) {
         if (!game.players.some(player => player.id === id)) continue;
-        players.set(id, { tokenHash, nextAt: previous?.get(id)?.nextAt ?? 0 });
+        players.set(id, { tokenHash, nextAt: previous?.get(id)?.nextAt ?? { reaction: 0, map_ping: 0 } });
       }
-      this.reactionRound = { revision: lobby.revision, gameId: game.id, players };
+      this.reactionRound = { revision: lobby.revision, gameId: game.id, mapId: game.mapVote?.id, players };
     }
     const round = this.reactionRound;
     const player = round.players.get(sender.memberId);
-    if (round.gameId !== gameId || player?.tokenHash !== sender.tokenHash) return;
+    if (round.gameId !== message.gameId || player?.tokenHash !== sender.tokenHash) return;
+    if (message.type === "map_ping" && round.mapId !== message.mapId) return;
     // Allow rapid bursts, sharing the budget across all tabs for one seat.
     const now = Date.now();
-    if (player.nextAt - now >= REACTION_INTERVAL_MS * REACTION_BURST) return;
-    player.nextAt = Math.max(now, player.nextAt) + REACTION_INTERVAL_MS;
+    const { intervalMs, burst } = REACTION_LIMITS[message.type];
+    const nextAt = player.nextAt[message.type];
+    if (nextAt - now >= intervalMs * burst) return;
+    player.nextAt[message.type] = Math.max(now, nextAt) + intervalMs;
     for (const socket of this.ctx.getWebSockets()) {
       if (socket === origin || socket.readyState !== WebSocket.OPEN) continue;
       const target = socket.deserializeAttachment();
       if (!target?.memberId || !target.tokenHash || target.lobbyId !== sender.lobbyId ||
           round.players.get(target.memberId)?.tokenHash !== target.tokenHash) continue;
-      this.send(socket, { type: "reaction", gameId, playerId: sender.memberId, reaction });
+      this.send(socket, { ...message, playerId: sender.memberId });
     }
   }
 
@@ -185,7 +190,7 @@ export class CatanLobbyLive {
   async webSocketMessage(socket: LiveSocket, message: string | ArrayBuffer) {
     return this.serial(async () => {
       if (typeof message !== "string" || message.length > 512) { this.revoke(socket, 401); return; }
-      let parsed: { type?: unknown; token?: unknown; gameId?: unknown; reaction?: unknown };
+      let parsed: { type?: unknown; token?: unknown; gameId?: unknown; reaction?: unknown; mapId?: unknown; x?: unknown; y?: unknown };
       try { parsed = JSON.parse(message); if (!parsed || typeof parsed !== "object") throw new Error("Invalid message"); }
       catch { this.revoke(socket, 401); return; }
       const attachment = socket.deserializeAttachment();
@@ -194,7 +199,12 @@ export class CatanLobbyLive {
         if (parsed.type === "ping") this.send(socket, { type: "pong" });
         else if (parsed.type === "reaction") {
           if (typeof parsed.gameId === "string" && isCatanReaction(parsed.reaction)) {
-            await this.relayReaction(socket, attachment, parsed.gameId, parsed.reaction);
+            await this.relayReaction(socket, attachment, { type: "reaction", gameId: parsed.gameId, reaction: parsed.reaction });
+          }
+        } else if (parsed.type === "map_ping") {
+          const { gameId, mapId, x, y } = parsed;
+          if (typeof gameId === "string" && (mapId === undefined || typeof mapId === "string") && isMapPingCoordinate(x) && isMapPingCoordinate(y)) {
+            await this.relayReaction(socket, attachment, { type: "map_ping", gameId, mapId, x, y });
           }
         } else { try { socket.close(1008, "Ungültige Live-Nachricht"); } catch { /* Already closed. */ } }
         return;

@@ -41,7 +41,7 @@ class Socket {
 function harness(t, { unavailable = false, initialState = null, autoHttp = false, random = .5 } = {}) {
   let now = 0; let timerId = 0; let wake = null;
   const timers = new Map(); const sockets = []; const attempts = []; const requests = [];
-  const received = []; const connections = []; const revoked = []; const reactionReady = []; const reactions = [];
+  const received = []; const connections = []; const revoked = []; const reactionReady = []; const reactions = []; const mapPings = [];
   const environment = {
     origin: "https://gameson.test",
     createSocket(url) { attempts.push({ url, at: now }); if (unavailable) return null; const socket = new Socket(); sockets.push(socket); return socket; },
@@ -64,11 +64,12 @@ function harness(t, { unavailable = false, initialState = null, autoHttp = false
     onConnection(value) { connections.push(value); },
     onReactionReady(value) { reactionReady.push(value); },
     onReaction(value) { reactions.push(value); },
+    onMapPing(value) { mapPings.push(value); },
     onRevoked(status, message) { revoked.push({ status, message }); },
   }, environment);
   t.after(() => controller.dispose());
   return {
-    controller, timers, sockets, attempts, requests, received, connections, revoked, reactionReady, reactions,
+    controller, timers, sockets, attempts, requests, received, connections, revoked, reactionReady, reactions, mapPings,
     respond(index, value, status = 200) { requests[index].resolve({ ok: status >= 200 && status < 300, status, json: async () => value }); return flush(); },
     fail(index) { requests[index].reject(new Error("Offline")); return flush(); },
     async advanceTo(time) {
@@ -175,6 +176,49 @@ test("reactions require an authenticated socket, preserve repeated taps and neve
   assert.equal(send("island", "smug"), false);
   assert.equal(send("next", "smug"), true);
   assert.deepEqual(env.reactions, [event, event, another]);
+});
+
+test("map pings require a live player, current map and normalized coordinates", t => {
+  const env = harness(t);
+  const socket = env.sockets[0];
+  const send = env.controller.sendMapPing;
+  const event = { gameId: "island", playerId: "b", x: 0, y: 1 };
+  const vote = playing(1);
+  vote.game.phase = "map_vote";
+  vote.game.mapVote = { id: "proposal" };
+  const frame = { type: "map_ping", mapId: "proposal", ...event };
+  socket.open();
+  socket.receive(frame);
+  assert.equal(send("island", 0, 1), false);
+  socket.receive({ type: "hello", state: vote });
+  assert.equal(send("old", 0, 1), false);
+  for (const invalid of [-.01, 1.01, null, NaN, Infinity, "0.5", [1]]) {
+    assert.equal(send("island", invalid, .5), false);
+    assert.equal(send("island", .5, invalid), false);
+    socket.receive({ ...frame, x: invalid });
+    socket.receive({ ...frame, y: invalid });
+  }
+  for (const invalid of [{ gameId: "old" }, { playerId: "other" }, { mapId: "old" }, { mapId: undefined }]) {
+    socket.receive({ ...frame, ...invalid });
+  }
+  assert.equal(send("island", .25, .75), true);
+  assert.deepEqual(socket.sent.slice(1), [{ type: "map_ping", gameId: "island", mapId: "proposal", x: .25, y: .75 }]);
+  assert.deepEqual(env.mapPings, []);
+  socket.receive(frame);
+  assert.deepEqual(env.mapPings, [event]);
+  socket.receive({ type: "state", state: playing(2) });
+  socket.receive(frame);
+  assert.equal(send("island", 0, 1), true);
+  assert.deepEqual(socket.sent.at(-1), { type: "map_ping", gameId: "island", x: 0, y: 1 });
+  socket.receive({ type: "map_ping", ...event });
+  const final = playing(3);
+  final.game.phase = "finished";
+  socket.receive({ type: "state", state: final });
+  socket.receive({ type: "map_ping", ...event });
+  assert.equal(send("island", 0, 1), false);
+  assert.deepEqual(env.mapPings, [event, event]);
+  assert.deepEqual(env.reactions, []);
+  assert.equal(env.requests.length, 1);
 });
 
 test("a failed reaction send disables only push and reconnects without replaying old reactions", async t => {

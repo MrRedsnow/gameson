@@ -176,6 +176,45 @@ test("reactions travel between players without echo, history, spoofed identity o
   for (const client of [...live, fresh]) client.socket.close();
 });
 
+test("map pings are temporary, bound to the current island and limited per player", async () => {
+  const host = await create("Karten-Ping");
+  const guest = await join(host.session, "Ben");
+  const other = await create("Andere Insel");
+  const started = (await command(host.session, "start")).body.state;
+  const live = await Promise.all([host, guest, other].map(seat => connect(seat.session)));
+  const [anna, ben, outsider] = live;
+  await Promise.all(live.map(client => client.next(message => message.type === "hello")));
+  const ping = { type: "map_ping", gameId: started.game.id, mapId: started.game.mapVote.id, x: .25, y: .75 };
+  const received = client => client.messages.filter(({ value }) => value.type === "map_ping").map(({ value }) => value);
+  const pending = await connect(host.session, null);
+  for (const invalid of [{ gameId: "old" }, { mapId: "old" }, { mapId: undefined }, { x: -.01 }, { y: 1.01 }, { x: "1" }, { y: null }]) {
+    anna.send({ ...ping, ...invalid });
+  }
+  anna.send({ ...ping, playerId: guest.state.me.id, name: "Ben", color: "red" });
+  assert.deepEqual(await ben.next(), { ...ping, playerId: host.state.me.id });
+  assert.deepEqual(received(anna), []);
+  assert.deepEqual(received(outsider), []);
+  assert.deepEqual(received(pending), []);
+  pending.send(ping);
+  assert.equal((await pending.next()).type, "revoked");
+
+  const fresh = await connect(guest.session);
+  assert.equal((await fresh.next()).type, "hello");
+  for (let i = 0; i < 20; i++) anna.send({ ...ping, x: 0, y: 1 });
+  // A reaction follows the burst over the same socket, using a separate budget.
+  anna.send({ type: "reaction", gameId: ping.gameId, reaction: "love" });
+  for (const client of [ben, fresh]) await client.next(message => message.type === "reaction");
+  assert.ok(received(fresh).length > 0 && received(fresh).length < 20);
+  assert.deepEqual(received(fresh), received(ben).slice(1));
+  assert.ok(received(fresh).every(({ x, y }) => x === 0 && y === 1));
+  ben.send(ping);
+  assert.deepEqual(await anna.next(), { ...ping, playerId: guest.state.me.id });
+  const after = (await get(host.session)).body;
+  assert.equal(after.lobby.revision, started.lobby.revision);
+  assert.deepEqual(after.game, started.game);
+  for (const client of [...live, fresh]) client.socket.close();
+});
+
 test("four clients receive builds, public cheat reports and automatic settlement with private receipts", async () => {
   const a = await create("Vier Live-Geräte"); const b = await join(a.session, "Ben"); const c = await join(a.session, "Clara"); const d = await join(a.session, "David");
   const seats = [a, b, c, d];

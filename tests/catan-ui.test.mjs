@@ -230,6 +230,16 @@ test("zeigt fünf angeheftete Menübereiche mit sprechenden Gruppen", () => {
   assert.doesNotMatch(html, /catan-board-selection|Vorheriger Bauplatz|Nächster Bauplatz/);
 });
 
+test("Karten-Pings sind lokal oder mit Live-Verbindung verfügbar und fehlen bei Zuschauern und nach Spielende", () => {
+  const game = foundedGame();
+  const local = ui(game, "a", { local: true });
+  assert.equal(isDisabled(local, "Karten-Ping"), false);
+  assert.equal(attribute(labelledButton(local, "Karten-Ping"), "aria-pressed"), "false");
+  assert.equal(isDisabled(ui(game, "b"), "Karten-Ping"), true);
+  assert.doesNotMatch(ui(game, null), /catan-map-ping-toggle/);
+  assert.doesNotMatch(ui({ ...game, phase: "finished", winner: "a" }, "b"), /catan-map-ping-toggle/);
+});
+
 test("zeigt die Person am Zug, Würfel und eigene Punkte in der Statusleiste", () => {
   let game = foundedGame();
   const active = game.players[game.currentPlayer].id; const other = game.players.find((p) => p.id !== active).id;

@@ -1,5 +1,5 @@
-import type { CatanLobbyState, CatanLiveClientMessage, CatanLiveServerMessage } from "./catan-live";
-import { isCatanReaction, type CatanReaction, type CatanReactionEvent } from "./catan-reactions";
+import type { CatanLobbyState, CatanTransientMessage, CatanLiveServerMessage } from "./catan-live";
+import { isCatanReaction, isMapPingCoordinate, type CatanMapPingEvent, type CatanReaction, type CatanReactionEvent } from "./catan-reactions";
 import type { GameSession } from "./game-session";
 
 const POLL_MS = 2500;
@@ -20,6 +20,7 @@ export type CatanLiveCallbacks = {
   onConnection: (connected: boolean) => void;
   onReactionReady?: (ready: boolean) => void;
   onReaction?: (event: CatanReactionEvent) => void;
+  onMapPing?: (event: CatanMapPingEvent) => void;
   onRevoked: (status: 401 | 404, message: string) => void;
 };
 
@@ -37,6 +38,7 @@ export type CatanLiveEnvironment = {
 export type CatanLiveConnection = {
   refresh: (options?: { baseline?: boolean }) => Promise<void>;
   sendReaction: (gameId: string, reaction: CatanReaction) => boolean;
+  sendMapPing: (gameId: string, x: number, y: number) => boolean;
   dispose: () => void;
 };
 
@@ -205,15 +207,23 @@ export function startCatanLive(session: Pick<GameSession, "lobbyId" | "token">, 
       && game.phase !== "finished" && !game.winner && Array.isArray(game.players)
       && game.players.some(player => player?.id === playerId);
   }
-  function sendReaction(gameId: string, reaction: CatanReaction) {
+  function sendTransient(message: CatanTransientMessage) {
     const current = socket;
-    if (stopped || !pushHealthy || !current || !latest || !isCatanReaction(reaction) || !activePlayer(gameId, latest.me.id)) return false;
+    if (stopped || !pushHealthy || !current || !latest || !activePlayer(message.gameId, latest.me.id)) return false;
     if (current.readyState !== WebSocket.OPEN) { lostSocket(current); return false; }
-    // Reactions are transient. A later socket must never replay a failed send.
+    // A later socket must never replay a failed send.
     try {
-      current.send(JSON.stringify({ type: "reaction", gameId, reaction } satisfies CatanLiveClientMessage));
+      current.send(JSON.stringify(message));
       return true;
     } catch { lostSocket(current); return false; }
+  }
+  function sendReaction(gameId: string, reaction: CatanReaction) {
+    return isCatanReaction(reaction) && sendTransient({ type: "reaction", gameId, reaction });
+  }
+  function sendMapPing(gameId: string, x: number, y: number) {
+    // A rejected map can be replaced without changing the game ID.
+    return isMapPingCoordinate(x) && isMapPingCoordinate(y)
+      && sendTransient({ type: "map_ping", gameId, mapId: latest?.game?.mapVote?.id, x, y });
   }
   const schedulePing = (current: LiveSocket) => {
     clear(pingTimer);
@@ -257,6 +267,11 @@ export function startCatanLive(session: Pick<GameSession, "lobbyId" | "token">, 
       } else if (data.type === "reaction" && pushHealthy) {
         const { gameId, playerId, reaction } = data;
         if (isCatanReaction(reaction) && activePlayer(gameId, playerId)) callbacks.onReaction?.({ gameId, playerId, reaction });
+      } else if (data.type === "map_ping" && pushHealthy) {
+        const { gameId, playerId, mapId, x, y } = data;
+        if (isMapPingCoordinate(x) && isMapPingCoordinate(y) && activePlayer(gameId, playerId) && mapId === latest?.game?.mapVote?.id) {
+          callbacks.onMapPing?.({ gameId, playerId, x, y });
+        }
       } else if (data.type === "pong" && pushHealthy && pongTimer !== undefined) {
         clear(pongTimer); pongTimer = undefined; schedulePing(current);
       }
@@ -278,5 +293,5 @@ export function startCatanLive(session: Pick<GameSession, "lobbyId" | "token">, 
   });
   void refresh({ baseline: true });
   connect();
-  return { refresh, sendReaction, dispose };
+  return { refresh, sendReaction, sendMapPing, dispose };
 }
