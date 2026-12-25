@@ -55,8 +55,8 @@ async function recording(t, { mobile = true, winter = false, ambient = true, mis
   t.after(() => { renderer.dispose(); assert.equal(uploaded.size, 0); });
   function draw(now, options = {}) {
     calls = [];
-    const frame = { now, viewport, scale: 1, screenWidth: mobile ? 390 : 1440, screenHeight: 844, ...options };
-    for (layer of ["draw", "pedestrians", "snow"]) renderer[layer](state, frame);
+    const frame = { now, viewport, scale: 1, ...options };
+    for (layer of ["draw", "pedestrians"]) renderer[layer](state, frame);
     assert.equal(mask, null, "Sea/land stencil cannot leak into board artwork");
     return calls;
   }
@@ -139,7 +139,6 @@ test("Ships, creatures and ice actors move offshore in the right season, with wa
     draw(0);
     const start = draw(450);
     assert.equal(start.some(c => c.w === (winter ? 44 : 27)), false);
-    assert.equal(start.some(c => c.layer === "snow"), winter);
     let time = 500;
     for (const [kind, size] of Object.entries(actors)) {
       state.previewKind = kind;

@@ -20,12 +20,6 @@ function cloudCrop(sheet: Sprite, variant: number, shadow: boolean) {
   };
 }
 
-// Screen-space snow keeps the two original CSS tile patterns, speeds and phases.
-const snowfall = [
-  { width: 211, height: 166, period: 13000, delay: 5000, opacity: .56, color: "#effbff", flakes: [[29, 39, 1], [126, 113, 1.2], [174, 62, .7]] },
-  { width: 187, height: 139, period: 18000, delay: 9000, opacity: .4, color: "#d7e9f4", flakes: [[68, 25, .65], [161, 92, .9]] },
-];
-
 /** Shares the map's frame loop. Only the resting flock is needed in battery mode. */
 export class MapAmbient {
   private art: AmbientArt = {};
@@ -204,17 +198,5 @@ export class MapAmbient {
     if (frame.reduced) return;
     for (const scene of this.scenes) if (scene.kind === "pedestrian")
       drawActor(this.p, this.art, state, scene, this.clock.elapsed, this.compact.matches);
-  }
-
-  snow(state: MapState, frame: MapFrame) {
-    if (!state.winter || !state.ambient || !state.visible || state.menuOpen || frame.reduced || frame.busy || frame.interacting) return;
-    for (const { width, height, period, delay, opacity, color, flakes } of snowfall) {
-      const fall = (this.clock.elapsed + delay) % period / period * height;
-      for (const [left, top, radius] of flakes) {
-        for (let x = left; x < frame.screenWidth + 2; x += width)
-          for (let y = top + fall - height; y < frame.screenHeight + 2; y += height)
-            if (y > -2) this.p.circle(x, y, radius + .35, color, opacity);
-      }
-    }
   }
 }

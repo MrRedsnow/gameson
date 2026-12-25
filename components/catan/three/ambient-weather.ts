@@ -147,32 +147,6 @@ function breaker(group: THREE.Group, spec: SurfSpec, detailed: boolean) {
   };
 }
 
-// A loose layer among the trees and roofs, behind the near-camera snow.
-// Depth testing hides flakes as they pass behind terrain or reach the ice.
-function snowfall(group: THREE.Group, bounds: AmbientBounds, detailed: boolean, random: () => number) {
-  const count = Math.min(120, Math.round(bounds.width * bounds.height / (detailed ? 9300 : 14000)));
-  const { mesh, place } = cluster(group, 0xf1fbff, count, false);
-  mesh.name = "snowfall";
-  mesh.material.opacity = .76;
-  const flakes = Array.from({ length: count }, () => ({
-    x: bounds.x + random() * bounds.width, z: bounds.y + random() * bounds.height,
-    radius: .88 + .76 * random(), period: 6000 + 5300 * random(), phase: random(),
-  }));
-  return (ms: number, mobile: boolean, blocked: boolean) => {
-    mesh.visible = !blocked;
-    if (blocked) return;
-    mesh.count = mobile ? Math.ceil(count * .65) : count;
-    for (let i = 0; i < mesh.count; i++) {
-      const flake = flakes[i];
-      const fall = (ms / flake.period + flake.phase) % 1;
-      const radius = flake.radius * THREE.MathUtils.smoothstep(fall, 0, .13);
-      const angle = ms * .0011 + i;
-      place(i, flake.x + 14 * fall + Math.sin(angle) * 3, 104 - 112 * fall, flake.z + 2 * Math.cos(angle),
-        radius, radius * .77, radius, angle);
-    }
-  };
-}
-
 export function weather(group: THREE.Group, game: CatanView, bounds: AmbientBounds, detailed: boolean, preview: boolean,
   terrain?: TerrainWeather, winter = false) {
   const spec = createAtmosphere(game.board, bounds, game.id);
@@ -218,7 +192,6 @@ export function weather(group: THREE.Group, game: CatanView, bounds: AmbientBoun
   });
   const surf = winter ? [] : spec.surf.map(wave => breaker(group, wave, detailed));
   const glints = terrain?.nuggets.length ? oreGlints(group, terrain.nuggets) : null;
-  const snow = winter ? snowfall(group, bounds, detailed, random) : null;
   const fog = spec.fog && cluster(group, 0xc8e4ed, 7, detailed);
   if (fog) {
     fog.mesh.name = "sea-fog";
@@ -232,7 +205,6 @@ export function weather(group: THREE.Group, game: CatanView, bounds: AmbientBoun
     }
     glints?.(ms / 1000, robber);
     for (const wave of surf) wave(ms, water);
-    snow?.(ms, mobile, blocked);
     for (const cloud of clouds) cloud(ms, mobile);
     if (fog && spec.fog) {
       const frame = atmosphereFogFrame(spec.fog, ms, preview);

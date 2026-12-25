@@ -17,29 +17,28 @@ await build({
 after(() => rm(output, { force: true }));
 const { islandWeatherAt, WEATHER_CYCLE_MS, weatherParticles, harborGeometry } = createRequire(import.meta.url)(output);
 
-test("weather follows the same clock through a reload, winter, night and renderer changes", () => {
+test("the island gets one 45-second shower every ten minutes on a shared game clock", () => {
   const offset = 1_798_650_000_000;
-  const phases = new Set();
-  for (let t = offset; t < offset + WEATHER_CYCLE_MS;) {
-    const frame = islandWeatherAt("harbor", t, false, false);
-    assert.deepEqual(frame, islandWeatherAt("harbor", t, false, false));
-    assert.ok(frame.duration >= 15000 && frame.elapsed >= 0 && frame.elapsed < frame.duration);
-    const winterNight = islandWeatherAt("harbor", t, true, true);
-    assert.deepEqual(winterNight, { ...frame, kind: { sun: "moon", rain: "snow", storm: "blizzard", clear: "clear" }[frame.kind] });
-    assert.deepEqual(islandWeatherAt("harbor", t + WEATHER_CYCLE_MS, false, false), { ...frame, mirror: !frame.mirror });
-    phases.add(frame.kind);
-    t += frame.duration - frame.elapsed;
-    const next = islandWeatherAt("harbor", t, false, false);
-    assert.equal(next.elapsed, 0);
-    assert.notEqual(next.kind === "clear", frame.kind === "clear");
+  assert.equal(WEATHER_CYCLE_MS, 600_000);
+  assert.notDeepEqual(islandWeatherAt("harbor", offset), islandWeatherAt("bay", offset));
+  for (const id of ["harbor", "bay", "rain"]) {
+    const at = time => islandWeatherAt(id, time);
+    const initial = at(offset);
+    const start = offset - initial.elapsed + (initial.kind === "clear" ? initial.duration : 0);
+    const shower = at(start);
+    assert.deepEqual(shower, { kind: "rain", duration: 45_000, elapsed: 0, mirror: shower.mirror });
+    assert.deepEqual(at(start + 44_999), { ...shower, elapsed: 44_999 });
+    const dry = at(start + 45_000);
+    assert.deepEqual(dry, { kind: "clear", duration: 555_000, elapsed: 0, mirror: shower.mirror });
+    assert.deepEqual(at(start + WEATHER_CYCLE_MS - 1), { ...dry, elapsed: 554_999 });
+    assert.deepEqual(at(start + WEATHER_CYCLE_MS), { ...shower, mirror: !shower.mirror });
+    assert.deepEqual(at(offset), initial);
   }
-  assert.deepEqual(phases, new Set(["sun", "clear", "rain", "storm"]));
-  assert.notDeepEqual(islandWeatherAt("harbor", offset, false, false), islandWeatherAt("bay", offset, false, false));
 });
 
-test("precipitation tiles have no cut-off streaks or flakes along the repeat seams", () => {
-  for (const near of [true, false]) for (const snow of [true, false]) {
-    const { width, height, drops } = weatherParticles(near, snow);
+test("rain tiles have no cut-off streaks along the repeat seams", () => {
+  for (const near of [true, false]) {
+    const { width, height, drops } = weatherParticles(near);
     assert.ok(drops.length > 0 && drops.length <= 20);
     for (const { x, y, radius, length, opacity } of drops) {
       assert.ok(x > radius && x + radius < width && y > radius && y + length < height);

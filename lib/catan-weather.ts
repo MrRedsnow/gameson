@@ -1,42 +1,28 @@
 import { ambientRandom } from "./catan-ambient";
 
-type Weather = "clear" | "sun" | "rain" | "storm" | "moon" | "snow" | "blizzard";
+export const WEATHER_CYCLE_MS = 10 * 60_000;
+const RAIN_MS = 45_000;
 
-// Leave clear skies between events. The clock keeps the same weather on a
-// reload, when passing the device, or when changing the camera or renderer.
-const phases = [
-  ["sun", 26], ["clear", 18], ["rain", 25],
-  ["clear", 15], ["storm", 22], ["clear", 20],
-] as const;
-export const WEATHER_CYCLE_MS = phases.reduce((sum, [, seconds]) => sum + seconds * 1000, 0);
-
-export function islandWeatherAt(gameId: string, now: number, winter: boolean, night: boolean) {
+// Each game has its own offset. Reloading or switching views never restarts a shower.
+export function islandWeatherAt(gameId: string, now: number) {
   const random = ambientRandom("weather:" + gameId);
   const offset = Math.floor(random() * WEATHER_CYCLE_MS);
   const local = Math.max(0, now) + offset;
-  let elapsed = local % WEATHER_CYCLE_MS;
-  for (const [phase, seconds] of phases) {
-    const duration = seconds * 1000;
-    if (elapsed < duration) {
-      let kind: Weather = phase;
-      if (night && phase === "sun") kind = "moon";
-      if (winter && phase === "rain") kind = "snow";
-      if (winter && phase === "storm") kind = "blizzard";
-      const cycle = Math.floor(local / WEATHER_CYCLE_MS);
-      return { kind, duration, elapsed, mirror: (cycle + Number(random() < .5)) % 2 === 0 };
-    }
-    elapsed -= duration;
-  }
-  throw new RangeError("Invalid weather time");
+  const cycle = Math.floor(local / WEATHER_CYCLE_MS);
+  const elapsed = local % WEATHER_CYCLE_MS;
+  const mirror = (cycle + Number(random() < .5)) % 2 === 0;
+  return elapsed < RAIN_MS
+    ? { kind: "rain", duration: RAIN_MS, elapsed, mirror } as const
+    : { kind: "clear", duration: WEATHER_CYCLE_MS - RAIN_MS, elapsed: elapsed - RAIN_MS, mirror } as const;
 }
 
 // Two independent repeat periods keep nearby and distant particles drifting
 // past each other. Leave room inside each tile for the longest streak.
-export function weatherParticles(near: boolean, snow: boolean) {
-  const random = ambientRandom("precipitation:" + near + ":" + snow);
+export function weatherParticles(near: boolean) {
+  const random = ambientRandom("rain:" + near);
   const width = near ? 297 : 231;
   const height = near ? 229 : 183;
-  const count = snow ? (near ? 12 : 14) : (near ? 15 : 19);
+  const count = near ? 15 : 19;
   const drops = Array.from({ length: count }, (_, index) => {
     const length = (near ? 11 : 6) * (.7 + random() * .8);
     const radius = (near ? 1.4 : .8) * (.7 + random() * .65);

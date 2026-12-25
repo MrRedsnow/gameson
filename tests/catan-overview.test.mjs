@@ -103,7 +103,8 @@ test("settings only offer controls supported by the selected view, with and with
       for (const label of ["Tageszeit in 3D", "Berliner Zeit", "Animationen in 3D", "Lebendige Insel", "Bewegtes Wasser", "Schiffe"]) {
         assert.equal(html.includes(label), view === "detailed" || view === "simple", `${view}: ${label}`);
       }
-      assert.equal(html.includes("Wetterwechsel"), view !== "battery");
+      assert.equal(html.includes('aria-label="Regen"'), view !== "battery");
+      assert.doesNotMatch(html, /Gewitter|Sonnenstrahlen|Schneefall/);
       assert.equal(html.includes("Inselwetter"), view !== "battery");
     }
   }

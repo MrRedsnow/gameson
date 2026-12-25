@@ -128,7 +128,7 @@ export function SettingsPanel({ open, controls, mapTheme, defaultMapTheme, timeO
     {spectatorSetting}
     {open && designs && controls.view !== "battery" && <fieldset className="catan-animation-preferences">
       <legend>Inselwetter</legend>
-      <label className="catan-ambient-preference"><span><strong>Wetterwechsel</strong><small>Regen, Gewitter, Sonnenstrahlen und im Winter Schnee</small></span><input type="checkbox" aria-label="Wetterwechsel" checked={designs.weather} onChange={event => designs.change({ weather: event.target.checked })} /></label>
+      <label className="catan-ambient-preference"><span><strong>Regen</strong><small>Alle zehn Minuten ein Schauer von 45 Sekunden</small></span><input type="checkbox" aria-label="Regen" checked={designs.weather} onChange={event => designs.change({ weather: event.target.checked })} /></label>
     </fieldset>}
     {open && designs && <DesignSettings key={is3d ? "3d" : "2d"} designs={designs} is3d={is3d} no3d={controls.no3d} />}
     {open && <ResetSettings onReset={onReset} />}

@@ -11,6 +11,43 @@ await mkdir(output, { recursive: true });
 const browser = await chromium.launch();
 const errors = [];
 
+async function checkRain() {
+  const page = await browser.newPage({ viewport: { width: 960, height: 720 } });
+  page.on("pageerror", error => errors.push(error.message));
+  // The "rain" game is six seconds into its shower at this instant.
+  await page.clock.install({ time: new Date("2026-01-10T10:00:00Z") });
+  await page.goto(url + "&mapSeed=rain&defaultMapTheme=winter&defaultTimeOfDay=night");
+  const weather = page.locator(".catan-weather");
+  await expect(weather).toHaveAttribute("data-weather", "rain");
+  await expect(weather.locator(".catan-weather-sky")).toHaveCSS("animation-duration", "45s");
+  await expect(weather.locator(".catan-weather-rain svg")).toHaveCount(2);
+  await expect(weather).toHaveCSS("pointer-events", "none");
+  await expect(weather).toHaveCSS("opacity", "1");
+  await page.screenshot({ path: output + "rain-winter.png", style: ".qa-controls{visibility:hidden!important}" });
+  await page.clock.fastForward(45_000);
+  await expect(weather).toHaveCount(0);
+  await page.clock.fastForward(8 * 60_000);
+  await expect(weather).toHaveCount(0);
+  await page.clock.fastForward(75_000);
+  await expect(weather).toHaveAttribute("data-weather", "rain");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(weather).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(weather).toHaveAttribute("data-weather", "rain");
+  await selectView(page, "battery");
+  await expect(weather).toHaveCount(0);
+  await selectView(page, "simple");
+  await expect(weather).toHaveAttribute("data-night", "true");
+  await expect(weather).toHaveAttribute("data-weather", "rain");
+  await expect(page.locator(".catan-winter-snow")).toHaveCount(0);
+  const panel = await openSettings(page);
+  await panel.getByLabel("Regen", { exact: true }).uncheck();
+  await panel.getByRole("button", { name: "Menü schließen" }).click();
+  await expect(weather).toHaveCount(0);
+  await page.close();
+  console.log("Rain timing, winter, reduced motion, battery, 3D night and opt-out passed");
+}
+
 async function buildFirstCity() {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
   page.on("pageerror", error => errors.push(error.message));
@@ -96,7 +133,7 @@ async function exercise(view, width, height, reduce = false) {
   await panel.locator(".catan-designs").scrollIntoViewIfNeeded();
   assert.ok(await panel.locator(".catan-screen-body").evaluate(body => body.scrollWidth <= body.clientWidth + 1));
   await shot("designs");
-  await panel.getByLabel("Wetterwechsel").uncheck();
+  await panel.getByLabel("Regen").uncheck();
   if (view === "simple") {
     await panel.locator('[data-catan-view-option="simple"]').click();
     await expect(design("Kaufmann")).toHaveAttribute("data-new", "true");
@@ -165,10 +202,10 @@ async function exercise(view, width, height, reduce = false) {
   }
   await expect(design("Residenz")).toHaveAttribute("aria-pressed", "true");
   if (view === "battery") {
-    await expect(panel.getByLabel("Wetterwechsel")).toHaveCount(0);
+    await expect(panel.getByLabel("Regen")).toHaveCount(0);
     await panel.locator('[data-catan-view-option="map"]').click();
   }
-  await expect(panel.getByLabel("Wetterwechsel")).not.toBeChecked();
+  await expect(panel.getByLabel("Regen")).not.toBeChecked();
   await panel.getByRole("button", { name: "Auf Standard zurücksetzen" }).click();
   if (view === "svg") await expect(ships).toHaveCount(0);
   else {
@@ -177,7 +214,7 @@ async function exercise(view, width, height, reduce = false) {
   }
   await expect(design("Residenz")).toBeEnabled();
   await expect(design("Residenz")).toHaveAttribute("aria-pressed", "false");
-  await expect(panel.getByLabel("Wetterwechsel")).toBeChecked();
+  await expect(panel.getByLabel("Regen")).toBeChecked();
   await mode("Menü schließen").click();
   await openSettings(page);
   await expect(panel.locator(".catan-design-badge, .catan-design-notice")).toHaveCount(0);
@@ -195,6 +232,7 @@ async function exercise(view, width, height, reduce = false) {
 }
 
 try {
+  await checkRain();
   await buildFirstCity();
   await exercise("map", 1280, 900);
   await exercise("simple", 390, 844);

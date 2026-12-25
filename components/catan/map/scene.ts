@@ -195,10 +195,6 @@ export class MapScene {
           () => playback.underRoads(state), () => playback.roll(state, frame), () => playback.construction(state));
         if (this.hover) highlight(p, state, frame, this.hover);
         if (this.focus) highlight(p, state, frame, this.focus);
-        if (!state.menuOpen && state.winter && state.ambient && !frame.reduced && !interacting && !frame.busy) {
-          p.overlay(frame);
-          this.ambient.snow(state, frame);
-        }
         p.upload();
       }
       this.sea.draw(state, frame);

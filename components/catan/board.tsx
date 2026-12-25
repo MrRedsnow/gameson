@@ -591,9 +591,8 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
         </g>
       </svg>
       </div></div>
-      <IslandWeather gameId={game.id} active={weatherEnabled && scenicMotion} winter={winterEnabled} night={tilted && time === "night"} serverOffsetMs={serverOffsetMs} />
+      <IslandWeather gameId={game.id} active={weatherEnabled && scenicMotion} night={tilted && time === "night"} serverOffsetMs={serverOffsetMs} />
       {viewControls?.notice && !viewControls.settingsOpen && <p className="catan-board-field-info" role="status">{viewControls.notice}</p>}
-      {tilted && winterEnabled && <div className="catan-winter-snow" aria-hidden="true" />}
       {inspectedBuilding?.building && inspectedOwner && <p
         ref={infoRef}
         id={infoId}

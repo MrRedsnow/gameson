@@ -53,7 +53,7 @@ const H = Math.sqrt(3) / 4;
 const HEX = [0,-.5, H,-.25, H,.25, 0,-.5, H,.25, 0,.5, 0,-.5, 0,.5, -H,.25, 0,-.5, -H,.25, -H,-.25];
 type Crop = { x: number; y: number; width: number; height: number };
 type Mask = "write" | boolean | null;
-type Batch = { first: number; count: number; textures: WebGLTexture[]; mask: Mask; screen: boolean };
+type Batch = { first: number; count: number; textures: WebGLTexture[]; mask: Mask };
 
 const colors = new Map<string, number>();
 function colorValue(color: string) {
@@ -78,7 +78,6 @@ export class MapPainter implements Painter {
   private length = 0;
   private batches: Batch[] = [];
   private mask: Mask = null;
-  private screen = false;
   private pixel = 1;
   private images = new Map<string, Promise<HTMLImageElement>>();
   private textures = new Set<WebGLTexture>();
@@ -151,14 +150,8 @@ export class MapPainter implements Painter {
   begin(frame: MapFrame) {
     this.length = 0;
     this.batches.length = 0;
-    this.screen = false;
     this.mask = null;
     this.pixel = frame.screenWidth / (this.gl.drawingBufferWidth * frame.scale);
-  }
-
-  overlay(frame: MapFrame) {
-    this.screen = true;
-    this.pixel = frame.screenWidth / this.gl.drawingBufferWidth;
   }
 
   land(inside: boolean | null) { this.mask = inside; }
@@ -167,8 +160,8 @@ export class MapPainter implements Painter {
     if (!texture && this.mask === "write") this.mask = null;
     let batch = this.batches[this.batches.length - 1];
     let unit = texture && batch ? batch.textures.indexOf(texture) : -1;
-    if (!batch || batch.mask !== this.mask || batch.screen !== this.screen || (texture && unit === -1 && batch.textures.length === UNITS)) {
-      batch = { first: this.length / STRIDE, count: 0, textures: [], mask: this.mask, screen: this.screen };
+    if (!batch || batch.mask !== this.mask || (texture && unit === -1 && batch.textures.length === UNITS)) {
+      batch = { first: this.length / STRIDE, count: 0, textures: [], mask: this.mask };
       this.batches.push(batch);
       unit = -1;
     }
@@ -274,11 +267,7 @@ export class MapPainter implements Painter {
     gl.clear(gl.STENCIL_BUFFER_BIT);
     gl.uniform4f(this.camera, 2 * scale / screenWidth, -2 * scale / screenHeight,
       2 * (centerX - camera.x * scale) / screenWidth - 1, 1 - 2 * (centerY - camera.y * scale) / screenHeight);
-    for (const { first, count, mask, textures, screen } of this.batches) {
-      if (screen) {
-        if (frame.interacting) break;
-        gl.uniform4f(this.camera, 2 / screenWidth, -2 / screenHeight, -1, 1);
-      }
+    for (const { first, count, mask, textures } of this.batches) {
       if (mask === null) gl.disable(gl.STENCIL_TEST);
       else {
         gl.enable(gl.STENCIL_TEST);

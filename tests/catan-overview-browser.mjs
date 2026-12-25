@@ -45,7 +45,7 @@ function observeMap() {
     return texImage2D.apply(this, args);
   };
   gl.uniform4f = function (location, x, y, z, w) {
-    // The snow batch uses the screen projection, independently of the map camera.
+    // Detect a return of the old screen-space snowfall pass on the winter map.
     if (x > 0 && y < 0 && z === -1 && w === 1) overlay.add(this);
     else overlay.delete(this);
     return uniform4f.call(this, location, x, y, z, w);
@@ -64,10 +64,12 @@ function observeMap() {
   };
 }
 
-async function assertMapSnow(page) {
+async function assertWinterMap(page) {
   await expect(mapCanvas(page)).toHaveCSS("pointer-events", "none");
-  const before = await page.evaluate(() => window.qaSnowDraws);
-  await expect.poll(() => page.evaluate(() => window.qaSnowDraws)).toBeGreaterThan(before);
+  const before = await page.evaluate(() => window.qaMapDraws);
+  await expect.poll(() => page.evaluate(() => window.qaMapDraws)).toBeGreaterThan(before);
+  assert.equal(await page.evaluate(() => window.qaSnowDraws), 0);
+  await expect(page.locator(".catan-winter-snow")).toHaveCount(0);
 }
 
 async function assertMapPaused(page, message) {
@@ -231,7 +233,7 @@ async function assertSettings(page, mode, theme) {
     ["Tageszeit in 3D", threeD],
     ["Lebendige Insel", threeD],
     ["Bewegtes Wasser", threeD && theme !== "winter"],
-    ["Wetterwechsel", mode !== "battery"],
+    ["Regen", mode !== "battery"],
   ]) {
     const option = panel.getByLabel(name, { exact: true });
     if (shown) await expect(option).toBeVisible();
@@ -424,7 +426,7 @@ async function resetPreferences() {
   // Keep the automatically earned harbor design alongside unrelated data.
   const earned = await page.evaluate(() => localStorage.getItem("catan-island-designs"));
   if (earned) retained["catan-island-designs"] = earned;
-  const toggles = [["Wetterwechsel", true], ["Lebendige Insel", true], ["Zugende absichern", false], ["Vibration", false]];
+  const toggles = [["Regen", true], ["Lebendige Insel", true], ["Zugende absichern", false], ["Vibration", false]];
   const checkbox = (name) => panel.getByRole("checkbox", { name, exact: true });
   await mapDesign(page).selectOption("classic");
   await assertSettings(page, "detailed", "classic");
@@ -476,10 +478,10 @@ async function winterAppearance(page, width, height) {
   for (const [index, label] of ["status bar", "overview menu", "settings menu", "navigation"].entries()) {
     assert.notDeepEqual(winterPaint[index], standardPaint[index], `Winter changes the ${label} palette.`);
   }
-  await expect(snow).toBeHidden();
+  await expect(snow).toHaveCount(0);
   await closeMenu.click();
   await assertView(page, "map", true, false);
-  await assertMapSnow(page);
+  await assertWinterMap(page);
   await page.screenshot({ path: `${output}winter-${width}x${height}.png` });
 
   if (width === 1440) {
@@ -494,11 +496,11 @@ async function winterAppearance(page, width, height) {
   await expect(mapDesign(page)).toHaveValue("");
   await mapDesign(page).scrollIntoViewIfNeeded();
   await expect(mapDesign(page)).toBeInViewport({ ratio: 1 });
-  await assertMapPaused(page, "Opening the menu pauses the winter map and snowfall.");
+  await assertMapPaused(page, "Opening the menu pauses the winter map.");
   await closeMenu.click();
   await expect(winterPlay(page)).toHaveClass(/is-board-expanded/);
   await assertFrozenSea(page);
-  await assertMapSnow(page);
+  await assertWinterMap(page);
   await expect(page.locator(".catan-hand-strip")).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: `${output}winter-${width}x${height}-expanded-text200.png` });
 }
@@ -515,7 +517,7 @@ async function winterInteractions(page) {
   await expect(board).toHaveAttribute("data-catan-water-enabled", "false");
   await expect(mapCanvas(page)).toBeVisible();
   const frozenDraws = await page.evaluate(() => window.qaWaterDraws);
-  await assertMapSnow(page);
+  await assertWinterMap(page);
   const point = await viewport.evaluate((element) => {
     const box = element.getBoundingClientRect();
     const x = box.left + box.width * .5;
@@ -541,11 +543,11 @@ async function winterInteractions(page) {
 
   await selectView(page, "battery");
   await assertView(page, "battery", false, false);
-  await expect(snow).toBeHidden();
+  await expect(snow).toHaveCount(0);
   await assertFrozenSea(page);
   await selectView(page, "detailed");
   await assertView(page, "detailed", true, false);
-  await expect(snow).toBeVisible();
+  await expect(snow).toHaveCount(0);
   await openSettings(page);
   await assertSettings(page, "detailed", "winter");
   const livingIsland = panel.getByRole("checkbox", { name: "Lebendige Insel", exact: true });
@@ -553,26 +555,26 @@ async function winterInteractions(page) {
   assert.equal(await page.evaluate(() => localStorage.getItem("catan-water-enabled")), "true");
   await closeMenu.click();
   await assertView(page, "detailed", false, false);
-  await expect(snow).toBeHidden();
+  await expect(snow).toHaveCount(0);
   await selectView(page, "simple");
   await assertView(page, "simple", false, false);
-  await expect(snow).toBeHidden();
+  await expect(snow).toHaveCount(0);
   await openSettings(page);
   await assertSettings(page, "simple", "winter");
   await livingIsland.check();
   await closeMenu.click();
   await assertView(page, "simple", true, false);
-  await expect(snow).toBeVisible();
+  await expect(snow).toHaveCount(0);
   await selectView(page, "map");
   await assertView(page, "map", true, false);
   await assertFrozenSea(page);
-  await assertMapSnow(page);
+  await assertWinterMap(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await assertFrozenSea(page);
-  await expect(snow).toBeHidden();
+  await expect(snow).toHaveCount(0);
   await assertMapPaused(page, "Reduced motion also pauses winter scenery.");
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await assertMapSnow(page);
+  await assertWinterMap(page);
 
   const secondTab = await page.context().newPage();
   try {
@@ -606,7 +608,7 @@ async function winterInteractions(page) {
     await assertSettings(page, "map", "winter");
     await closeMenu.click();
     await assertView(page, "map", true, false);
-    await assertMapSnow(page);
+    await assertWinterMap(page);
     await changeViewInSettings(secondTab, "simple", "classic");
     await otherIsland.check();
     await otherWater.check();
@@ -650,7 +652,7 @@ async function winterInteractions(page) {
   await mapDesign(page).selectOption("");
   await changeViewInSettings(page, "map", "winter");
   await closeMenu.click();
-  await assertMapSnow(page);
+  await assertWinterMap(page);
   await winterCityPreview(page);
   await expect(mapCanvas(page)).toBeVisible();
   await page.screenshot({ path: `${output}winter-390x844-city-preview.png` });

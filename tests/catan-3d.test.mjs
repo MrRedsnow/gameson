@@ -545,7 +545,7 @@ test("The automatic 3D schedule brings the whole living island to both detail le
     const first = new Map();
     const flock = life.group.getObjectByName("sheep");
     const still = flock.instanceMatrix.array.slice();
-    assert.equal(Boolean(life.group.getObjectByName("snowfall")), winter);
+    assert.equal(life.group.getObjectByName("snowfall"), undefined);
     assert.equal(Boolean(life.group.getObjectByName("surf")), !winter);
     assert.ok(life.group.getObjectByName("cloud"));
     // Advance the actual queue, including the alternating rare encounters.
@@ -811,7 +811,7 @@ test("Moored boats share a single moving mesh with fixed piers and freeze on win
   }
 });
 
-test("Wind, snow and the robber react to changes without leaving a stale pose on the board", () => {
+test("Wind and the robber react to changes without leaving a stale pose on the winter board", () => {
   const game = livingBoard();
   const weather = installWeather(new MeshLambertMaterial(), new MeshLambertMaterial());
   weather.nuggets.push({ hexId: 0, x: 20, y: 5, z: 24 });
@@ -824,10 +824,8 @@ test("Wind, snow and the robber react to changes without leaving a stale pose on
   life.update(1);
   assert.equal(glints.visible, false);
   assert.ok(weather.gusts.some(gust => gust.y > 0));
-  const snow = life.group.getObjectByName("snowfall");
-  assert.ok(snow.visible && snow.instanceMatrix.array.every(Number.isFinite));
   life.update(11, true);
-  assert.ok(!snow.visible && weather.gusts.every(gust => gust.y === 0));
+  assert.ok(weather.gusts.every(gust => gust.y === 0));
   life.setGame({ ...game, robberHex: 0 });
   life.update(17.43);
   assert.equal(glints.visible, false);
