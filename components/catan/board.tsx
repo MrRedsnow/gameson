@@ -492,7 +492,7 @@ export function CatanBoard({ game, mode, choices, selected, onSelect, disabled, 
   </>;
   return <section className="catan-board-panel" aria-label="Catan-Spielbrett">
     <span className="sr-only" id={navigationHintId}>Insel verschieben. Mit zwei Fingern, dem Mausrad oder den Tasten Plus und Minus zoomen.
-      {!tilted && " Mit einem Finger zweimal tippen und beim zweiten Tipp nach oben zum Hineinzoomen oder nach unten zum Herauszoomen ziehen."}</span>
+      {!tilted && " Mit einem Finger zweimal tippen und beim zweiten Tipp nach unten zum Hineinzoomen oder nach oben zum Herauszoomen ziehen."}</span>
     {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex -- The map viewport groups selectable targets and handles keyboard zoom. */}
     <div className="catan-board-map"><div className="catan-board-viewport" role="group" tabIndex={0}
       ref={viewportRef}

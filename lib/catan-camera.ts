@@ -294,7 +294,7 @@ export class BoardGestureController {
       }
       if (this.dragZoom) {
         // Keep the second tap fixed. Relative steps allow immediate reversal at either zoom limit.
-        const delta = (this.gestureSuppressed ? previous.y : reference.point.y) - a.y;
+        const delta = a.y - (this.gestureSuppressed ? previous.y : reference.point.y);
         this.chooseCamera(zoomCamera(this.camera, this.bounds, this.size, 2 ** (delta / ZOOM_PIXELS_PER_DOUBLING), reference.point));
       } else {
         this.chooseCamera(this.tilted ? transformIslandCamera(reference.camera, this.bounds, this.size, 1, reference.point, a)

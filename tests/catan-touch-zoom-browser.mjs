@@ -57,7 +57,7 @@ async function check(viewport, renderer) {
       await expect(board).not.toHaveAttribute("viewBox", original);
       break;
     }
-    if (dy < 0) await expect.poll(zoom).toBeGreaterThan(before);
+    if (dy > 0) await expect.poll(zoom).toBeGreaterThan(before);
     else await expect.poll(zoom).toBeLessThan(before);
     const box = await spots.nth(id).boundingBox();
     assert.ok(Math.hypot(box.x + box.width / 2 - x, box.y + box.height / 2 - y) < 2, "Zoom moved the anchor");

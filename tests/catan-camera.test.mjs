@@ -397,7 +397,7 @@ test("Ein gezielter Tap mit kleinem Fingerzittern bleibt eine Auswahl und verän
   assert.equal(gesture.suppressClick(), false);
 });
 
-test("Doppeltipp und Ziehen zoomt in 2D um den zweiten Tipp und sperrt die Auswahl", () => {
+test("Doppeltipp in 2D zoomt nach unten hinein und nach oben heraus, ohne den Anker zu verschieben oder etwas auszuwählen", () => {
   const gesture = controller();
   const anchor = { id: 2, x: 245, y: 140 };
   const before = gesture.setCamera({ x: 30, y: 20, zoom: 2 }).camera;
@@ -409,12 +409,12 @@ test("Doppeltipp und Ziehen zoomt in 2D um den zweiten Tipp und sperrt die Auswa
   assert.equal(gesture.previewCamera, null);
   const up = move(gesture, 2, 249, 50);
   assert.deepEqual(up.capture, [2]);
-  assert.ok(up.camera.zoom > before.zoom);
+  assert.ok(up.camera.zoom < before.zoom);
   samePoint(worldAt(up.camera, anchor), worldAt(before, anchor));
   const back = move(gesture, 2, 260, 140);
   near(back.camera.zoom, before.zoom);
   const down = move(gesture, 2, 250, 210);
-  assert.ok(down.camera.zoom < before.zoom);
+  assert.ok(down.camera.zoom > before.zoom);
   samePoint(worldAt(down.camera, anchor), worldAt(before, anchor));
   gesture.pointerUp(2, 600);
   assert.deepEqual(gesture.camera, down.camera);
@@ -455,9 +455,9 @@ test("Einhandzoom kann an beiden Grenzen sofort umkehren und nahtlos in einen Pi
   const gesture = controller();
   tap(gesture);
   gesture.pointerDown({ id: 2, x: 236, y: 145 }, true, 160);
-  near(move(gesture, 2, 236, -400).camera.zoom, MAX_BOARD_ZOOM);
-  assert.ok(move(gesture, 2, 236, -395).camera.zoom < MAX_BOARD_ZOOM);
-  near(move(gesture, 2, 236, 300).camera.zoom, MIN_BOARD_ZOOM);
+  near(move(gesture, 2, 236, 600).camera.zoom, MAX_BOARD_ZOOM);
+  assert.ok(move(gesture, 2, 236, 595).camera.zoom < MAX_BOARD_ZOOM);
+  near(move(gesture, 2, 236, 100).camera.zoom, MIN_BOARD_ZOOM);
   const before = move(gesture, 2, 236, 200).camera;
   assert.ok(before.zoom > MIN_BOARD_ZOOM);
   assert.deepEqual(gesture.pointerDown({ id: 3, x: 136, y: 200 }, true, 700).camera, before);
